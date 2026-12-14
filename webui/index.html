@@ -209,6 +209,7 @@ svg{flex-shrink:0}
           <div class="field"><label for="e-temp">Temperatura przebiegu<small>panel dobiera przebieg do temperatury – niższa daje dłuższe, mocniejsze sterowanie</small></label><select class="input" id="e-temp" onchange="panel()"><option value="0">z czujnika panelu</option><option value="5">5 °C</option><option value="10">10 °C</option><option value="15">15 °C</option><option value="20">20 °C</option><option value="25">25 °C</option><option value="30">30 °C</option></select></div>
           <div class="field"><label for="e-pco">Pełne odświeżenie<small>czyści ślady, ale miga ekranem</small></label><select class="input" id="e-pco" onchange="panel()"><option value="5">co 5 szybkich</option><option value="10">co 10 szybkich</option><option value="20">co 20 szybkich</option><option value="30">co 30 szybkich</option><option value="60">co 60 szybkich</option></select></div>
           <div class="field"><label for="e-vcom">VCOM – napięcie wspólnej elektrody<small>wpisywane po wczytaniu przebiegu z panelu; wartość bywa na naklejce</small></label><select class="input" id="e-vcom" onchange="panel()"><option value="0">fabryczne (z pamięci panelu)</option><option value="8">-0,2 V</option><option value="11">-0,3 V</option><option value="16">-0,4 V</option><option value="20">-0,5 V</option><option value="23">-0,6 V</option><option value="27">-0,7 V</option><option value="32">-0,8 V</option><option value="36">-0,9 V</option><option value="40">-1,0 V</option><option value="44">-1,1 V</option><option value="47">-1,2 V</option><option value="52">-1,3 V</option><option value="55">-1,4 V</option><option value="60">-1,5 V</option><option value="64">-1,6 V</option><option value="68">-1,7 V</option><option value="72">-1,8 V</option><option value="75">-1,9 V</option><option value="80">-2,0 V</option><option value="84">-2,1 V</option><option value="88">-2,2 V</option><option value="91">-2,3 V</option><option value="95">-2,4 V</option><option value="100">-2,5 V</option><option value="104">-2,6 V</option><option value="108">-2,7 V</option><option value="111">-2,8 V</option><option value="115">-2,9 V</option><option value="120">-3,0 V</option></select></div>
+          <label class="chk"><input type="checkbox" id="e-sen" onchange="panel()"><span>Usypiaj kontroler po odświeżeniu<small>w głębokim śnie wyjścia panelu nie są sterowane i obraz może po chwili szarzeć; bez snu kontroler trzyma je na masie</small></span></label>
           <label class="chk"><input type="checkbox" id="e-prod" onchange="panel()"><span>Sekwencja startowa producenta (E042A87)<small>ACVCOM, łagodny start przetwornicy i parametry linii z dokumentacji panelu</small></span></label>
           <p class="hint">Zmiana zapisuje się w module i od razu robi pełne odświeżenie.</p>
         </details>
@@ -360,6 +361,7 @@ async function loadStatus(){
   $('e-obrot').checked = !!e.obrot;
   if (document.activeElement !== $('e-vcom')) $('e-vcom').value = String(e.vcom || 0);
   $('e-prod').checked = !!e.producent;
+  $('e-sen').checked = !!e.sen;
   var ak = document.activeElement;
   if (ak !== $('e-tryb')) $('e-tryb').value = e.roznicowe ? '1' : '0';
   if (ak !== $('e-temp')) $('e-temp').value = String(e.temp || 0);
@@ -401,7 +403,7 @@ async function obrot(){
   catch(e) { msg('emsg', 'err', 'Nie udało się: ' + esc(e.message)); }
 }
 async function panel(){
-  try { await post('/api/ekran', { vcom:+$('e-vcom').value, producent:$('e-prod').checked, roznicowe:$('e-tryb').value === '1', temp:+$('e-temp').value, pelne_co:+$('e-pco').value }); msg('emsg', 'ok', 'Zapisano – pełne odświeżenie za chwilę.'); }
+  try { await post('/api/ekran', { vcom:+$('e-vcom').value, producent:$('e-prod').checked, roznicowe:$('e-tryb').value === '1', temp:+$('e-temp').value, pelne_co:+$('e-pco').value, sen:$('e-sen').checked }); msg('emsg', 'ok', 'Zapisano – pełne odświeżenie za chwilę.'); }
   catch(e) { msg('emsg', 'err', 'Nie udało się: ' + esc(e.message)); }
 }
 async function odswiez(){

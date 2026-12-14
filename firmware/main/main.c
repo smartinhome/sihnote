@@ -105,7 +105,8 @@ void app_main(void) {
                               .dc = EPD_PIN_DC, .rst = EPD_PIN_RST, .busy = EPD_PIN_BUSY };
     const sih_config_t *k = nvs_config_ptr();
     ekran_panel(&(epd_ustawienia_t){ .vcom = k->epd_vcom, .producent = k->epd_producent,
-                                     .roznicowe = k->epd_roznicowe, .temp = k->epd_temp },
+                                     .roznicowe = k->epd_roznicowe, .temp = k->epd_temp,
+                                     .sen = k->epd_sen },
                 k->epd_pelne_co, false);
     ekran_init(&piny, nvs_config_ptr()->obrot);
     xTaskCreate(przycisk_task, "przycisk", 3072, NULL, 5, NULL);

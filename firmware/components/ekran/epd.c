@@ -106,9 +106,10 @@ void epd_init(const epd_piny_t *piny) {
 
 void epd_ustaw(const epd_ustawienia_t *u) {
     s_u = *u;
-    ESP_LOGI(TAG, "VCOM %s 0x%02X, producent %s, szybkie %s, temperatura %s %u",
+    ESP_LOGI(TAG, "VCOM %s 0x%02X, producent %s, szybkie %s, temperatura %s %u, sen %s",
              u->vcom ? "ręczny" : "z OTP", u->vcom, u->producent ? "tak" : "nie",
-             u->roznicowe ? "różnicowe" : "z dociskiem", u->temp ? "stała" : "z czujnika", u->temp);
+             u->roznicowe ? "różnicowe" : "z dociskiem", u->temp ? "stała" : "z czujnika", u->temp,
+             u->sen ? "tak" : "nie");
 }
 
 // Reset sprzętowy wybudza z głębokiego snu i przywraca fabryczne rejestry
@@ -153,6 +154,14 @@ static void pamiec(uint8_t ram, const uint8_t *obraz, bool obrot) {
     free(buf);
 }
 
+// Po odświeżeniu. W głębokim śnie kontroler nie steruje wyjściami – elektrody panelu
+// pływają i mogą łapać zakłócenia (np. od anteny Wi-Fi tuż obok), przez co obraz po
+// chwili szarzeje i szumi. Bez snu kontroler zostaje w stanie bezczynności z wyłączonymi
+// napięciami, jak w SIHOS17; kolejne odświeżenie i tak zaczyna się od resetu.
+static void koniec(void) {
+    if (s_u.sen) KD(0x10, 0x01);
+}
+
 static void sekwencja(uint8_t s) {
     komenda(0x22);
     dane(&s, 1);
@@ -183,7 +192,7 @@ static bool odswiez_otp(bool tryb2, const char *opis) {
     }
     sekwencja(tryb2 ? 0xCF : 0xC7);         // napięcia, wyświetl, wyłącz napięcia i zegar
     ok = czekaj(20000) && ok;
-    KD(0x10, 0x01);                 // głęboki sen (napięcia panelu wyłączone)
+    koniec();
     ESP_LOGI(TAG, "%s: %s w %lld ms", opis, ok ? "gotowe" : "PRZERWANE",
              (long long)((esp_timer_get_time() - t0) / 1000));
     return ok;
@@ -241,7 +250,7 @@ bool epd_szary(const uint8_t *plan0, const uint8_t *plan1, bool obrot) {
     pamiec(0x26, plan1, obrot);
     sekwencja(0xCF);                // własna tablica LUT, bez wczytywania z OTP
     bool ok = czekaj(20000);
-    KD(0x10, 0x01);
+    koniec();
     ESP_LOGI(TAG, "4 odcienie: %s", ok ? "gotowe" : "PRZERWANE");
     return ok;
 }

@@ -17,6 +17,7 @@ typedef struct {
     bool    producent;   // sekwencja startowa z dokumentacji E042A87
     bool    roznicowe;   // szybkie: steruj tylko zmienionymi pikselami (bez docisku tła)
     uint8_t temp;        // °C do wyboru przebiegu z OTP; 0 = wewnętrzny czujnik panelu
+    bool    sen;         // głęboki sen po odświeżeniu (wyjścia panelu pływają)
 } epd_ustawienia_t;
 // Działa od następnego odświeżenia.
 void epd_ustaw(const epd_ustawienia_t *u);

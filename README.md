@@ -33,7 +33,7 @@ Moduł nie wymaga ESPHome ani konfiguracji w YAML. Wystarczy go podłączyć do 
 pikselami, które się zmieniły, a niezmienione białe tło z każdym odświeżeniem lekko ciemnieje.
 SIH Note odwraca przy szybkim odświeżaniu pamięć porównawczą kontrolera (rejestr 0x21), więc
 każdy piksel jest dociskany do swojego koloru, bez mignięcia. Po odświeżeniu napięcia są
-wyłączane, a kontroler usypiany. Co 30 szybkich odświeżeń jest jedno pełne, które czyści ślady.
+wyłączane. Kontroler nie jest usypiany, bo w głębokim śnie przestaje sterować wyjściami panelu, a wtedy obraz może po chwili szarzeć. Co 30 szybkich odświeżeń jest jedno pełne, które czyści ślady.
 
 Jeśli biel nadal szarzeje albo po chwili pojawia się na niej szum, na stronie modułu
 (Ekran → Ustawienia panelu) można przetestować:
@@ -42,6 +42,7 @@ Jeśli biel nadal szarzeje albo po chwili pojawia się na niej szum, na stronie 
 - **częstość pełnego odświeżenia**: od co 5 do co 60 szybkich;
 - **VCOM**: od −0,2 do −3,0 V. Wpisywany jest po wczytaniu przebiegu z panelu, bo wczytanie przywraca fabryczny VCOM;
 - **sekwencję startową producenta** z dokumentacji E042A87.
+- **usypianie kontrolera** po odświeżeniu: domyślnie wyłączone.
 
 Na płytce WeAct zworki SB3/SB4/SB5 wybierają zasilanie: SB3 to tylko 3,3 V, a SB4 i SB5 to 3,3–5 V przez stabilizator.
 Zworka „4-Lines SPI” musi pozostać zwarta, bo firmware używa linii D/C.

@@ -245,8 +245,9 @@ static esp_err_t h_ekran(httpd_req_t *req) {
     const cJSON *rz = cJSON_GetObjectItem(j, "roznicowe");
     const cJSON *tp = cJSON_GetObjectItem(j, "temp");
     const cJSON *pc = cJSON_GetObjectItem(j, "pelne_co");
+    const cJSON *sn = cJSON_GetObjectItem(j, "sen");
     esp_err_t r;
-    if (cJSON_IsNumber(v) || cJSON_IsBool(pr) || cJSON_IsBool(rz) || cJSON_IsNumber(tp) || cJSON_IsNumber(pc)) {
+    if (cJSON_IsNumber(v) || cJSON_IsBool(pr) || cJSON_IsBool(rz) || cJSON_IsNumber(tp) || cJSON_IsNumber(pc) || cJSON_IsBool(sn)) {
         sih_config_t c = nvs_config_get();
         if (cJSON_IsNumber(v)) {
             // 0 = fabryczny z OTP; tabela VCOM z dokumentacji: 0x08 (-0,2 V) … 0x78 (-3,0 V)
@@ -265,9 +266,11 @@ static esp_err_t h_ekran(httpd_req_t *req) {
         if (cJSON_IsBool(rz)) c.epd_roznicowe = cJSON_IsTrue(rz);
         if (cJSON_IsNumber(tp)) c.epd_temp = (uint8_t)tp->valueint;
         if (cJSON_IsNumber(pc)) c.epd_pelne_co = (uint8_t)pc->valueint;
+        if (cJSON_IsBool(sn)) c.epd_sen = cJSON_IsTrue(sn);
         nvs_config_save(&c);
         ekran_panel(&(epd_ustawienia_t){ .vcom = c.epd_vcom, .producent = c.epd_producent,
-                                         .roznicowe = c.epd_roznicowe, .temp = c.epd_temp },
+                                         .roznicowe = c.epd_roznicowe, .temp = c.epd_temp,
+                                         .sen = c.epd_sen },
                     c.epd_pelne_co, true);
         r = json(req, NULL, "{\"ok\":true}");
     } else if (cJSON_IsBool(o)) {

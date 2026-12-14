@@ -18,6 +18,7 @@ typedef struct {
     bool epd_roznicowe;    // szybkie odswiezanie tylko zmienionych pikseli (bez docisku tla)
     uint8_t epd_temp;      // temperatura do wyboru przebiegu z OTP w st. C (0 = czujnik panelu)
     uint8_t epd_pelne_co;  // co tyle szybkich odswiezen jedno pelne (0 = domyslnie 30)
+    bool epd_sen;          // usypiaj kontroler po odswiezeniu (domyslnie nie – wyjscia panelu trzymane)
 } sih_config_t;
 
 void                nvs_config_init(void);
