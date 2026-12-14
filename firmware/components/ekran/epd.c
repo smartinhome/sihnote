@@ -42,6 +42,34 @@ static const uint8_t LUT_SZARY[227] = {
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00
 };
 
+// Własny przebieg szybkiego odświeżania – jak w SIHOS17, gdzie panel 2,13″ odświeża się
+// częściowo własną tablicą zamiast fabrycznej (ta z OTP błyska bielą i zostawia tło szare).
+// Format „black/white mode” z dokumentacji SSD1683 (rozdz. 6.7): 5 tablic po 6 grup
+// × 7 bajtów (RP, faza A, B, C, D, SR AB, SR CD); w bajcie fazy bity 7-6 to napięcie
+// (00 masa, 01 VSH1 – czerń, 10 VSL – biel), bity 5-0 czas w klatkach. Kolejność tablic:
+// VCOM, potem piksele wg bitów (RAM 0x26, RAM 0x24) = 11, 10, 01, 00; bajt 224 – częstotliwość.
+// Grupa 0: tylko zmienione piksele dostają pełne sterowanie (bez błysku całego ekranu).
+// Grupa 1: krótkie podtrzymanie wszystkich pikseli, żeby tło nie szarzało.
+#define LUT_BAJTY   227
+#define VS_CZERN    0x40
+#define VS_BIEL     0x80
+static uint8_t s_lut[LUT_BAJTY];
+
+static void lut_szybki(uint8_t klatki) {
+    static const uint8_t zmiana[5]  = { 0, 0, VS_CZERN, VS_BIEL, 0 };
+    static const uint8_t podtrz[5]  = { 0, VS_BIEL, VS_CZERN, VS_BIEL, VS_CZERN };
+    uint8_t t1 = klatki ? klatki : 15;
+    if (t1 > 63) t1 = 63;
+    uint8_t t2 = t1 / 4 + 1;
+    memset(s_lut, 0, sizeof(s_lut));
+    for (int i = 0; i < 5; i++) {
+        uint8_t *g = s_lut + i * 42;
+        g[0] = 1; g[1] = zmiana[i] | t1; g[5] = 1; g[6] = 1;
+        g[7] = 1; g[8] = podtrz[i] | t2; g[12] = 1; g[13] = 1;
+    }
+    s_lut[224] = 0x02;                      // 50 Hz
+}
+
 // Krótkie komendy idą w polu tx_data transakcji (bez bufora DMA), dłuższe
 // bloki z pamięci RAM; dane ze stałych w pamięci flash sterownik SPI sam
 // kopiuje do bufora DMA.
@@ -110,6 +138,10 @@ void epd_ustaw(const epd_ustawienia_t *u) {
              u->vcom ? "ręczny" : "z OTP", u->vcom, u->producent ? "tak" : "nie",
              u->roznicowe ? "różnicowe" : "z dociskiem", u->temp ? "stała" : "z czujnika", u->temp,
              u->sen ? "tak" : "nie");
+    ESP_LOGI(TAG, "Koniec przebiegu (EOPT): %s", u->eopt_otp ? "z OTP" : "0x22 – rozładowanie pikseli");
+    if (u->przebieg_otp) ESP_LOGI(TAG, "Szybkie odświeżanie: przebieg fabryczny z OTP");
+    else ESP_LOGI(TAG, "Szybkie odświeżanie: własny przebieg, %u klatek", u->klatki ? u->klatki : 15);
+    lut_szybki(u->klatki);
 }
 
 // Reset sprzętowy wybudza z głębokiego snu i przywraca fabryczne rejestry
@@ -172,8 +204,9 @@ static void sekwencja(uint8_t s) {
 // 1) wczytanie temperatury i przebiegu – razem z przebiegiem wczytują się fabryczne
 //    napięcia, w tym VCOM, więc własny VCOM można wpisać dopiero po tym kroku;
 // 2) samo wyświetlenie bez ponownego wczytywania.
-// tryb2 = przebieg szybki (tryb 2), inaczej pełny (tryb 1).
-static bool odswiez_otp(bool tryb2, const char *opis) {
+// tryb2 = przebieg szybki (tryb 2), inaczej pełny (tryb 1). lut = własna tablica wpisywana
+// w miejsce wczytanej (napięcia zostają fabryczne), NULL = przebieg z OTP.
+static bool odswiez_otp(bool tryb2, const uint8_t *lut, const char *opis) {
     int64_t t0 = esp_timer_get_time();
     sekwencja(tryb2 ? 0xB9 : 0xB1);         // zegar, temperatura z czujnika, przebieg, wyłącz zegar
     bool ok = czekaj(2000);
@@ -189,6 +222,14 @@ static bool odswiez_otp(bool tryb2, const char *opis) {
         uint8_t v = s_u.vcom;
         komenda(0x2C);
         dane(&v, 1);
+    }
+    // EOPT – zakończenie przebiegu. Dokumentacja SSD1683 (komenda 0x3F): „Set this byte to 22h”:
+    // 2 ramki rozładowują piksele, potem VCOM i wysokie napięcia. 0x07 (bywa w przebiegach
+    // szybkich) zostawia napięcie na pikselach i pływający VCOM – obraz po chwili szarzeje.
+    if (!s_u.eopt_otp) KD(0x3F, 0x22);
+    if (lut) {
+        komenda(0x32);
+        dane(lut, LUT_BAJTY);
     }
     sekwencja(tryb2 ? 0xCF : 0xC7);         // napięcia, wyświetl, wyłącz napięcia i zegar
     ok = czekaj(20000) && ok;
@@ -220,7 +261,7 @@ bool epd_pelne(const uint8_t *nowy, bool obrot) {
     ustawienia_1bit(false);
     pamiec(0x24, nowy, obrot);
     pamiec(0x26, nowy, obrot);
-    return odswiez_otp(false, "pełne");
+    return odswiez_otp(false, NULL, "pełne");
 }
 
 bool epd_czesciowe(const uint8_t *stary, const uint8_t *nowy, bool obrot) {
@@ -229,7 +270,9 @@ bool epd_czesciowe(const uint8_t *stary, const uint8_t *nowy, bool obrot) {
     // Z dociskiem: 0x26 = nowy obraz odwracany przez 0x21 – patrz ustawienia_1bit.
     pamiec(0x26, s_u.roznicowe ? stary : nowy, obrot);
     pamiec(0x24, nowy, obrot);
-    return odswiez_otp(true, s_u.roznicowe ? "szybkie różnicowe" : "szybkie z dociskiem");
+    if (s_u.przebieg_otp)
+        return odswiez_otp(true, NULL, s_u.roznicowe ? "szybkie różnicowe (OTP)" : "szybkie z dociskiem (OTP)");
+    return odswiez_otp(true, s_lut, s_u.roznicowe ? "szybkie różnicowe" : "szybkie z dociskiem");
 }
 
 bool epd_szary(const uint8_t *plan0, const uint8_t *plan1, bool obrot) {
@@ -238,7 +281,8 @@ bool epd_szary(const uint8_t *plan0, const uint8_t *plan1, bool obrot) {
     KD(0x3C, 0x03);
     KD(0x0C, 0x8B, 0x9C, 0xA4, 0x0F);
     KD(0x11, 0x03);
-    KD(0x3F, 0x07);
+    if (s_u.eopt_otp) KD(0x3F, 0x07);   // wartość z tablicy Adafruit
+    else              KD(0x3F, 0x22);   // zalecana w dokumentacji SSD1683
     KD(0x03, 0x17);
     KD(0x04, 0x41, 0xA8, 0x32);
     KD(0x2C, 0x30);

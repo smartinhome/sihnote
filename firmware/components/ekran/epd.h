@@ -18,6 +18,9 @@ typedef struct {
     bool    roznicowe;   // szybkie: steruj tylko zmienionymi pikselami (bez docisku tła)
     uint8_t temp;        // °C do wyboru przebiegu z OTP; 0 = wewnętrzny czujnik panelu
     bool    sen;         // głęboki sen po odświeżeniu (wyjścia panelu pływają)
+    bool    eopt_otp;    // nie nadpisuj EOPT (0x3F) – zostaje wartość z przebiegu w OTP
+    bool    przebieg_otp;// szybkie odświeżanie fabrycznym przebiegiem z OTP zamiast własnego
+    uint8_t klatki;      // własny przebieg: klatki 50 Hz sterowania zmienionych pikseli (0 = 15)
 } epd_ustawienia_t;
 // Działa od następnego odświeżenia.
 void epd_ustaw(const epd_ustawienia_t *u);

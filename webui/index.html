@@ -205,6 +205,9 @@ svg{flex-shrink:0}
 <div class="rows"><div class="r"><div class="n">Na ekranie</div><span class="v" id="e-co">--</span></div><div class="r"><div class="n">Ostatnie odświeżenie</div><span class="v" id="e-ost">--</span></div><div class="r"><div class="n">Odświeżenia<small id="e-ile-o">szybkie · pełne</small></div><span class="v" id="e-ile">--</span></div></div>
         <label class="chk"><input type="checkbox" id="e-obrot" onchange="obrot()"><span>Obróć obraz o 180°<small>gdy moduł wisi złączem do góry</small></span></label>
         <details class="zaaw"><summary>Ustawienia panelu (zaawansowane)</summary>
+          <div class="field"><label for="e-prz">Przebieg szybkiego odświeżania<small>własny działa jak w SIHOS17: zmienia tylko to, co trzeba, bez błysku bieli; fabryczny pochodzi z pamięci panelu</small></label><select class="input" id="e-prz" onchange="panel()"><option value="0">własny – bez błysku</option><option value="1">fabryczny z panelu (błysk bieli)</option></select></div>
+          <div class="field"><label for="e-kl">Siła własnego przebiegu<small>dłużej = czerń i biel pełniejsze, ale odświeżenie wolniejsze</small></label><select class="input" id="e-kl" onchange="panel()"><option value="8">8 klatek (0,16 s)</option><option value="10">10 klatek (0,2 s)</option><option value="12">12 klatek (0,24 s)</option><option value="15">15 klatek (0,3 s)</option><option value="20">20 klatek (0,4 s)</option><option value="25">25 klatek (0,5 s)</option><option value="30">30 klatek (0,6 s)</option><option value="40">40 klatek (0,8 s)</option></select></div>
+          <label class="chk"><input type="checkbox" id="e-roz" onchange="panel()"><span>Rozładuj piksele po odświeżeniu (zalecane)<small>tak jak w SIHOS17 i w dokumentacji SSD1683; bez tego napięcie zostaje na pikselach i obraz po chwili szarzeje</small></span></label>
           <div class="field"><label for="e-tryb">Szybkie odświeżanie<small>docisk odświeża całe tło; „tylko zmienione” nie rusza tła między pełnymi odświeżeniami</small></label><select class="input" id="e-tryb" onchange="panel()"><option value="0">docisk wszystkich pikseli</option><option value="1">tylko zmienione piksele</option></select></div>
           <div class="field"><label for="e-temp">Temperatura przebiegu<small>panel dobiera przebieg do temperatury – niższa daje dłuższe, mocniejsze sterowanie</small></label><select class="input" id="e-temp" onchange="panel()"><option value="0">z czujnika panelu</option><option value="5">5 °C</option><option value="10">10 °C</option><option value="15">15 °C</option><option value="20">20 °C</option><option value="25">25 °C</option><option value="30">30 °C</option></select></div>
           <div class="field"><label for="e-pco">Pełne odświeżenie<small>czyści ślady, ale miga ekranem</small></label><select class="input" id="e-pco" onchange="panel()"><option value="5">co 5 szybkich</option><option value="10">co 10 szybkich</option><option value="20">co 20 szybkich</option><option value="30">co 30 szybkich</option><option value="60">co 60 szybkich</option></select></div>
@@ -362,8 +365,11 @@ async function loadStatus(){
   if (document.activeElement !== $('e-vcom')) $('e-vcom').value = String(e.vcom || 0);
   $('e-prod').checked = !!e.producent;
   $('e-sen').checked = !!e.sen;
+  $('e-roz').checked = e.rozladowanie !== false;
   var ak = document.activeElement;
   if (ak !== $('e-tryb')) $('e-tryb').value = e.roznicowe ? '1' : '0';
+  if (ak !== $('e-prz')) $('e-prz').value = e.przebieg_otp ? '1' : '0';
+  if (ak !== $('e-kl')) $('e-kl').value = String(e.klatki || 15);
   if (ak !== $('e-temp')) $('e-temp').value = String(e.temp || 0);
   if (ak !== $('e-pco')) $('e-pco').value = String(e.pelne_co || 30);
   $('e-ile-o').textContent = 'szybkie · pełne (co ' + (e.pelne_co || 30) + ' szybkich jedno pełne)';
@@ -403,7 +409,7 @@ async function obrot(){
   catch(e) { msg('emsg', 'err', 'Nie udało się: ' + esc(e.message)); }
 }
 async function panel(){
-  try { await post('/api/ekran', { vcom:+$('e-vcom').value, producent:$('e-prod').checked, roznicowe:$('e-tryb').value === '1', temp:+$('e-temp').value, pelne_co:+$('e-pco').value, sen:$('e-sen').checked }); msg('emsg', 'ok', 'Zapisano – pełne odświeżenie za chwilę.'); }
+  try { await post('/api/ekran', { vcom:+$('e-vcom').value, producent:$('e-prod').checked, roznicowe:$('e-tryb').value === '1', temp:+$('e-temp').value, pelne_co:+$('e-pco').value, sen:$('e-sen').checked, rozladowanie:$('e-roz').checked, przebieg_otp:$('e-prz').value === '1', klatki:+$('e-kl').value }); msg('emsg', 'ok', 'Zapisano – pełne odświeżenie za chwilę.'); }
   catch(e) { msg('emsg', 'err', 'Nie udało się: ' + esc(e.message)); }
 }
 async function odswiez(){

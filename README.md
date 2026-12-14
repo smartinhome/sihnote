@@ -29,19 +29,27 @@ w Home Assistant, a moduł tylko je wyświetla i zgłasza dotknięcia przycisku.
 
 Moduł nie wymaga ESPHome ani konfiguracji w YAML. Wystarczy go podłączyć do Wi-Fi i dodać w HA.
 
-**Szare tło przy częstych zmianach.** Szybkie odświeżanie kontrolera SSD1683 steruje tylko
-pikselami, które się zmieniły, a niezmienione białe tło z każdym odświeżeniem lekko ciemnieje.
-SIH Note odwraca przy szybkim odświeżaniu pamięć porównawczą kontrolera (rejestr 0x21), więc
-każdy piksel jest dociskany do swojego koloru, bez mignięcia. Po odświeżeniu napięcia są
-wyłączane. Kontroler nie jest usypiany, bo w głębokim śnie przestaje sterować wyjściami panelu, a wtedy obraz może po chwili szarzeć. Co 30 szybkich odświeżeń jest jedno pełne, które czyści ślady.
+**Szybkie odświeżanie bez błysku i bez szarzenia.** Fabryczny przebieg szybkiego odświeżania
+zapisany w panelu przy każdej zmianie błyska bielą, a po nim białe tło po chwili szarzeje i szumi.
+Dlatego SIH Note, tak jak SIHOS17, wgrywa przy szybkim odświeżaniu własną tablicę przebiegu
+(komenda 0x32, format „black/white mode” z dokumentacji SSD1683):
+- piksele, które się zmieniły, dostają 15 klatek (0,3 s) sterowania do czerni albo bieli;
+- wszystkie piksele dostają krótkie podtrzymanie swojego koloru, żeby tło nie traciło bieli;
+- na końcu kontroler rozładowuje piksele (EOPT 0x22, jak zaleca dokumentacja). Bez tego napięcie
+  zostaje na pikselach i obraz po chwili szarzeje.
 
-Jeśli biel nadal szarzeje albo po chwili pojawia się na niej szum, na stronie modułu
-(Ekran → Ustawienia panelu) można przetestować:
+Napięcia (VGH, VSH, VSL, VCOM) zostają fabryczne z pamięci panelu. Kontroler nie jest usypiany.
+Co 30 szybkich odświeżeń jest jedno pełne, które czyści ślady i przy którym mignięcie jest normalne.
+
+Na stronie modułu (Ekran → Ustawienia panelu) można zmienić:
+- **przebieg szybkiego odświeżania**: własny bez błysku (domyślnie) albo fabryczny z panelu;
+- **siłę własnego przebiegu**: od 8 do 40 klatek. Więcej daje pełniejszą czerń i biel kosztem czasu;
+- **rozładowanie pikseli** po odświeżeniu: domyślnie włączone;
 - **szybkie odświeżanie**: docisk wszystkich pikseli albo tylko zmienione piksele;
-- **temperaturę przebiegu**: panel dobiera przebieg do temperatury, a niższa oznacza dłuższe i mocniejsze sterowanie;
+- **temperaturę przebiegu**: dotyczy tylko przebiegu fabrycznego;
 - **częstość pełnego odświeżenia**: od co 5 do co 60 szybkich;
 - **VCOM**: od −0,2 do −3,0 V. Wpisywany jest po wczytaniu przebiegu z panelu, bo wczytanie przywraca fabryczny VCOM;
-- **sekwencję startową producenta** z dokumentacji E042A87.
+- **sekwencję startową producenta** z dokumentacji E042A87;
 - **usypianie kontrolera** po odświeżeniu: domyślnie wyłączone.
 
 Na płytce WeAct zworki SB3/SB4/SB5 wybierają zasilanie: SB3 to tylko 3,3 V, a SB4 i SB5 to 3,3–5 V przez stabilizator.

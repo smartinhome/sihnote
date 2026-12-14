@@ -98,7 +98,7 @@ static esp_err_t h_status(httpd_req_t *req) {
     json_esc(ssid, sizeof(ssid), cfg->wifi_ssid);
     char ver[72];
     json_esc(ver, sizeof(ver), app->version);
-    char buf[1200];
+    char buf[1600];
     int n = snprintf(buf, sizeof(buf),
         "{\"fw\":\"%s\",\"build\":\"%s %s\",\"idf\":\"%s\",\"uptime\":%lld,"
         "\"heap\":%lu,\"heap_min\":%lu,\"mac\":\"%02X:%02X:%02X:%02X:%02X:%02X\",\"chip_temp\":%.1f,"

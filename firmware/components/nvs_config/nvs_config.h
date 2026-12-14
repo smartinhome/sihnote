@@ -19,6 +19,9 @@ typedef struct {
     uint8_t epd_temp;      // temperatura do wyboru przebiegu z OTP w st. C (0 = czujnik panelu)
     uint8_t epd_pelne_co;  // co tyle szybkich odswiezen jedno pelne (0 = domyslnie 30)
     bool epd_sen;          // usypiaj kontroler po odswiezeniu (domyslnie nie – wyjscia panelu trzymane)
+    bool epd_eopt_otp;     // zostaw EOPT (0x3F) z przebiegu OTP zamiast 0x22 z dokumentacji SSD1683
+    bool epd_przebieg_otp; // szybkie odswiezanie fabrycznym przebiegiem z OTP (blysk) zamiast wlasnego
+    uint8_t epd_klatki;    // dlugosc wlasnego przebiegu w klatkach 50 Hz (0 = domyslnie 15)
 } sih_config_t;
 
 void                nvs_config_init(void);
