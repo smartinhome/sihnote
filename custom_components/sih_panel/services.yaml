@@ -1,0 +1,32 @@
+odswiez:
+  fields:
+    panel:
+      selector:
+        config_entry:
+          integration: sih_panel
+
+pokaz_strone:
+  fields:
+    panel:
+      selector:
+        config_entry:
+          integration: sih_panel
+    strona:
+      required: true
+      example: Pulpit
+      selector:
+        text:
+
+nastepna_strona:
+  fields:
+    panel:
+      selector:
+        config_entry:
+          integration: sih_panel
+    krok:
+      default: 1
+      selector:
+        number:
+          min: -10
+          max: 10
+          mode: box

@@ -1,0 +1,87 @@
+name: Build & Release
+
+on:
+  push:
+    branches: [main]
+    tags:
+      - 'v*.*.*'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      TZ: UTC
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Testy rysowania i przycisku (na komputerze)
+        run: |
+          cd firmware/test
+          gcc -std=c11 -Wall -Wextra -I../components/ekran -I../components/przycisk \
+            test_host.c ../components/ekran/plotno.c ../components/ekran/czcionki.c \
+            ../components/przycisk/klik.c -o test_host
+          ./test_host
+
+      - name: Ustaw wersje firmware z nazwy tagu
+        # ESP-IDF czyta firmware/version.txt zamiast 'git describe'
+        run: |
+          if [ "${{ github.ref_type }}" = "tag" ]; then
+            echo "${{ github.ref_name }}" > firmware/version.txt
+          fi
+
+      - name: Setup ESP-IDF
+        uses: espressif/esp-idf-ci-action@v1
+        with:
+          esp_idf_version: v5.2.1
+          target: esp32c3
+          path: firmware
+
+      - name: Pelny obraz do pierwszego wgrania (adres 0x0)
+        # esptool przypiety do 4.x: wersja 5 zmienila nazwy opcji
+        run: |
+          pip install -q "esptool>=4.7,<5"
+          mkdir -p dist
+          B=firmware/build
+          python -m esptool --chip esp32c3 merge_bin -o dist/sih-note-full.bin \
+            --flash_mode dio --flash_freq 80m --flash_size 4MB \
+            0x0 $B/bootloader/bootloader.bin \
+            0x8000 $B/partition_table/partition-table.bin \
+            0xf000 $B/ota_data_initial.bin \
+            0x20000 $B/sih-note.bin
+          cp $B/sih-note.bin dist/
+          ls -la dist
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: firmware-${{ github.ref_name }}
+          path: dist/*.bin
+          if-no-files-found: error
+          retention-days: 30
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    if: startsWith(github.ref, 'refs/tags/v')
+    permissions:
+      contents: write
+    steps:
+      - name: Download artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: firmware-${{ github.ref_name }}
+          path: dist/
+
+      - name: Create Release
+        uses: softprops/action-gh-release@v3
+        with:
+          name: SIH Note ${{ github.ref_name }}
+          body: |
+            ## SIH Note ${{ github.ref_name }}
+            - `sih-note-full.bin` - pierwsze wgranie przez USB (adres 0x0), np. https://espressif.github.io/esptool-js/
+            - `sih-note.bin` - aktualizacja ze strony modulu (Aktualizacje -> Wgraj plik .bin)
+          files: dist/**/*.bin
+          prerelease: ${{ contains(github.ref_name, 'beta') }}

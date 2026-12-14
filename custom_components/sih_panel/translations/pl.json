@@ -1,0 +1,118 @@
+{
+  "config": {
+    "flow_title": "{name}",
+    "step": {
+      "user": {
+        "title": "SIH Note",
+        "description": "Wpisz adres modułu SIH Note (IP albo sih-note-xxxx.local). Adres widać na ekranie modułu i na jego stronie WWW. Zwykle nie trzeba – moduł w tej samej sieci HA wykrywa sam.",
+        "data": {
+          "host": "Adres modułu"
+        }
+      },
+      "potwierdz": {
+        "title": "Dodać SIH Note?",
+        "description": "Moduł **{nazwa}** ({host}) zostanie połączony z tym Home Assistant. Wygląd stron układasz potem w edytorze: pasek boczny → SIH Note.",
+        "data": {
+          "przejmij": "Strony",
+          "weather_entity": "Pogoda",
+          "todo_entity": "Lista zadań",
+          "label": "Podpis w stopce"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Połącz ponownie z SIH Note",
+        "description": "Moduł {host} nie przyjmuje już klucza tego Home Assistant – był odłączony na swojej stronie albo zresetowany. Wyślij, aby połączyć go ponownie."
+      }
+    },
+    "error": {
+      "brak_polaczenia": "Brak połączenia z modułem. Sprawdź adres i czy moduł jest w tej samej sieci.",
+      "juz_sparowany": "Moduł jest już dodany do innego Home Assistant. Odłącz go na stronie modułu (Pulpit → Odłącz od Home Assistant) i spróbuj ponownie.",
+      "nie_sih_note": "Pod tym adresem nie ma modułu SIH Note."
+    },
+    "abort": {
+      "already_configured": "Ten moduł jest już dodany.",
+      "przeniesiono": "Strony i ustawienia panelu przeniesiono na moduł SIH Note.",
+      "reauth_successful": "Połączono ponownie.",
+      "nie_sih_note": "To urządzenie nie jest modułem SIH Note."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Ustawienia panelu",
+        "data": {
+          "weather_entity": "Pogoda",
+          "todo_entity": "Lista zadań",
+          "label": "Podpis w stopce"
+        },
+        "description": "Domyślne źródła danych dla elementów Pogoda i Lista zadań. Strony układasz w edytorze: pasek boczny → SIH Note."
+      }
+    }
+  },
+  "entity": {
+    "image": {
+      "podglad": {
+        "name": "Podgląd ekranu"
+      }
+    },
+    "event": {
+      "przycisk": {
+        "name": "Przycisk",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "single": "Dotknięcie",
+              "double": "Podwójne dotknięcie",
+              "long": "Przytrzymanie"
+            }
+          }
+        }
+      }
+    },
+    "sensor": {
+      "sygnal_wifi": {
+        "name": "Sygnał Wi-Fi"
+      }
+    }
+  },
+  "services": {
+    "odswiez": {
+      "name": "Odśwież panel",
+      "description": "Rysuje bieżącą stronę i wysyła ją na wyświetlacz z pełnym odświeżeniem (czyści ślady poprzednich obrazów).",
+      "fields": {
+        "panel": {
+          "name": "Panel",
+          "description": "Puste = wszystkie panele."
+        }
+      }
+    },
+    "pokaz_strone": {
+      "name": "Pokaż stronę",
+      "description": "Przełącza panel na wskazaną stronę.",
+      "fields": {
+        "panel": {
+          "name": "Panel",
+          "description": "Puste = wszystkie panele."
+        },
+        "strona": {
+          "name": "Strona",
+          "description": "Nazwa strony z edytora (np. Pulpit), jej numer od 0 albo klucz strony wbudowanej (test)."
+        }
+      }
+    },
+    "nastepna_strona": {
+      "name": "Następna strona",
+      "description": "Przełącza panel o podaną liczbę stron (ujemna = wstecz).",
+      "fields": {
+        "panel": {
+          "name": "Panel",
+          "description": "Puste = wszystkie panele."
+        },
+        "krok": {
+          "name": "Krok",
+          "description": "1 = następna, -1 = poprzednia."
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,177 @@
+# SIH Note
+
+Panel e-ink na biurko (WeAct 4,2″ czarno-biały + ESP32-C3). Wygląd stron układa się wyłącznie
+w Home Assistant, a moduł tylko je wyświetla i zgłasza dotknięcia przycisku.
+
+![Pulpit](docs/podglad-pulpit-2x.png)
+
+## Architektura
+
+```
+┌──────────────────────── Home Assistant ────────────────────────┐
+│  integracja SIH Note (custom_components/sih_panel)             │
+│   • edytor stron w pasku bocznym                               │
+│   • zbiera dane: pogoda, listy zadań, dowolne encje            │
+│   • rysuje stronę 400×300 (1 bit albo 4 odcienie szarości)     │
+│   • wysyła ją do modułu co minutę i od razu po zmianie encji   │
+│   • encje: podgląd ekranu, przycisk (zdarzenia), sygnał Wi-Fi  │
+└─────────▲───────────────────────────────────────┬──────────────┘
+  WebSocket /api/zdarzenia                         │ POST /api/obraz
+  (przycisk, stan, sygnał)                         │ (klucz z parowania)
+┌─────────┴───────────────────────────────────────▼──────────────┐
+│  moduł SIH Note (firmware/, ESP-IDF)                           │
+│   • strona WWW: Wi-Fi, stan ekranu, aktualizacje, system       │
+│   • sterownik SSD1683: szybkie i pełne odświeżanie, szarości   │
+│   • ekrany własne: konfiguracja Wi-Fi, „dodaj do HA” (QR)      │
+│   • mDNS _sihnote._tcp → HA sam wykrywa moduł                  │
+└────────────────────────────────────────────────────────────────┘
+```
+
+Moduł nie wymaga ESPHome ani konfiguracji w YAML. Wystarczy go podłączyć do Wi-Fi i dodać w HA.
+
+**Szare tło po zmianie wartości (ESPHome).** Stary firmware po szybkim odświeżeniu zostawiał
+włączone napięcia kontrolera, więc biały e-papier powoli szarzał. SIH Note po każdym odświeżeniu
+wyłącza napięcia i usypia kontroler. Co 30 szybkich odświeżeń wykonuje jedno pełne, które czyści ślady.
+
+## Pierwsze uruchomienie
+
+### 1. Wgranie firmware (raz, kablem USB)
+
+1. Pobierz `sih-note-full.bin` z [Releases](https://github.com/smartinhome/sihnote/releases).
+2. Otwórz w Chrome albo Edge stronę **https://espressif.github.io/esptool-js/**.
+3. Podłącz moduł kablem USB i kliknij **Connect**, a potem wybierz port (USB JTAG/serial).
+   Jeśli portu nie ma, odłącz moduł i podłącz go ponownie z wciśniętym przyciskiem BOOT.
+4. Kliknij **Erase Flash**.
+5. W polu adresu wpisz `0x0`, wybierz plik `sih-note-full.bin` i kliknij **Program**.
+6. Po zakończeniu odłącz i podłącz moduł ponownie.
+
+Kolejne wersje instalują się już przez Wi-Fi: na stronie modułu wybierz **Aktualizacje** albo
+wgraj plik `sih-note.bin`.
+
+### 2. Wi-Fi
+
+Ekran pokazuje nazwę sieci modułu **SIH-Note-XXXX** (hasło `smartinhome`) i kod QR.
+
+1. Połącz się z tą siecią telefonem. Strona konfiguracji otworzy się sama, a jeśli nie, wejdź na `http://192.168.4.1`.
+2. Wybierz swoją sieć Wi-Fi i wpisz hasło.
+
+Po połączeniu ekran pokaże adres modułu i napis „Dodaj do Home Assistant”.
+
+### 3. Dodanie do Home Assistant
+
+1. Skopiuj `custom_components/sih_panel` do `/config/custom_components/` (albo zainstaluj przez HACS)
+   i zrestartuj HA.
+2. HA sam wykryje moduł: **Ustawienia → Urządzenia i usługi → Wykryte: SIH Note → Dodaj**.
+   Jeśli moduł nie pojawi się na liście, dodaj integrację **SIH Note** i wpisz adres z ekranu.
+3. Strony ułóż w edytorze: pasek boczny HA → **SIH Note** (tylko administrator).
+
+Moduł przyjmuje obrazy tylko od Home Assistant, z którym został sparowany. Żeby przenieść go do
+innego HA, na stronie modułu kliknij **Pulpit → Odłącz od Home Assistant**.
+
+### Przejście z wersji na ESPHome
+
+Kreator dodawania modułu pyta, czy przenieść strony ze starego panelu („SIH Panel” z ESPHome).
+Strony, ustawienia i automatyzacje na akcjach `sih_panel.*` zostają bez zmian. Stare urządzenie
+ESPHome można potem usunąć.
+
+## Przycisk
+
+| Gest | Działanie |
+|---|---|
+| krótkie dotknięcie | następna strona |
+| podwójne | poprzednia strona |
+| długie (≥ 0,8 s) | powrót do pierwszej strony |
+| 10 s (albo BOOT 5 s) | zapomnienie Wi-Fi i powrót do konfiguracji |
+
+Każde dotknięcie zmienia też encję zdarzeń **Przycisk** i wysyła zdarzenie `sih_panel_przycisk`
+(`typ`, `strona`). Oba nadają się do własnych automatyzacji.
+
+## Akcje
+
+- `sih_panel.odswiez` – narysuj i wyślij teraz, z pełnym odświeżeniem ekranu
+- `sih_panel.pokaz_strone` – `strona: Pulpit` (nazwa z edytora, numer od 0 albo `test`)
+- `sih_panel.nastepna_strona` – `krok: 1` / `-1`
+
+## Edytor stron
+
+Strona to lista elementów w pikselach ekranu 400×300, zapisywana w `.storage/sih_panel.<entry_id>`.
+
+- Elementy i encje przeciąga się z lewej kolumny na ekran.
+- Ramkę przesuwa się myszą, a rozmiar zmienia uchwytem w rogu.
+- Właściwości elementu ustawia się w prawej kolumnie.
+
+Obraz pod ramkami rysuje integracja tym samym kodem co dla modułu, więc podgląd zgadza się
+z e-papierem piksel w piksel.
+
+| Element | Co pokazuje |
+|---|---|
+| Tekst | stały napis (`{podpis}` = podpis z ustawień), opcjonalnie białe na czarnym |
+| Encja | stan lub atrybut encji: *wiersz* (nazwa … wartość), *kafel* (nazwa nad dużą wartością), *sama wartość*; ikona automatyczna wg typu encji albo dowolna `mdi:` |
+| Zegar / data | format z polami `{HH} {MM} {D} {DD} {MC} {RRRR} {dzien} {miesiaca} {miesiac}` |
+| Pogoda | stan „…, potem …” i zakres temperatur na dziś |
+| Lista zadań | pozycje do zrobienia z encji `todo` |
+| Ikona, Linia, Prostokąt | grafika (ikony Material Design po nazwie) |
+| Sygnał Wi-Fi, Kropki stron | stan modułu |
+
+Rozmiary 12, 16 i 21 px używają ostrej czcionki pikselowej TRMNL, a większe czcionki Nunito.
+Strony *wbudowane* (np. test 4 odcieni szarości) są rysowane kodem w `pages.py`. W edytorze można
+je tylko nazwać, przestawić albo wyłączyć.
+
+Skróty: strzałki (z Shift o 10 px), Delete, Ctrl+D, Ctrl+Z / Ctrl+Y, Ctrl+S.
+
+**Kiedy obraz trafia do modułu:**
+
+- co minutę, ze względu na zegar;
+- od razu, gdy zmieni się encja widoczna na bieżącej stronie. Pół sekundy zwłoki zbiera kilka
+  zmian naraz, a kolejne wysyłki dzieli co najmniej 5 s.
+
+Zmiana niewidoczna na ekranie (np. ta sama wartość po zaokrągleniu) niczego nie wysyła.
+
+## Firmware
+
+ESP-IDF 5.2, układ ESP32-C3, 4 MB flash z dwiema partycjami OTA. Plik `.bin` buduje tylko GitHub
+Actions (`.github/workflows/build.yml`). Tag `vX.Y.Z` tworzy wydanie z plikami `sih-note.bin`
+(aktualizacja OTA) i `sih-note-full.bin` (pierwsze wgranie od adresu 0x0).
+
+| Pin | Funkcja |
+|---|---|
+| GPIO6 / 7 / 5 | SPI: CLK / MOSI / CS |
+| GPIO4 / 3 / 0 | DC / RST / BUSY |
+| GPIO1 | przycisk dotykowy TTP223 (stan wysoki = dotyk) |
+| GPIO9 | BOOT |
+
+**API modułu** (`firmware/components/ha_link`):
+
+| Metoda i ścieżka | Opis |
+|---|---|
+| `GET /api/info` | id (MAC), wersja, czy sparowany |
+| `POST /api/para {"token"}` | parowanie z HA (409, gdy moduł ma już innego właściciela) |
+| `POST /api/obraz?tryb=auto\|pelny` | obraz z nagłówkiem `Authorization: Bearer <klucz>`: 15000 B (1 bit) albo 30000 B (dwa plany szarości) |
+| `GET /api/zdarzenia` | WebSocket ze zdarzeniami `witaj`, `stan`, `przycisk` |
+
+Testy rysowania i przycisku uruchamiane na komputerze: `firmware/test/test_host.c` (gcc albo `zig cc`).
+
+## Podgląd bez HA
+
+```
+python tools/podglad.py       # PNG stron domyślnych do docs/
+python tools/edytor_dev.py    # edytor na http://127.0.0.1:8766/ z przykładowymi encjami
+python tools/mock_note.py     # strona WWW modułu na http://127.0.0.1:8720/ (udawany moduł)
+```
+
+## Testy integracji
+
+Testy działają na prawdziwym rdzeniu HA (`pytest-homeassistant-custom-component`), z udawanym modułem:
+
+```
+pytest
+```
+
+Na Windows biblioteka testowa HA wymaga atrap modułów `fcntl` i `resource` w `PYTHONPATH`.
+Plik conftest odblokowuje też gniazda dla pętli asyncio.
+
+## Licencje
+
+Czcionki Nunito i TRMNL12/16/21 (Heavyweight Digital Type Foundry) są na licencji SIL OFL 1.1,
+również w firmware (`firmware/components/ekran/OFL-TRMNL.txt`). Material Design Icons mają
+licencję Apache 2.0.

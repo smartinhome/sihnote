@@ -1,0 +1,4 @@
+dependencies:
+  idf: ">=5.2"
+  # Kody QR na ekranach stanu (połączenie z Wi-Fi, strona modułu)
+  espressif/qrcode: "^0.1.0"

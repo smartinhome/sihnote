@@ -1,0 +1,659 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>SIH Note</title>
+<link rel="icon" href="data:,">
+<script>try{var t=localStorage.getItem('sih_theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t)}catch(e){}</script>
+<style>
+:root{--bg:#0b0b0d;--card:#18181b;--tile:#232326;--track:#27272a;--bd:transparent;--txt:#fcfcfc;--mut:#a1a1aa;--chip:#27272a;--chiptxt:#e4e4e7;--accent:#3d8bff;--ok:#17c964;--oktxt:#81dc98;--oksoft:rgba(23,201,100,.15);--warn:#f0b429;--warntxt:#f5c451;--warnsoft:rgba(240,180,41,.15);--err:#ff383c;--errtxt:#ff7d74;--errsoft:rgba(255,56,60,.14);--logo-body:#fff;--grid:rgba(255,255,255,.08);--sector:rgba(61,139,255,.07);--sh:0 20px 50px rgba(0,0,0,.5)}
+@media (prefers-color-scheme:light){:root:not([data-theme=dark]){--bg:#f4f4f5;--card:#fff;--tile:#f4f4f5;--track:#e4e4e7;--bd:#e4e4e7;--txt:#18181b;--mut:#71717a;--chip:#f4f4f5;--chiptxt:#3f3f46;--accent:#2563eb;--oktxt:#15803d;--oksoft:rgba(23,201,100,.14);--err:#e5252a;--errtxt:#c81e1e;--errsoft:rgba(229,37,42,.1);--warntxt:#a16207;--warnsoft:rgba(234,179,8,.16);--logo-body:#18181b;--grid:rgba(0,0,0,.09);--sector:rgba(37,99,235,.06);--sh:0 20px 50px rgba(0,0,0,.15)}}
+:root[data-theme=light]{--bg:#f4f4f5;--card:#fff;--tile:#f4f4f5;--track:#e4e4e7;--bd:#e4e4e7;--txt:#18181b;--mut:#71717a;--chip:#f4f4f5;--chiptxt:#3f3f46;--accent:#2563eb;--oktxt:#15803d;--oksoft:rgba(23,201,100,.14);--err:#e5252a;--errtxt:#c81e1e;--errsoft:rgba(229,37,42,.1);--warntxt:#a16207;--warnsoft:rgba(234,179,8,.16);--logo-body:#18181b;--grid:rgba(0,0,0,.09);--sector:rgba(37,99,235,.06);--sh:0 20px 50px rgba(0,0,0,.15)}
+*{box-sizing:border-box;margin:0;padding:0}
+[hidden]{display:none!important}
+html,body{background:var(--bg)}
+body{color:var(--txt);font-family:'Segoe UI',system-ui,-apple-system,sans-serif;font-size:14px;min-height:100vh;-webkit-text-size-adjust:100%}
+button,input{font:inherit;color:inherit}
+svg{flex-shrink:0}
+/* --- menu boczne --- */
+.sidebar{position:fixed;top:12px;bottom:12px;left:12px;width:244px;background:var(--card);border:1px solid var(--bd);border-radius:24px;padding:16px 12px;display:flex;flex-direction:column;z-index:50;transition:transform .25s}
+.brand{display:flex;align-items:center;gap:12px;padding:4px 0 16px 8px}
+.brand-logo{width:40px;height:40px;border-radius:12px;background:rgba(4,133,247,.15);display:flex;align-items:center;justify-content:center}
+.brand-logo svg{width:28px;height:28px}
+.brand-txt b{display:block;font-size:16px;font-weight:600;line-height:22px}
+.brand-txt span{font-size:13px;color:var(--mut)}
+.nav-sec{padding:12px 12px 6px;font-size:11px;letter-spacing:.08em;font-weight:600;color:var(--mut);opacity:.8}
+.nav-item{display:flex;align-items:center;gap:12px;height:44px;padding:0 12px;border:none;border-radius:14px;background:none;color:var(--chiptxt);font-size:14px;font-weight:500;width:100%;text-align:left;cursor:pointer}
+.nav-item svg{width:20px;height:20px}
+.nav-item:hover{background:var(--tile);color:var(--txt)}
+.nav-item.active{background:var(--track);color:var(--txt);font-weight:600}
+.sidebar-foot{margin-top:auto;padding:8px 8px 2px;font-size:12px;color:var(--mut)}
+.theme-seg{display:flex;gap:4px;margin:0 0 12px;padding:4px;border-radius:12px;background:var(--tile)}
+.theme-seg button{flex:1;padding:6px 4px;border:none;border-radius:9px;background:none;color:var(--mut);font-size:12px;font-weight:600;cursor:pointer}
+.theme-seg button.on{background:var(--card);color:var(--txt);box-shadow:0 1px 3px rgba(0,0,0,.2)}
+.scrim{display:none}
+.nav-badge{margin-left:auto;padding:1px 8px;border-radius:999px;background:var(--accent);color:#fff;font-size:11px;font-weight:600}
+.nav-badge:empty{display:none}
+/* aktualizacje */
+.ota-tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.ota-tile{display:flex;flex-direction:column;gap:10px;background:var(--tile);border-radius:18px;padding:16px}
+.ota-th{display:flex;align-items:flex-start;gap:10px}
+.ota-th>div{flex:1;min-width:0}
+.ota-tt{font-weight:600;font-size:15px}
+.ota-tt small{font-weight:400;color:var(--mut)}
+.ota-ds{font-size:12px;color:var(--mut);margin-top:2px}
+.ota-chip{flex-shrink:0;padding:3px 10px;border-radius:999px;background:var(--track);color:var(--chiptxt);font-size:12px;font-weight:500;white-space:nowrap}
+.ota-chip.new{background:var(--accent);color:#fff}
+.ota-chip.ok{background:var(--oksoft);color:var(--oktxt)}
+.ota-row{display:flex;justify-content:space-between;gap:10px;font-size:13px;color:var(--mut)}
+.ota-row b{color:var(--txt);font-variant-numeric:tabular-nums}
+.ota-foot{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:13px;color:var(--chiptxt)}
+.ota-foot label{display:inline-flex;align-items:center;gap:8px;cursor:pointer;flex:1}
+.ota-foot input{accent-color:var(--accent)}
+.mini{height:32px;padding:0 12px;border:none;border-radius:10px;background:var(--track);color:var(--txt);font-size:12px;font-weight:600;cursor:pointer}
+.chg{font-size:12px;color:var(--mut);border-top:1px solid var(--track);padding-top:10px}
+.chg b{display:block;color:var(--txt);margin-bottom:4px}
+.chg ul{margin:0;padding-left:18px;max-height:150px;overflow:auto}
+.chg li{margin-bottom:3px}
+.pbar{height:6px;border-radius:3px;background:var(--track);overflow:hidden;margin-top:14px}
+.pbar i{display:block;height:100%;width:0;background:var(--accent);transition:width .3s}
+.src{display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;margin-top:16px;padding-top:16px;border-top:1px solid var(--tile)}
+.src .field{flex:1 1 280px}
+@media (max-width:900px){.ota-tiles{grid-template-columns:minmax(0,1fr)}}
+/* --- czesc glowna --- */
+.main{margin-left:268px;padding:12px 12px 32px 0;min-height:100vh}
+.topbar{position:sticky;top:12px;z-index:20;display:flex;align-items:center;gap:12px;min-height:64px;padding:10px 12px 10px 20px;background:var(--card);border:1px solid var(--bd);border-radius:20px;margin-bottom:16px}
+.menu-btn{display:none;width:40px;height:40px;border:none;border-radius:12px;background:var(--tile);cursor:pointer;align-items:center;justify-content:center}
+.tb-t{flex:1;min-width:0}
+.tb-t small{display:block;font-size:12px;color:var(--mut)}
+.tb-t b{font-size:18px;font-weight:600}
+.tb-chips{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.chip{display:inline-flex;align-items:center;gap:7px;height:34px;padding:0 12px;border-radius:12px;background:var(--tile);color:var(--chiptxt);font-size:13px;font-weight:500;white-space:nowrap}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--mut)}
+.dot.ok{background:var(--ok);box-shadow:0 0 8px var(--ok)}
+.dot.warn{background:var(--warn)}
+.dot.err{background:var(--err)}
+.page{display:none}
+.page.on{display:block}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start}
+.full{grid-column:1/-1}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:24px;padding:20px;min-width:0}
+.card-h{display:flex;align-items:center;gap:12px;margin-bottom:16px}
+.card-h>svg{width:40px;height:40px;padding:10px;border-radius:12px;background:var(--tile);color:var(--chiptxt)}
+.ch-t{flex:1;min-width:0;font-size:16px;font-weight:600;line-height:1.3}
+.ch-t small{display:block;font-size:13px;font-weight:400;color:var(--mut)}
+/* kafelki pomiarow */
+.tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.tile{background:var(--tile);border-radius:16px;padding:14px 16px;min-width:0}
+.tile span{display:block;font-size:12px;color:var(--mut)}
+.tile b{display:block;font-size:24px;font-weight:600;margin-top:4px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.tile b small{font-size:14px;font-weight:500;color:var(--mut);margin-left:3px}
+.tile i{display:block;font-style:normal;font-size:12px;color:var(--mut);margin-top:2px}
+/* wiersze klucz-wartosc */
+.rows{display:flex;flex-direction:column}
+.r{display:flex;align-items:center;gap:12px;min-height:46px;padding:6px 0;border-top:1px solid var(--tile)}
+.r:first-child{border-top:none}
+.r .n{flex:1;min-width:0}
+.r .n small{display:block;font-size:12px;color:var(--mut);margin-top:1px}
+.r .v{font-weight:600;font-variant-numeric:tabular-nums;text-align:right;overflow-wrap:anywhere}
+.r .v a{color:var(--accent);text-decoration:none}
+/* formularze */
+.field{display:flex;flex-direction:column;gap:6px;flex:1;min-width:0}
+.field label{font-size:12px;color:var(--mut);font-weight:500}
+.input{height:42px;padding:0 14px;border-radius:12px;border:1px solid var(--track);background:var(--tile);outline:none;width:100%}
+.input:focus{border-color:var(--accent)}
+.pw{position:relative}
+.pw .input{padding-right:46px}
+.eye{position:absolute;right:4px;top:4px;width:34px;height:34px;border:none;border-radius:9px;background:none;color:var(--mut);cursor:pointer;display:flex;align-items:center;justify-content:center}
+.frow{display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;margin-top:12px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:42px;padding:0 18px;border:none;border-radius:12px;background:var(--track);color:var(--txt);font-weight:600;cursor:pointer;white-space:nowrap}
+.btn:hover{filter:brightness(1.12)}
+.btn.primary{background:var(--accent);color:#fff}
+.btn.danger{background:var(--errsoft);color:var(--errtxt)}
+.btn:disabled{opacity:.55;cursor:default;filter:none}
+.btn svg{width:17px;height:17px}
+.nets{display:flex;flex-direction:column;gap:6px;margin-top:12px;max-height:320px;overflow:auto}
+.net{display:flex;align-items:center;gap:12px;width:100%;padding:10px 14px;border:1px solid transparent;border-radius:14px;background:var(--tile);cursor:pointer;text-align:left}
+.net:hover,.net.sel{border-color:var(--accent)}
+.net b{flex:1;min-width:0;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.net small{color:var(--mut);font-size:12px}
+.bars{display:inline-flex;align-items:flex-end;gap:2px;height:14px}
+.bars i{width:4px;border-radius:1px;background:var(--track)}
+.bars i.on{background:var(--ok)}
+.bars i:nth-child(1){height:5px}.bars i:nth-child(2){height:8px}.bars i:nth-child(3){height:11px}.bars i:nth-child(4){height:14px}
+.msg{margin-top:14px;padding:14px 16px;border-radius:14px;font-size:14px;line-height:1.5;background:var(--tile)}
+.msg.ok{background:var(--oksoft);color:var(--oktxt)}
+.msg.err{background:var(--errsoft);color:var(--errtxt)}
+.msg b{color:var(--txt)}
+.msg a{color:inherit;font-weight:600}
+.hint{font-size:13px;color:var(--mut);line-height:1.5}
+.welcome{display:none;margin-bottom:16px;background:linear-gradient(135deg,rgba(61,139,255,.18),rgba(0,211,167,.10))}
+.welcome.on{display:block}
+.welcome h2{font-size:18px;margin-bottom:6px}
+.spin{width:16px;height:16px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:sp .8s linear infinite;display:inline-block;vertical-align:-3px;margin-right:8px}
+@keyframes sp{to{transform:rotate(360deg)}}
+.warnbox{margin-top:12px;padding:12px 14px;border-radius:14px;background:var(--errsoft);color:var(--errtxt);font-size:13px;line-height:1.5;display:none}
+.warnbox.on{display:block}
+/* telefon */
+@media (max-width:900px){
+ .sidebar{top:8px;bottom:8px;left:8px;width:280px;transform:translateX(calc(-100% - 16px));box-shadow:var(--sh)}
+ body.nav-open .sidebar{transform:none}
+ body.nav-open .scrim{display:block;position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:40}
+ .main{margin-left:0;padding:8px 8px 24px}
+ .topbar{top:8px;padding:8px 10px;min-height:56px;border-radius:18px}
+ .menu-btn{display:flex}
+ .tb-t b{font-size:16px}
+ .tb-chips .chip span.lbl{display:none}
+ .grid{grid-template-columns:minmax(0,1fr)}
+ .card{padding:16px;border-radius:20px}
+ .card-h{flex-wrap:wrap}
+ .card-h .ch-t{min-width:60%}
+ .conn{order:-1}
+}
+@media (max-width:420px){.tile b{font-size:21px}.frow .btn{width:100%}}
+.chk{display:flex;align-items:flex-start;gap:10px;padding:12px 0 0;cursor:pointer;line-height:1.4}
+.chk input{margin-top:3px;accent-color:var(--accent)}
+.chk small{display:block;color:var(--mut);font-size:12px}
+</style>
+</head>
+<body>
+<div class="scrim" onclick="navOpen(false)"></div>
+<aside class="sidebar" aria-label="Menu główne">
+  <div class="brand"><div class="brand-logo"><svg viewBox="0 0 512 512" fill="none"><g transform="translate(0.000000,512.000000) scale(0.083333,-0.083333)" fill="var(--logo-body)"><path d="M2823 5499 c-21 -12 -169 -145 -330 -296 -1053 -995 -1400 -1330 -1417 -1367 -33 -69 -30 -2737 3 -2801 65 -127 32 -123 886 -123 l743 0 56 37 c82 54 93 85 112 297 81 891 701 1509 1598 1590 209 19 262 43 304 134 32 70 33 797 2 864 -19 39 -300 310 -1406 1357 -167 158 -321 296 -342 307 -51 28 -159 28 -209 1z m818 -1197 l703 -666 0 -173 0 -173 -63 -8 c-644 -82 -1264 -503 -1591 -1080 -118 -208 -237 -560 -260 -765 l-8 -69 -455 0 -455 0 0 1134 0 1134 703 666 c387 366 708 666 713 666 5 0 326 -300 713 -666z M4446 2399 c-623 -65 -1091 -556 -1140 -1195 -14 -180 73 -292 227 -292 142 0 234 103 235 263 1 400 378 767 790 769 298 2 333 427 38 460 -30 3 -97 1 -150 -5z"/></g><g transform="translate(0.000000,512.000000) scale(0.083333,-0.083333)" fill="#2CA9E1"><path d="M2815 4269 c-161 -92 -174 -315 -24 -418 l53 -36 0 -273 0 -272 207 -207 207 -206 68 51 69 52 -192 191 -191 191 0 240 0 241 41 22 c129 69 154 263 51 377 -69 76 -201 97 -289 47z m184 -149 c56 -70 16 -160 -71 -160 -60 0 -96 36 -96 94 0 91 113 136 167 66z M3402 3943 c-135 -58 -158 -247 -42 -333 l36 -27 0 -161 0 -161 92 -94 c107 -110 88 -105 192 -58 l82 36 -99 97 -99 97 0 125 0 125 42 36 c159 140 -10 403 -204 318z m120 -139 c42 -46 -11 -125 -66 -96 -40 22 -52 57 -31 91 24 35 67 38 97 5z M2406 3746 c-167 -78 -189 -294 -42 -396 46 -31 47 -34 48 -103 l0 -72 284 -285 284 -285 63 63 63 62 -263 264 c-295 296 -297 300 -214 357 216 150 14 506 -223 395z m153 -160 c37 -43 25 -97 -28 -124 -89 -47 -166 75 -87 138 38 30 83 24 115 -14z M1896 2495 c-235 -94 -133 -455 117 -415 43 7 48 4 160 -106 l116 -114 120 0 119 0 32 75 c18 41 32 79 32 84 0 5 -53 9 -117 9 l-118 0 -86 87 -86 87 1 72 c3 166 -145 278 -290 221z m122 -151 c43 -39 14 -124 -42 -124 -59 0 -89 77 -48 122 25 27 61 28 90 2z M4434 1436 c-317 -154 -213 -627 138 -626 433 2 445 632 12 651 -76 3 -99 -1 -150 -25z"/></g></svg></div><div class="brand-txt"><b>SIH Note</b><span>panel e-papier</span></div></div>
+  <div class="nav-sec">PODGLĄD</div>
+  <button class="nav-item" data-p="pulpit" onclick="go('pulpit')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>Pulpit</button>
+  <div class="nav-sec">USTAWIENIA</div>
+
+  <button class="nav-item" data-p="siec" onclick="go('siec')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0M2 9a14 14 0 0 1 20 0"/><circle cx="12" cy="19.5" r="1"/></svg>Sieć Wi‑Fi</button>
+  <button class="nav-item" data-p="akt" onclick="go('akt')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>Aktualizacje<span class="nav-badge" id="nav-upd"></span></button>
+  <button class="nav-item" data-p="system" onclick="go('system')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="5" width="14" height="14" rx="2"/><rect x="9" y="9" width="6" height="6" rx="1"/><path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/></svg>System</button>
+  <div class="sidebar-foot">
+    <div class="theme-seg" role="group" aria-label="Motyw"><button data-th="auto" onclick="setTheme('auto')">Auto</button><button data-th="dark" onclick="setTheme('dark')">Ciemny</button><button data-th="light" onclick="setTheme('light')">Jasny</button></div>
+    <div id="foot-ver">SIH Note</div><div>smartinhome.pl</div>
+  </div>
+</aside>
+
+<div class="main">
+  <header class="topbar">
+    <button class="menu-btn" onclick="navOpen(true)" aria-label="Menu"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+    <div class="tb-t"><small id="tb-sec">Podgląd</small><b id="tb-title">Pulpit</b></div>
+    <div class="tb-chips">
+      <span class="chip" title="Home Assistant"><span class="dot" id="tb-ha"></span><span class="lbl">Home Assistant</span></span>
+      <span class="chip" title="Sieć"><span class="dot" id="tb-net"></span><span id="tb-net-t">--</span></span>
+    </div>
+  </header>
+
+  <section class="page" id="p-pulpit">
+    <div class="card welcome" id="welcome">
+      <h2>Witaj w SIH Note</h2>
+      <p class="hint">Moduł działa jako punkt dostępowy <b id="w-ap">--</b>. Połącz go z domową siecią Wi‑Fi – potem dodasz go do Home Assistant.</p>
+      <div class="frow"><button class="btn primary" onclick="go('siec')">Połącz z siecią Wi‑Fi</button></div>
+    </div>
+    <div class="grid">
+      <div class="card "><div class="card-h"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11.5 12 4l9 7.5"/><path d="M5 10v10h14V10"/><path d="M10 20v-5h4v5"/></svg><div class="ch-t">Home Assistant<small>strony projektujesz w Home Assistant: pasek boczny → SIH Note</small></div></div>
+<div class="rows"><div class="r"><div class="n">Stan</div><span class="v" id="h-stan">--</span></div><div class="r"><div class="n">Ostatni obraz z Home Assistant</div><span class="v" id="h-obraz">--</span></div></div>
+        <div class="msg" id="h-jak" hidden></div>
+        <div class="frow" id="h-odl-w" hidden><button class="btn danger" onclick="odlacz()">Odłącz od Home Assistant</button></div>
+        <div class="msg" id="hmsg" hidden></div>
+</div>
+      <div class="card "><div class="card-h"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M7 9h6M7 13h10"/><path d="M9 21h6"/></svg><div class="ch-t">Ekran<small>e-papier 4,2″ · 400 × 300 · 4 odcienie szarości</small></div></div>
+<div class="rows"><div class="r"><div class="n">Na ekranie</div><span class="v" id="e-co">--</span></div><div class="r"><div class="n">Ostatnie odświeżenie</div><span class="v" id="e-ost">--</span></div><div class="r"><div class="n">Odświeżenia<small>szybkie · pełne (co 30 szybkich jedno pełne)</small></div><span class="v" id="e-ile">--</span></div></div>
+        <label class="chk"><input type="checkbox" id="e-obrot" onchange="obrot()"><span>Obróć obraz o 180°<small>gdy moduł wisi złączem do góry</small></span></label>
+        <div class="frow"><button class="btn" onclick="odswiez()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-3-6.7M21 4v5h-5"/></svg>Odśwież ekran</button></div>
+        <p class="hint" style="margin-top:12px">Pełne odświeżenie mignie ekranem i usunie ślady poprzednich obrazów.</p>
+        <div class="msg" id="emsg" hidden></div>
+</div>
+    </div>
+  </section>
+
+  <section class="page" id="p-siec">
+    <div class="grid">
+      <div class="card "><div class="card-h"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0M2 9a14 14 0 0 1 20 0"/><circle cx="12" cy="19.5" r="1"/></svg><div class="ch-t">Połączenie<small>odświeżane co 5 s</small></div></div>
+<div class="rows"><div class="r"><div class="n">Tryb</div><span class="v" id="n-mode">--</span></div><div class="r"><div class="n">Sieć</div><span class="v" id="n-ssid">--</span></div><div class="r"><div class="n">Adres IP</div><span class="v" id="n-ip">--</span></div><div class="r"><div class="n">Nazwa w sieci<small>działa na komputerach i iPhone</small></div><span class="v" id="n-host">--</span></div><div class="r"><div class="n">Siła sygnału</div><span class="v" id="n-rssi">--</span></div><div class="r"><div class="n">Punkt dostępowy modułu<small>hasło domyślne: smartinhome</small></div><span class="v" id="n-ap">--</span></div></div>
+</div>
+      <div class="card conn"><div class="card-h"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.35-4.35"/></svg><div class="ch-t">Połącz z siecią Wi‑Fi<small>moduł obsługuje tylko sieci 2,4 GHz</small></div></div>
+<button class="btn" id="scan-btn" onclick="scan()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-3-6.7M21 4v5h-5"/></svg>Szukaj sieci</button>
+        <div class="nets" id="nets"></div>
+        <div class="frow">
+          <div class="field"><label for="ssid">Nazwa sieci (SSID)</label><input class="input" id="ssid" maxlength="32" autocomplete="off" autocapitalize="none" spellcheck="false"></div>
+        </div>
+        <div class="frow">
+          <div class="field"><label for="pass">Hasło</label><div class="pw"><input class="input" id="pass" type="password" maxlength="64" autocomplete="off"><button type="button" class="eye" onclick="togglePw()" aria-label="Pokaż hasło"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></button></div></div>
+          <button class="btn primary" id="conn-btn" onclick="connect()">Połącz</button>
+        </div>
+        <div class="msg" id="wmsg" hidden></div>
+</div>
+    </div>
+  </section>
+
+  <section class="page" id="p-akt">
+    <div class="grid">
+      <div class="card full"><div class="card-h"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg><div class="ch-t">Aktualizacja firmware<small>z GitHuba, z adresu albo z pliku</small></div><span class="chip">Zainstalowana <b id="u-inst">--</b></span></div>
+<div class="ota-tiles">
+          <div class="ota-tile">
+            <div class="ota-th"><div><div class="ota-tt">Wersja oficjalna <small>(zalecane)</small></div><div class="ota-ds">Stabilne, sprawdzone wydania.</div></div><span class="ota-chip" id="u-of-chip">jeszcze nie sprawdzono</span></div>
+            <div class="ota-row"><span>Najnowsza oficjalna</span><b id="u-of-last">–</b></div>
+            <button type="button" class="btn primary" id="u-of-btn" onclick="otaGithub('stable')">Aktualizuj do oficjalnej</button>
+            <div class="ota-foot">
+              <label title="Moduł tylko sprawdza i informuje – niczego nie instaluje sam. Wersje beta są pomijane."><input type="checkbox" id="u-auto" onchange="updAuto()">Sprawdzaj automatycznie co 12 h</label>
+              <button type="button" class="mini" id="u-chk" onclick="updCheck()">Sprawdź teraz</button>
+            </div>
+            <div class="chg" id="u-of-chg" hidden></div>
+          </div>
+          <div class="ota-tile">
+            <div class="ota-th"><div><div class="ota-tt">Wersja beta</div><div class="ota-ds">Najnowsze funkcje, może zawierać błędy.</div></div><span class="ota-chip" id="u-be-chip">sprawdzanie…</span></div>
+            <div class="ota-row"><span>Najnowsza beta</span><b id="u-be-last">–</b></div>
+            <button type="button" class="btn" id="u-be-btn" onclick="otaGithub('beta')">Aktualizuj do beta</button>
+            <div class="chg" id="u-be-chg" hidden></div>
+          </div>
+        </div>
+        <div class="warnbox" id="u-ap">Moduł pracuje jako punkt dostępowy i nie ma dostępu do internetu – pobranie z GitHuba się nie uda. Użyj przycisku <b>Wgraj plik .bin</b> poniżej (plik <b>sih-note.bin</b> z wydania na GitHubie).</div>
+        <div class="pbar" id="u-pbar" hidden><i id="u-bar"></i></div>
+        <div class="msg" id="u-msg" hidden></div>
+        <div class="src">
+          <div class="field"><label for="u-url">Inne źródło – link do pliku .bin <span style="font-weight:400">(github.com, www.smartinhome.pl)</span></label><input class="input" id="u-url" placeholder="https://github.com/smartinhome/sihnote/releases/download/…/sih-note.bin" autocapitalize="none" spellcheck="false"></div>
+          <button type="button" class="btn" onclick="otaUrl()">Pobierz i zainstaluj</button>
+          <button type="button" class="btn primary" onclick="$('u-file').click()" title="Ręczne wgranie bez internetu – plik sih-note.bin pobrany wcześniej">Wgraj plik .bin…</button>
+          <input type="file" id="u-file" accept=".bin" hidden onchange="otaUpload(this)">
+        </div>
+</div>
+    </div>
+  </section>
+
+  <section class="page" id="p-system">
+    <div class="grid">
+      <div class="card "><div class="card-h"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="5" width="14" height="14" rx="2"/><rect x="9" y="9" width="6" height="6" rx="1"/><path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/></svg><div class="ch-t">Moduł<small>ESP32-C3 · odświeżane co 5 s</small></div></div>
+<div class="rows"><div class="r"><div class="n">Firmware</div><span class="v" id="s-ver">--</span></div><div class="r"><div class="n">Czas pracy</div><span class="v" id="s-up">--</span></div><div class="r"><div class="n">Wolna pamięć</div><span class="v" id="s-heap">--</span></div><div class="r"><div class="n">Temperatura chipa</div><span class="v" id="s-temp">--</span></div><div class="r"><div class="n">Adres MAC</div><span class="v" id="s-mac">--</span></div></div>
+</div>
+      <div class="card "><div class="card-h"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7M21 4v5h-5"/></svg><div class="ch-t">Serwis<small>przytrzymanie przycisku dotykowego przez 10 s kasuje sieć Wi‑Fi</small></div></div>
+<p class="hint">Po skasowaniu sieci moduł uruchomi się jako punkt dostępowy, a na ekranie pokaże, jak się z nim połączyć.</p>
+        <div class="frow"><button class="btn danger" onclick="reboot()">Uruchom ponownie</button></div>
+        <div class="msg" id="smsg" hidden></div>
+</div>
+    </div>
+  </section>
+</div>
+
+<script>
+'use strict';
+var $ = function(id){ return document.getElementById(id); };
+var PAGES = { pulpit:['Podgląd','Pulpit'], siec:['Ustawienia','Sieć Wi‑Fi'], akt:['Ustawienia','Aktualizacje'], system:['Ustawienia','System'] };
+var st = null;
+// Listę wydań pobiera przeglądarka wprost z API GitHuba; moduł sam sprawdza wersję oficjalną co 12 h
+var GH = 'https://api.github.com/repos/smartinhome/sihnote';
+var rel = { checked:false, err:'', stable:null, beta:null }, otaT = null;
+
+function lsGet(k){ try { return localStorage.getItem(k); } catch(e){ return null; } }
+function lsSet(k, v){ try { localStorage.setItem(k, v); } catch(e){} }
+function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+function nf(v, d){ return Number(v).toLocaleString('pl-PL', { minimumFractionDigits:d, maximumFractionDigits:d }); }
+
+// --- motyw i nawigacja ---
+function setTheme(t){
+  if (t === 'auto') document.documentElement.removeAttribute('data-theme');
+  else document.documentElement.setAttribute('data-theme', t);
+  lsSet('sih_theme', t);
+  document.querySelectorAll('.theme-seg button').forEach(function(b){ b.classList.toggle('on', b.dataset.th === t); });
+}
+function navOpen(o){ document.body.classList.toggle('nav-open', o); }
+function go(p){
+  if (!PAGES[p]) p = 'pulpit';
+  if (location.hash !== '#' + p) history.replaceState(null, '', '#' + p);
+  document.querySelectorAll('.page').forEach(function(e){ e.classList.toggle('on', e.id === 'p-' + p); });
+  document.querySelectorAll('.nav-item').forEach(function(e){ e.classList.toggle('active', e.dataset.p === p); });
+  $('tb-sec').textContent = PAGES[p][0];
+  $('tb-title').textContent = PAGES[p][1];
+  navOpen(false);
+  if (p === 'siec' && !$('nets').children.length && st && st.wifi.mode === 'ap') scan();
+  if (p === 'akt') ghVersions();
+}
+window.addEventListener('hashchange', function(){ go(location.hash.slice(1)); });
+
+function temu(s){
+  if (s < 0) return 'jeszcze nie było';
+  if (s < 60) return 'przed chwilą';
+  if (s < 3600) return Math.floor(s / 60) + ' min temu';
+  return fmtUp(s) + ' temu';
+}
+
+// --- status modułu ---
+async function loadStatus(){
+  try {
+    var r = await fetch('/api/status', { cache:'no-store' });
+    st = await r.json();
+  } catch(e) { setNet('err', 'brak połączenia'); return; }
+  var w = st.wifi, ap = w.mode === 'ap', h = st.ha, e = st.ekran;
+  setNet(w.mode === 'sta' ? 'ok' : ap ? 'warn' : 'err',
+         w.mode === 'sta' ? w.ssid : ap ? 'punkt dostępowy' : 'łączenie…');
+  $('tb-ha').className = 'dot ' + (h.polaczony ? 'ok' : h.sparowany ? 'warn' : '');
+  $('welcome').classList.toggle('on', ap);
+  $('w-ap').textContent = w.ap_ssid;
+  // Home Assistant
+  $('h-stan').textContent = h.polaczony ? 'połączony' : h.sparowany ? 'dodany, czeka na połączenie' : 'jeszcze nie dodany';
+  $('h-obraz').textContent = temu(h.obraz);
+  var jak = $('h-jak');
+  if (!h.sparowany && !ap) {
+    jak.hidden = false; jak.className = 'msg';
+    jak.innerHTML = '<b>Jak dodać moduł:</b> w Home Assistant otwórz <b>Ustawienia → Urządzenia i usługi</b>. SIH Note pojawi się na górze jako <b>wykryte urządzenie</b> – kliknij <b>Dodaj</b>.<br>Nie widać go? Kliknij <b>Dodaj integrację</b>, wybierz <b>SIH Note</b> i wpisz adres <b>' + esc(w.ip) + '</b>.';
+  } else if (h.sparowany && !h.polaczony) {
+    jak.hidden = false; jak.className = 'msg';
+    jak.innerHTML = 'Moduł jest dodany do Home Assistant, ale Home Assistant teraz się z nim nie łączy. Sprawdź, czy działa i czy integracja SIH Note jest włączona.';
+  } else jak.hidden = true;
+  $('h-odl-w').hidden = !h.sparowany;
+  // ekran
+  $('e-co').textContent = e.ha ? (e.szary ? 'obraz z Home Assistant · 4 odcienie' : 'obraz z Home Assistant') : 'ekran modułu';
+  $('e-ost').textContent = temu(e.ostatnie);
+  $('e-ile').textContent = e.szybkich + ' · ' + e.pelnych;
+  $('e-obrot').checked = !!e.obrot;
+  // sieć
+  $('n-mode').textContent = w.mode === 'sta' ? 'sieć domowa' : ap ? 'punkt dostępowy (konfiguracja)' : 'łączenie…';
+  $('n-ssid').textContent = ap ? (w.ssid ? w.ssid + ' (zapisana, niedostępna)' : 'nie skonfigurowano') : (w.ssid || '--');
+  $('n-ip').textContent = w.ip;
+  $('n-host').innerHTML = w.mode === 'sta' ? '<a href="http://' + esc(w.host) + '.local/">' + esc(w.host) + '.local</a>' : esc(w.host) + '.local';
+  $('n-rssi').textContent = w.mode === 'sta' ? rssiTxt(w.rssi) + ' · kanał ' + w.ch : '--';
+  $('n-ap').textContent = ap ? w.ap_ssid + ' · klienci: ' + w.ap_clients : 'wyłączony';
+  // system
+  $('s-ver').textContent = st.fw;
+  $('foot-ver').textContent = 'SIH Note ' + st.fw;
+  $('s-up').textContent = fmtUp(st.uptime);
+  $('s-heap').textContent = nf(st.heap / 1024, 1) + ' KB (najmniej ' + nf(st.heap_min / 1024, 1) + ' KB)';
+  $('s-temp').textContent = st.chip_temp > -100 ? nf(st.chip_temp, 1) + ' °C' : '--';
+  $('s-mac').textContent = st.mac;
+  updRender();
+}
+
+// --- Home Assistant i ekran ---
+function msg(id, cls, html){ var m = $(id); m.hidden = !html; m.className = 'msg ' + cls; m.innerHTML = html; }
+async function post(url, body){
+  var r = await fetch(url, { method:'POST', headers:{ 'Content-Type':'application/json' }, body:JSON.stringify(body) });
+  var j = await r.json();
+  if (!r.ok || j.ok === false) throw new Error(j.error || ('HTTP ' + r.status));
+  return j;
+}
+async function odlacz(){
+  if (!confirm('Odłączyć moduł od Home Assistant?\n\nHome Assistant przestanie wysyłać obrazy. Żeby dodać go ponownie, usuń SIH Note w Home Assistant i dodaj jeszcze raz (albo potwierdź ponowne parowanie).')) return;
+  try { await post('/api/ha', { akcja:'odlacz' }); msg('hmsg', 'ok', 'Odłączono. Ekran pokaże, jak dodać moduł ponownie.'); }
+  catch(e) { msg('hmsg', 'err', 'Nie udało się: ' + esc(e.message)); }
+  loadStatus();
+}
+async function obrot(){
+  try { await post('/api/ekran', { obrot:$('e-obrot').checked }); msg('emsg', 'ok', 'Zapisano – ekran odświeży się za chwilę.'); }
+  catch(e) { msg('emsg', 'err', 'Nie udało się: ' + esc(e.message)); }
+}
+async function odswiez(){
+  try { await post('/api/ekran', { akcja:'odswiez' }); msg('emsg', 'ok', 'Odświeżam ekran…'); }
+  catch(e) { msg('emsg', 'err', 'Nie udało się: ' + esc(e.message)); }
+  setTimeout(function(){ msg('emsg', '', ''); loadStatus(); }, 5000);
+}
+
+// --- wspólne z SIH Radar: sieć Wi-Fi i aktualizacje ---
+function fmtUp(s){
+  var d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
+  return (d ? d + ' d ' : '') + (d || h ? h + ' h ' : '') + m + ' min';
+}
+function rssiTxt(r){
+  var q = r >= -55 ? 'bardzo dobry' : r >= -67 ? 'dobry' : r >= -75 ? 'słaby' : 'bardzo słaby';
+  return r + ' dBm · ' + q;
+}
+function setNet(cls, txt){ $('tb-net').className = 'dot ' + cls; $('tb-net-t').textContent = txt; }
+
+function bars(rssi){
+  var n = rssi >= -55 ? 4 : rssi >= -67 ? 3 : rssi >= -75 ? 2 : 1, h = '';
+  for (var i = 1; i <= 4; i++) h += '<i class="' + (i <= n ? 'on' : '') + '"></i>';
+  return '<span class="bars">' + h + '</span>';
+}
+var nets = [];
+async function scan(){
+  var btn = $('scan-btn'), box = $('nets');
+  btn.disabled = true;
+  box.innerHTML = '<div class="hint"><span class="spin"></span>Szukam sieci…</div>';
+  try {
+    nets = await (await fetch('/api/wifi/scan', { cache:'no-store' })).json();
+    if (!nets.length) box.innerHTML = '<div class="hint">Nie znaleziono sieci 2,4 GHz. Spróbuj ponownie lub wpisz nazwę ręcznie.</div>';
+    else box.innerHTML = nets.map(function(n, i){
+      return '<button type="button" class="net" data-i="' + i + '" onclick="pick(' + i + ')">' + bars(n.rssi) +
+        '<b>' + esc(n.ssid) + '</b><small>' + (n.auth ? '🔒 ' : 'otwarta · ') + n.rssi + ' dBm</small></button>';
+    }).join('');
+  } catch(e) {
+    box.innerHTML = '<div class="hint">Błąd skanowania – spróbuj ponownie.</div>';
+  }
+  btn.disabled = false;
+}
+function pick(i){
+  var n = nets[i];
+  $('ssid').value = n.ssid;
+  document.querySelectorAll('.net').forEach(function(e){ e.classList.toggle('sel', +e.dataset.i === i); });
+  $('pass').value = '';
+  $('pass').placeholder = n.auth ? '' : 'sieć otwarta – bez hasła';
+  if (n.auth) $('pass').focus();
+}
+function togglePw(){ var p = $('pass'); p.type = p.type === 'password' ? 'text' : 'password'; }
+function wmsg(cls, html){ var m = $('wmsg'); m.hidden = false; m.className = 'msg ' + cls; m.innerHTML = html; }
+function failText(code, ssid){
+  if (code === 15 || code === 202 || code === 204 || code === 2 || code === 14)
+    return 'Nieprawidłowe hasło do sieci <b>' + esc(ssid) + '</b>. Sprawdź wielkość liter i spróbuj ponownie.';
+  if (code === 201 || code === 210 || code === 211 || code === 212)
+    return 'Nie znaleziono sieci <b>' + esc(ssid) + '</b> lub jej zabezpieczenia nie są obsługiwane. Moduł widzi tylko sieci 2,4 GHz – sprawdź, czy router nadaje w tym paśmie i czy moduł nie jest za daleko.';
+  if (code === 0)
+    return 'Moduł połączył się z siecią, ale router nie przydzielił mu adresu IP. Sprawdź DHCP w routerze.';
+  return 'Nie udało się połączyć z siecią <b>' + esc(ssid) + '</b> (kod ' + code + ').';
+}
+async function connect(){
+  var ssid = $('ssid').value.trim(), pass = $('pass').value;
+  if (!ssid) { wmsg('err', 'Wybierz sieć z listy albo wpisz jej nazwę.'); return; }
+  if (pass && pass.length < 8) { wmsg('err', 'Hasło sieci Wi‑Fi ma co najmniej 8 znaków.'); return; }
+  var btn = $('conn-btn'); btn.disabled = true;
+  wmsg('', '<span class="spin"></span>Wysyłam dane do modułu…');
+  var res;
+  try {
+    var r = await fetch('/api/wifi/connect', { method:'POST', headers:{ 'Content-Type':'application/json' }, body:JSON.stringify({ ssid:ssid, password:pass }) });
+    res = await r.json();
+  } catch(e) { wmsg('err', 'Brak odpowiedzi modułu. Sprawdź, czy telefon jest nadal połączony z siecią modułu.'); btn.disabled = false; return; }
+  if (!res.ok) { wmsg('err', esc(res.error)); btn.disabled = false; return; }
+  if (!res.test) {
+    wmsg('ok', 'Zapisano. Moduł uruchamia się ponownie i łączy z siecią <b>' + esc(ssid) + '</b>.<br>Jeśli zmieni adres, znajdziesz go pod <a href="http://' + esc(st.wifi.host) + '.local/">http://' + esc(st.wifi.host) + '.local</a> albo w ustawieniach routera.');
+    return;
+  }
+  // Tryb AP: modul sprawdza siec na zywo, panel sledzi wynik
+  var t0 = Date.now(), lost = 0;
+  while (Date.now() - t0 < 70000) {
+    await new Promise(function(ok){ setTimeout(ok, 1000); });
+    var s;
+    try { s = await (await fetch('/api/wifi/test', { cache:'no-store' })).json(); lost = 0; }
+    catch(e) {
+      if (++lost > 2) wmsg('', '<span class="spin"></span>Moduł przełącza kanał radiowy – telefon mógł się na chwilę rozłączyć. Czekam…');
+      continue;
+    }
+    if (s.state === 'running') { wmsg('', '<span class="spin"></span>Łączę z siecią <b>' + esc(ssid) + '</b> (próba ' + Math.min(s.try, 3) + ' z 3)…'); continue; }
+    if (s.state === 'ok') {
+      var url = 'http://' + s.ip + '/';
+      wmsg('ok', '<b>Połączono z siecią ' + esc(s.ssid) + '.</b><br>Adres modułu w sieci domowej: <a href="' + url + '">' + s.ip + '</a> (lub <a href="http://' + esc(s.host) + '.local/">' + esc(s.host) + '.local</a>).<br><br>Za ok. ' + s.restart_s + ' s moduł wyłączy swój punkt dostępowy. Połącz telefon z siecią <b>' + esc(s.ssid) + '</b> i otwórz powyższy adres. Zapisz go sobie.');
+      return;
+    }
+    if (s.state === 'fail') { wmsg('err', failText(s.reason, ssid)); btn.disabled = false; return; }
+  }
+  wmsg('err', 'Brak odpowiedzi modułu. Jeśli ekran modułu pokazuje „Moduł jest w sieci Wi‑Fi”, znajdziesz go pod http://' + esc(st ? st.wifi.host : 'sih-note') + '.local');
+  btn.disabled = false;
+}
+
+function verParse(s){
+  var m = /^v?(\d+)\.(\d+)\.(\d+)(?:-beta(\d+))?/i.exec(s || '');
+  return m ? [+m[1], +m[2], +m[3], m[4] === undefined ? Infinity : +m[4]] : null;
+}
+function verCmp(a, b){
+  var x = verParse(a), y = verParse(b);
+  if (!x || !y) return (x ? 1 : 0) - (y ? 1 : 0);
+  for (var i = 0; i < 4; i++) if (x[i] !== y[i]) return x[i] < y[i] ? -1 : 1;
+  return 0;
+}
+function sameVer(tag, fw){ return !!tag && !!fw && tag.replace(/^v/, '') === fw.replace(/^v/, ''); }
+async function ghVersions(force){
+  if (rel.checked && !force) { updRender(); return; }
+  try {
+    var a = await (await fetch(GH + '/releases?per_page=30')).json();
+    if (!Array.isArray(a)) throw new Error(a && /rate limit/i.test(a.message || '') ? 'Limit zapytań GitHub – sprawdź za godzinę' : 'Brak dostępu do GitHuba');
+    a = a.filter(function(r){ return !r.draft; });
+    var s = null, b = null;
+    a.forEach(function(r, i){
+      var t = r.tag_name || '', isB = /beta/i.test(t);
+      var x = { tag:t, body:r.body || '', prev:(a[i + 1] || {}).tag_name || '' };
+      if (isB) { if (!b || verCmp(t, b.tag) > 0) b = x; }
+      else if (!r.prerelease) { if (!s || verCmp(t, s.tag) > 0) s = x; }
+    });
+    rel = { checked:true, err:'', stable:s, beta:b };
+    changes(s, 'u-of-chg'); changes(b, 'u-be-chg');
+  } catch(e) {
+    rel = { checked:true, err:e.message || 'Brak dostępu do GitHuba', stable:null, beta:null };
+  }
+  updRender();
+}
+async function changes(r, id){
+  var el = $(id);
+  if (!r) { el.hidden = true; return; }
+  var lines = [];
+  if (r.prev) {
+    try {
+      var c = await (await fetch(GH + '/compare/' + encodeURIComponent(r.prev) + '...' + encodeURIComponent(r.tag))).json();
+      (c.commits || []).slice().reverse().forEach(function(x){
+        var m = ((x.commit && x.commit.message) || '').split('\n')[0].trim();
+        if (m && m.indexOf('Merge ') !== 0) lines.push(m);
+      });
+    } catch(e){}
+  }
+  if (!lines.length) lines = r.body.split(/\r?\n/).map(function(l){ return l.replace(/^\s*[-*#]+\s*/, '').trim(); }).filter(Boolean);
+  el.innerHTML = '<b>Lista zmian (' + esc(r.tag) + ')</b>' + (lines.length
+    ? '<ul>' + lines.slice(0, 12).map(function(l){ return '<li>' + esc(l) + '</li>'; }).join('') + '</ul>'
+    : 'Brak opisu zmian dla tego wydania.');
+  el.hidden = false;
+}
+function chip(id, cls, txt){ var c = $(id); c.className = 'ota-chip ' + cls; c.textContent = txt; }
+function updRender(){
+  if (!st) return;
+  var fw = st.fw, u = st.upd || {}, ap = st.wifi.mode !== 'sta';
+  $('u-inst').textContent = fw;
+  $('u-auto').checked = !!u.auto;
+  $('u-ap').classList.toggle('on', ap);
+  $('u-chk').disabled = !!u.busy || ap;
+  $('u-chk').textContent = u.busy ? 'Sprawdzam…' : 'Sprawdź teraz';
+  // oficjalna: lista z przeglądarki, a gdy jej brak - wynik sprawdzenia przez moduł
+  var stag = rel.stable ? rel.stable.tag : (u.state === 'ok' ? u.latest : '');
+  var none = rel.checked && !rel.err ? !rel.stable : u.state === 'none';
+  $('u-of-last').textContent = stag || (none ? 'brak wydania' : '–');
+  if (stag && sameVer(stag, fw)) chip('u-of-chip', 'ok', 'masz najnowszą');
+  else if (stag && verCmp(stag, fw) > 0) chip('u-of-chip', 'new', 'dostępna ' + stag);
+  else if (stag) chip('u-of-chip', '', 'zainstalowana nowsza');
+  else if (none) chip('u-of-chip', '', 'brak wydania');
+  else chip('u-of-chip', '', u.err ? 'nie udało się sprawdzić' : 'jeszcze nie sprawdzono');
+  var btag = rel.beta ? rel.beta.tag : '';
+  $('u-be-last').textContent = btag || (rel.checked && !rel.err ? 'brak wydania' : '–');
+  if (!rel.checked) chip('u-be-chip', '', 'sprawdzanie…');
+  else if (rel.err) chip('u-be-chip', '', ap ? 'brak internetu' : rel.err);
+  else if (!btag) chip('u-be-chip', '', 'brak wydania');
+  else if (sameVer(btag, fw)) chip('u-be-chip', 'ok', 'masz najnowszą');
+  else chip('u-be-chip', 'new', 'dostępna ' + btag);
+  var busy = !!otaT;
+  $('u-of-btn').disabled = busy || ap || none;
+  $('u-be-btn').disabled = busy || ap || (rel.checked && !rel.err && !btag);
+  $('nav-upd').textContent = (stag && verCmp(stag, fw) > 0) ? 'nowa' : '';
+}
+async function updAuto(){
+  try { await fetch('/api/update', { method:'POST', headers:{ 'Content-Type':'application/json' }, body:JSON.stringify({ auto:$('u-auto').checked }) }); } catch(e){}
+  loadStatus();
+}
+async function updCheck(){
+  try { await fetch('/api/update', { method:'POST', headers:{ 'Content-Type':'application/json' }, body:JSON.stringify({ action:'check' }) }); } catch(e){}
+  ghVersions(true);
+  setTimeout(loadStatus, 600);
+  setTimeout(loadStatus, 6000);
+}
+function umsg(cls, html){ var m = $('u-msg'); m.hidden = false; m.className = 'msg ' + cls; m.innerHTML = html; }
+function ubar(p){ $('u-pbar').hidden = p === null; $('u-bar').style.width = (p || 0) + '%'; }
+async function otaStart(url, opts, label){
+  if (!confirm(label + '\n\nModuł pobierze firmware i uruchomi się ponownie (ok. 1 min). Kontynuować?')) return;
+  umsg('', '<span class="spin"></span>Rozpoczynam…'); ubar(0);
+  try {
+    var r = await (await fetch(url, opts)).json();
+    if (!r.ok) { umsg('err', esc(r.error || 'Błąd')); ubar(null); return; }
+  } catch(e) { umsg('err', 'Brak odpowiedzi modułu'); ubar(null); return; }
+  otaPoll();
+}
+function otaGithub(ch){
+  var tag = ch === 'beta' && rel.beta ? rel.beta.tag : '';
+  var q = ch === 'beta' ? '?channel=beta' + (tag ? '&tag=' + encodeURIComponent(tag) : '') : '';
+  otaStart('/api/ota/github' + q, { method:'POST' },
+    ch === 'beta' ? 'Aktualizacja do wersji beta ' + (tag || '') : 'Aktualizacja do wersji oficjalnej ' + (rel.stable ? rel.stable.tag : ''));
+}
+function otaUrl(){
+  var u = $('u-url').value.trim();
+  if (!/^https:\/\//.test(u)) { umsg('err', 'Podaj adres zaczynający się od https://'); return; }
+  otaStart('/api/ota/url', { method:'POST', headers:{ 'Content-Type':'application/json' }, body:JSON.stringify({ url:u }) }, 'Aktualizacja z adresu:\n' + u);
+}
+function otaPoll(){
+  clearInterval(otaT); updRender();
+  otaT = setInterval(async function(){
+    var s;
+    try { s = await (await fetch('/api/ota/status', { cache:'no-store' })).json(); } catch(e) { return; }
+    if (s.state === 'downloading' || s.state === 'writing') {
+      umsg('', '<span class="spin"></span>' + (s.state === 'downloading' && !s.progress ? 'Łączę z serwerem…' : 'Pobieram i zapisuję firmware… ' + s.progress + '%'));
+      ubar(s.progress); return;
+    }
+    clearInterval(otaT); otaT = null;
+    if (s.state === 'success') { ubar(100); afterUpdate(); }
+    else if (s.state === 'uptodate') { ubar(null); umsg('ok', esc(s.error || 'Masz już tę wersję')); }
+    else { ubar(null); umsg('err', 'Aktualizacja nieudana: ' + esc(s.error || 'nieznany błąd')); }
+    updRender();
+  }, 1000);
+}
+function afterUpdate(){
+  umsg('ok', '<span class="spin"></span>Firmware zapisany. Moduł uruchamia się ponownie…');
+  var t0 = Date.now();
+  setTimeout(function wait(){
+    fetch('/api/status', { cache:'no-store' }).then(function(r){ return r.json(); }).then(function(){ location.reload(); })
+      .catch(function(){ if (Date.now() - t0 < 90000) setTimeout(wait, 2000); else umsg('err', 'Moduł nie odpowiada po restarcie. Odśwież stronę za chwilę.'); });
+  }, 8000);
+}
+function otaUpload(inp){
+  var f = inp.files && inp.files[0];
+  inp.value = '';
+  if (!f) return;
+  if (!/\.bin$/i.test(f.name)) { umsg('err', 'Wybierz plik .bin (sih-note.bin z wydania na GitHubie).'); return; }
+  if (/full/i.test(f.name)) { umsg('err', 'To pełny obraz do wgrania przez USB. Przez panel wgraj plik <b>sih-note.bin</b>.'); return; }
+  if (!confirm('Wgrać plik ' + f.name + ' (' + nf(f.size / 1024, 0) + ' KB)? Moduł uruchomi się ponownie.')) return;
+  var x = new XMLHttpRequest();
+  x.open('POST', '/api/ota/upload');
+  x.upload.onprogress = function(e){ if (e.lengthComputable) { ubar(Math.round(e.loaded * 100 / e.total)); umsg('', '<span class="spin"></span>Wgrywam plik… ' + Math.round(e.loaded * 100 / e.total) + '%'); } };
+  x.onload = function(){
+    var r = {}; try { r = JSON.parse(x.responseText); } catch(e){}
+    if (x.status === 200 && r.ok) { ubar(100); afterUpdate(); }
+    else { ubar(null); umsg('err', 'Wgrywanie nieudane: ' + esc(r.error || ('HTTP ' + x.status))); }
+  };
+  x.onerror = function(){ ubar(null); umsg('err', 'Przerwano połączenie z modułem.'); };
+  ubar(0); umsg('', '<span class="spin"></span>Wgrywam plik…');
+  x.send(f);
+}
+
+async function reboot(){
+  if (!confirm('Uruchomić moduł ponownie?')) return;
+  var m = $('smsg'); m.hidden = false; m.className = 'msg';
+  m.innerHTML = '<span class="spin"></span>Restart…';
+  try { await fetch('/api/reboot', { method:'POST' }); } catch(e){}
+  setTimeout(function(){ location.reload(); }, 8000);
+}
+
+
+// --- start ---
+(function(){
+  var t = lsGet('sih_theme') || 'auto';
+  document.querySelectorAll('.theme-seg button').forEach(function(b){ b.classList.toggle('on', b.dataset.th === t); });
+  var first = location.hash.slice(1);
+  go(first || 'pulpit');
+  loadStatus().then(function(){
+    // Pierwsze wejście w trybie AP (portal z telefonu): od razu konfiguracja sieci
+    if (st && st.wifi.mode === 'ap' && !first) go('siec');
+  });
+  setInterval(loadStatus, 5000);
+})();
+</script>
+</body>
+</html>

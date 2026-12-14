@@ -1,0 +1,22 @@
+#pragma once
+#include <stdbool.h>
+#include <stdint.h>
+
+// SSD1683 (WeAct 4.2" BW, 400x300) – niskopoziomowe odświeżanie.
+// Po każdym odświeżeniu sterownik wyłącza napięcia panelu i zasypia: panel
+// pod napięciem powoli szarzeje (tak wyglądało tło po szybkim odświeżaniu
+// w ESPHome).
+
+typedef struct {
+    int clk, mosi, cs, dc, rst, busy;
+} epd_piny_t;
+
+void epd_init(const epd_piny_t *piny);
+
+// Pełne odświeżenie obrazem 1-bit (mignięcie, czyści ślady poprzednich obrazów)
+bool epd_pelne(const uint8_t *nowy, bool obrot);
+// Szybkie odświeżenie: zmieniają się tylko piksele różne od poprzedniego obrazu
+bool epd_czesciowe(const uint8_t *stary, const uint8_t *nowy, bool obrot);
+// 4 odcienie: plan0 = bit 0 poziomu (RAM 0x24), plan1 = bit 1 (RAM 0x26);
+// poziom 0 czarny … 3 biały. Pełne odświeżenie z własną tablicą LUT.
+bool epd_szary(const uint8_t *plan0, const uint8_t *plan1, bool obrot);

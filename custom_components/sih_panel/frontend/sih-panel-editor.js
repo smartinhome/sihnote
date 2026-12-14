@@ -1,0 +1,796 @@
+// SIH Note – edytor stron e-ink (panel w pasku bocznym Home Assistant).
+//
+// Strona to lista elementów w pikselach ekranu 400×300. Edytor rysuje tylko
+// ramki elementów; obraz pod nimi to podgląd z integracji (ten sam kod, który
+// rysuje panel), więc to, co widać tutaj, trafia na e-papier piksel w piksel.
+// Zapis i podgląd idą przez websocket HA (sih_panel/…).
+
+const TYPY = {
+  tekst: ["Tekst", "mdi:format-text"],
+  encja: ["Encja", "mdi:eye-outline"],
+  czas: ["Zegar / data", "mdi:clock-outline"],
+  pogoda: ["Pogoda", "mdi:weather-partly-cloudy"],
+  zadania: ["Lista zadań", "mdi:format-list-bulleted"],
+  ikona: ["Ikona", "mdi:emoticon-outline"],
+  linia: ["Linia", "mdi:minus"],
+  prostokat: ["Prostokąt", "mdi:rectangle-outline"],
+  wifi: ["Sygnał Wi-Fi", "mdi:wifi"],
+  kropki: ["Kropki stron", "mdi:dots-horizontal"],
+};
+
+// [pole, rodzaj, etykieta]
+const POLA = {
+  tekst: [
+    ["tekst", "text", "Tekst ({podpis} = podpis z ustawień)"],
+    ["rozmiar", "rozmiar", "Rozmiar"],
+    ["gruby", "bool", "Pogrubienie"],
+    ["wyrownanie", "wyr", "Wyrównanie"],
+    ["odwrocony", "bool", "Białe na czarnym"],
+  ],
+  encja: [
+    ["encja", "encja", "Encja"],
+    ["styl", "styl", "Styl"],
+    ["etykieta", "text", "Etykieta (puste = nazwa encji)"],
+    ["atrybut", "atrybut", "Atrybut zamiast stanu (opcjonalnie)"],
+    ["ikona", "ikona", "Ikona (puste = automatyczna, „brak” = bez)"],
+    ["jednostka", "bool", "Pokaż jednostkę"],
+    ["precyzja", "precyzja", "Miejsca po przecinku"],
+    ["rozmiar", "rozmiar", "Rozmiar wartości"],
+    ["gruby", "bool", "Pogrubiona wartość"],
+    ["wyrownanie", "wyr", "Wyrównanie wartości"],
+  ],
+  czas: [
+    ["format", "format", "Format"],
+    ["rozmiar", "rozmiar", "Rozmiar"],
+    ["gruby", "bool", "Pogrubienie"],
+    ["wyrownanie", "wyr", "Wyrównanie"],
+  ],
+  pogoda: [["encja", "encja:weather", "Pogoda (puste = z ustawień integracji)"]],
+  zadania: [
+    ["encja", "encja:todo", "Lista (puste = z ustawień integracji)"],
+    ["rozmiar", "rozmiar_maly", "Rozmiar"],
+  ],
+  ikona: [
+    ["ikona", "ikona", "Ikona"],
+    ["wyrownanie", "wyr", "Wyrównanie"],
+  ],
+  linia: [["grubosc", "int:1:20", "Grubość"]],
+  prostokat: [
+    ["grubosc", "int:1:20", "Grubość ramki"],
+    ["wypelniony", "bool", "Wypełniony (czarny)"],
+    ["promien", "int:0:150", "Zaokrąglenie rogów"],
+  ],
+  wifi: [],
+  kropki: [],
+};
+
+const WYROWNANIE = [["l", "do lewej"], ["s", "do środka"], ["p", "do prawej"]];
+const STYLE = [["wiersz", "Wiersz: nazwa … wartość"], ["kafel", "Kafel: nazwa nad dużą wartością"], ["wartosc", "Sama wartość"]];
+const PRECYZJA = [[-1, "automatycznie"], [0, "0"], [1, "1"], [2, "2"], [3, "3"]];
+const POMOC_CZASU = "{HH} godz · {MM} min · {D}/{DD} dzień · {MC} miesiąc · {RRRR} rok · {dzien} nazwa dnia · {miesiaca} / {miesiac} nazwa miesiąca";
+
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const klon = (o) => JSON.parse(JSON.stringify(o));
+const losoweId = (p) => p + Math.random().toString(16).slice(2, 8);
+
+const CSS = `
+:host { display: block; height: 100%; color: var(--primary-text-color); background: var(--primary-background-color);
+  font-family: var(--ha-font-family-body, Roboto, sans-serif); font-size: 14px; }
+* { box-sizing: border-box; }
+.gora { display: flex; align-items: center; gap: 8px; height: 56px; padding: 0 12px; background: var(--app-header-background-color, var(--primary-color));
+  color: var(--app-header-text-color, #fff); }
+.gora h1 { font-size: 20px; font-weight: 400; margin: 0 12px 0 0; white-space: nowrap; }
+.gora .odstep { flex: 1; }
+.gora .status { font-size: 13px; opacity: .9; white-space: nowrap; }
+.gora select { max-width: 200px; }
+button, select, input { font: inherit; }
+button { cursor: pointer; border: 1px solid var(--divider-color); background: var(--card-background-color); color: var(--primary-text-color);
+  border-radius: 6px; padding: 6px 10px; }
+button:disabled { opacity: .45; cursor: default; }
+button.glowny { background: var(--primary-color); color: var(--text-primary-color, #fff); border-color: var(--primary-color); }
+.gora button { border-color: rgba(255,255,255,.4); }
+.gora button.glowny { background: #fff; color: var(--primary-color); }
+.uklad { display: grid; grid-template-columns: 230px minmax(0, 1fr) 290px; height: calc(100% - 56px); }
+@media (max-width: 900px) {
+  .uklad { grid-template-columns: 1fr; height: auto; }
+  .kolumna { border: 0; border-bottom: 1px solid var(--divider-color); max-height: 320px; }
+  .gora h1 { display: none; }
+}
+.kolumna { overflow: auto; padding: 12px; border-right: 1px solid var(--divider-color); background: var(--card-background-color); }
+.kolumna.prawa { border-right: 0; border-left: 1px solid var(--divider-color); }
+.srodek { overflow: auto; padding: 12px 16px; }
+h2 { font-size: 13px; font-weight: 500; text-transform: uppercase; letter-spacing: .04em; color: var(--secondary-text-color); margin: 14px 0 8px; }
+h2:first-child { margin-top: 0; }
+.paleta { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.kafelek { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border: 1px solid var(--divider-color); border-radius: 6px;
+  cursor: grab; user-select: none; background: var(--primary-background-color); font-size: 13px; }
+.kafelek:hover { border-color: var(--primary-color); }
+.kafelek ha-icon { --mdc-icon-size: 18px; color: var(--secondary-text-color); }
+input[type=text], input[type=number], input[type=search], select { width: 100%; padding: 6px 8px; border: 1px solid var(--divider-color);
+  border-radius: 6px; background: var(--primary-background-color); color: var(--primary-text-color); }
+.encje { margin-top: 6px; display: flex; flex-direction: column; gap: 2px; }
+.encje .poz { padding: 5px 6px; border-radius: 4px; cursor: grab; user-select: none; }
+.encje .poz:hover { background: var(--secondary-background-color); }
+.encje .poz small { display: block; color: var(--secondary-text-color); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.zakladki { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 10px; }
+.zakladki button.akt { background: var(--primary-color); color: var(--text-primary-color, #fff); border-color: var(--primary-color); }
+.zakladki button.wyl { opacity: .55; text-decoration: line-through; }
+.zakladki .naPanelu::after { content: " ●"; font-size: 10px; }
+.narzedzia { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 10px; }
+.narzedzia input[type=text] { width: 200px; }
+.narzedzia label { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
+.scena { position: relative; outline: none; box-shadow: 0 2px 10px rgba(0,0,0,.25); background: #fff; margin: 4px 0 12px; }
+.scena img { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; pointer-events: none; user-select: none; }
+.nakladka { position: absolute; inset: 0; }
+.el { position: absolute; outline: 1px dashed rgba(33,150,243,.55); cursor: move; }
+.el.bez-ramek { outline-color: transparent; }
+.el:hover { outline: 1px solid rgba(33,150,243,.9); }
+.el.zazn { outline: 2px solid #2196f3; z-index: 5; }
+.uchwyt { position: absolute; right: -6px; bottom: -6px; width: 12px; height: 12px; background: #2196f3; border: 2px solid #fff;
+  border-radius: 2px; cursor: nwse-resize; }
+.scena.upuszczanie { box-shadow: 0 0 0 3px var(--primary-color); }
+.info { color: var(--secondary-text-color); font-size: 13px; line-height: 1.45; }
+.pole { margin-bottom: 10px; }
+.pole > span { display: block; font-size: 12px; color: var(--secondary-text-color); margin-bottom: 3px; }
+.pole.bool { display: flex; align-items: center; gap: 6px; }
+.pole.bool > span { margin: 0; font-size: 14px; color: var(--primary-text-color); }
+.siatka4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 10px; }
+.siatka4 label span { display: block; font-size: 11px; color: var(--secondary-text-color); }
+.przyciski { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 14px; }
+.przyciski button { font-size: 12px; padding: 4px 8px; }
+.ikonaPodglad { display: flex; gap: 6px; align-items: center; }
+.ikonaPodglad ha-icon { --mdc-icon-size: 28px; }
+.blad { color: var(--error-color, #db4437); }
+.ustawienia { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; font-size: 13px; color: var(--secondary-text-color); }
+.ustawienia select { width: auto; }
+.pomoc { font-size: 12px; color: var(--secondary-text-color); margin-top: 4px; line-height: 1.4; }
+`;
+
+class SihPanelEditor extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" });
+    this._zoomWybor = "auto";
+    this._zoom = 2;
+    this._krok = 4;
+    this._ramki = true;
+    this._strony = [];
+    this._i = 0;
+    this._sel = null;
+    this._dirty = false;
+    this._hist = [];
+    this._fut = [];
+    this._seq = 0;
+    this._szukaj = "";
+  }
+
+  set hass(h) {
+    const pierwszy = !this._hass;
+    this._hass = h;
+    if (this._menu) this._menu.hass = h;
+    if (pierwszy) this._start();
+  }
+  get hass() { return this._hass; }
+  set narrow(v) { this._narrow = v; if (this._menu) this._menu.narrow = v; }
+  set panel(_p) {}
+  set route(_r) {}
+
+  connectedCallback() {
+    this._bu = (e) => { if (this._dirty) { e.preventDefault(); e.returnValue = ""; } };
+    window.addEventListener("beforeunload", this._bu);
+  }
+  disconnectedCallback() { window.removeEventListener("beforeunload", this._bu); }
+
+  // ── Start ────────────────────────────────────────────────────────────────
+  async _start() {
+    this._szkielet();
+    try {
+      const { panele } = await this._ws({ type: "sih_panel/lista" });
+      this._panele = panele;
+      if (!panele.length) { this._status("Brak skonfigurowanych paneli SIH Note", true); return; }
+      this._rysujWyborPanelu();
+      await this._wczytaj(panele[0].entry_id);
+    } catch (e) { this._status(this._blad(e), true); }
+  }
+
+  async _wczytaj(entryId) {
+    this._entry = entryId;
+    const r = await this._ws({ type: "sih_panel/strony", entry_id: entryId });
+    this._meta = r;
+    this._strony = r.strony;
+    this._naPanelu = r.biezaca;
+    this._i = Math.max(0, this._strony.findIndex((s) => s.id === r.biezaca));
+    this._sel = null; this._hist = []; this._fut = []; this._ustawDirty(false);
+    this._rysujWszystko();
+  }
+
+  _ws(msg) { return this._hass.callWS(msg); }
+  _blad(e) { return e?.message || e?.code || String(e); }
+
+  get _strona() { return this._strony[this._i]; }
+  get _el() { return this._strona?.elementy?.find((e) => e.id === this._sel) || null; }
+  _wart(el, pole) { return el[pole] !== undefined ? el[pole] : this._meta.domyslne[el.typ]?.[pole]; }
+
+  // ── Szkielet ─────────────────────────────────────────────────────────────
+  _szkielet() {
+    const r = this.shadowRoot;
+    r.innerHTML = `<style>${CSS}</style>
+      <div class="gora">
+        <span id="menu"></span>
+        <h1>SIH Note</h1>
+        <span id="wyborPanelu"></span>
+        <span class="odstep"></span>
+        <span class="status" id="status"></span>
+        <button id="cofnij" title="Cofnij (Ctrl+Z)">Cofnij</button>
+        <button id="ponow" title="Ponów (Ctrl+Y)">Ponów</button>
+        <button id="pokaz" title="Zapisz i przełącz panel na tę stronę">Pokaż na panelu</button>
+        <button id="zapisz" class="glowny">Zapisz</button>
+      </div>
+      <div class="uklad">
+        <div class="kolumna" id="lewa"></div>
+        <div class="srodek">
+          <div class="zakladki" id="zakladki"></div>
+          <div class="narzedzia" id="narzedzia"></div>
+          <div class="scena" id="scena" tabindex="0"><img id="podglad" alt=""><div class="nakladka" id="nakladka"></div></div>
+          <div class="ustawienia" id="ustawienia"></div>
+        </div>
+        <div class="kolumna prawa" id="prawa"></div>
+      </div>`;
+    if (customElements.get("ha-menu-button")) {
+      this._menu = document.createElement("ha-menu-button");
+      this._menu.hass = this._hass;
+      this._menu.narrow = this._narrow;
+      r.getElementById("menu").appendChild(this._menu);
+    }
+    const $ = (id) => r.getElementById(id);
+    $("zapisz").addEventListener("click", () => this._zapisz());
+    $("pokaz").addEventListener("click", () => this._pokazNaPanelu());
+    $("cofnij").addEventListener("click", () => this._cofnij());
+    $("ponow").addEventListener("click", () => this._ponow());
+    this._podpnijScene();
+    this.shadowRoot.addEventListener("keydown", (e) => this._klawisz(e));
+    // Powiększenie „auto”: ekran wypełnia środkową kolumnę
+    new ResizeObserver(() => { if (this._zoomWybor === "auto" && this._meta) this._rysujScene(); })
+      .observe(r.querySelector(".srodek"));
+  }
+
+  _status(t, blad = false) {
+    const s = this.shadowRoot.getElementById("status");
+    if (!s) return;
+    s.textContent = t;
+    s.classList.toggle("blad", blad);
+  }
+
+  _ustawDirty(v) {
+    this._dirty = v;
+    this._status(v ? "Niezapisane zmiany" : "Zapisano");
+    const r = this.shadowRoot;
+    r.getElementById("cofnij").disabled = !this._hist.length;
+    r.getElementById("ponow").disabled = !this._fut.length;
+  }
+
+  _rysujWyborPanelu() {
+    const box = this.shadowRoot.getElementById("wyborPanelu");
+    if (this._panele.length < 2) { box.innerHTML = ""; return; }
+    box.innerHTML = `<select>${this._panele.map((p) => `<option value="${esc(p.entry_id)}">${esc(p.tytul)}</option>`).join("")}</select>`;
+    box.querySelector("select").addEventListener("change", async (e) => {
+      if (this._dirty && !confirm("Porzucić niezapisane zmiany?")) { e.target.value = this._entry; return; }
+      await this._wczytaj(e.target.value);
+    });
+  }
+
+  _rysujWszystko() {
+    this._rysujLewa();
+    this._rysujZakladki();
+    this._rysujNarzedzia();
+    this._rysujScene();
+    this._rysujUstawienia();
+    this._rysujPrawa();
+    this._podglad(true);
+  }
+
+  // ── Lewa kolumna: elementy i encje ───────────────────────────────────────
+  _rysujLewa() {
+    const lewa = this.shadowRoot.getElementById("lewa");
+    const wbud = this._strona?.typ === "wbudowana";
+    lewa.innerHTML = `
+      <h2>Elementy</h2>
+      ${wbud ? `<div class="info">Ta strona jest wbudowana – nie ma elementów do edycji.</div>` : ""}
+      <div class="paleta">${Object.entries(TYPY).map(([t, [n, ik]]) =>
+        `<div class="kafelek" draggable="true" data-typ="${t}" title="Przeciągnij na ekran albo kliknij"><ha-icon icon="${ik}"></ha-icon>${esc(n)}</div>`).join("")}</div>
+      <h2>Encje</h2>
+      <input type="search" id="szukaj" placeholder="Szukaj encji…" value="${esc(this._szukaj)}">
+      <div class="encje" id="encje"></div>`;
+    lewa.querySelectorAll(".kafelek").forEach((k) => {
+      k.addEventListener("dragstart", (e) => e.dataTransfer.setData("text/plain", JSON.stringify({ typ: k.dataset.typ })));
+      k.addEventListener("click", () => this._dodaj({ typ: k.dataset.typ }));
+    });
+    lewa.querySelector("#szukaj").addEventListener("input", (e) => { this._szukaj = e.target.value; this._rysujEncje(); });
+    this._rysujEncje();
+  }
+
+  _listaEncji(domena) {
+    return Object.values(this._hass.states)
+      .filter((s) => !domena || s.entity_id.startsWith(domena + "."))
+      .map((s) => ({ id: s.entity_id, nazwa: s.attributes.friendly_name || s.entity_id }))
+      .sort((a, b) => a.nazwa.localeCompare(b.nazwa, "pl"));
+  }
+
+  _rysujEncje() {
+    const box = this.shadowRoot.getElementById("encje");
+    if (!box) return;
+    const f = this._szukaj.trim().toLowerCase();
+    const lista = this._listaEncji().filter((e) => !f || e.id.toLowerCase().includes(f) || e.nazwa.toLowerCase().includes(f));
+    box.innerHTML = lista.slice(0, 150).map((e) =>
+      `<div class="poz" draggable="true" data-encja="${esc(e.id)}" title="Przeciągnij na ekran albo kliknij">${esc(e.nazwa)}<small>${esc(e.id)}</small></div>`).join("")
+      + (lista.length > 150 ? `<div class="info">… i ${lista.length - 150} więcej – zawęź wyszukiwanie</div>` : "");
+    box.querySelectorAll(".poz").forEach((p) => {
+      p.addEventListener("dragstart", (e) => e.dataTransfer.setData("text/plain", JSON.stringify({ encja: p.dataset.encja })));
+      p.addEventListener("click", () => this._dodaj({ encja: p.dataset.encja }));
+    });
+  }
+
+  // ── Zakładki stron i narzędzia strony ────────────────────────────────────
+  _rysujZakladki() {
+    const box = this.shadowRoot.getElementById("zakladki");
+    const opcje = [["pusta", "Pusta strona"], ["pulpit", "Szablon: pulpit"],
+      ...this._meta.wbudowane.map((w) => [w.klucz, "Wbudowana: " + w.nazwa])];
+    box.innerHTML = this._strony.map((s, i) =>
+      `<button data-i="${i}" class="${i === this._i ? "akt" : ""} ${s.aktywna === false ? "wyl" : ""} ${s.id === this._naPanelu ? "naPanelu" : ""}"
+        title="${s.aktywna === false ? "Wyłączona – przycisk ją pomija" : ""}${s.id === this._naPanelu ? " Teraz na panelu" : ""}">${esc(s.nazwa)}</button>`).join("")
+      + `<select id="nowa" title="Dodaj stronę"><option value="">+ Dodaj stronę…</option>${opcje.map(([v, n]) => `<option value="${v}">${esc(n)}</option>`).join("")}</select>`;
+    box.querySelectorAll("button[data-i]").forEach((b) => b.addEventListener("click", () => {
+      this._i = Number(b.dataset.i); this._sel = null; this._rysujWszystko();
+    }));
+    box.querySelector("#nowa").addEventListener("change", async (e) => {
+      const szablon = e.target.value;
+      e.target.value = "";
+      if (!szablon) return;
+      try {
+        const { strona } = await this._ws({ type: "sih_panel/szablon", entry_id: this._entry, szablon });
+        this._zmiana(() => { this._strony.push(strona); this._i = this._strony.length - 1; this._sel = null; }, true);
+      } catch (err) { this._status(this._blad(err), true); }
+    });
+  }
+
+  _rysujNarzedzia() {
+    const box = this.shadowRoot.getElementById("narzedzia");
+    const s = this._strona;
+    if (!s) { box.innerHTML = ""; return; }
+    box.innerHTML = `
+      <input type="text" id="nazwa" value="${esc(s.nazwa)}" maxlength="60" title="Nazwa strony">
+      <label title="Wyłączona strona nie pojawia się przy przełączaniu przyciskiem"><input type="checkbox" id="aktywna" ${s.aktywna !== false ? "checked" : ""}>przełączana przyciskiem</label>
+      <button id="wlewo" title="Przesuń wcześniej" ${this._i === 0 ? "disabled" : ""}>◀</button>
+      <button id="wprawo" title="Przesuń dalej" ${this._i === this._strony.length - 1 ? "disabled" : ""}>▶</button>
+      <button id="duplikuj">Duplikuj stronę</button>
+      <button id="usun" ${this._strony.length < 2 ? "disabled" : ""}>Usuń stronę</button>`;
+    const $ = (id) => box.querySelector("#" + id);
+    $("nazwa").addEventListener("change", (e) => this._zmiana(() => { s.nazwa = e.target.value.trim() || "Strona"; }, true));
+    $("aktywna").addEventListener("change", (e) => this._zmiana(() => { s.aktywna = e.target.checked; }, true));
+    $("wlewo").addEventListener("click", () => this._przesunStrone(-1));
+    $("wprawo").addEventListener("click", () => this._przesunStrone(1));
+    $("duplikuj").addEventListener("click", () => this._zmiana(() => {
+      const kopia = klon(s);
+      kopia.id = losoweId("s");
+      kopia.nazwa = (s.nazwa + " (kopia)").slice(0, 60);
+      kopia.elementy.forEach((el) => { el.id = losoweId("e"); });
+      this._strony.splice(this._i + 1, 0, kopia);
+      this._i += 1; this._sel = null;
+    }, true));
+    $("usun").addEventListener("click", () => {
+      if (!confirm(`Usunąć stronę „${s.nazwa}”?`)) return;
+      this._zmiana(() => { this._strony.splice(this._i, 1); this._i = Math.max(0, this._i - 1); this._sel = null; }, true);
+    });
+  }
+
+  _przesunStrone(o) {
+    const j = this._i + o;
+    if (j < 0 || j >= this._strony.length) return;
+    this._zmiana(() => {
+      const [s] = this._strony.splice(this._i, 1);
+      this._strony.splice(j, 0, s);
+      this._i = j;
+    }, true);
+  }
+
+  _rysujUstawienia() {
+    const box = this.shadowRoot.getElementById("ustawienia");
+    box.innerHTML = `
+      <label>Siatka <select id="krok">${[1, 2, 4, 8].map((k) => `<option value="${k}" ${k === this._krok ? "selected" : ""}>${k} px</option>`).join("")}</select></label>
+      <label>Powiększenie <select id="zoom">${["auto", 1, 1.5, 2, 3].map((z) => `<option value="${z}" ${String(z) === String(this._zoomWybor) ? "selected" : ""}>${z === "auto" ? "dopasuj" : z + "×"}</option>`).join("")}</select></label>
+      <label><input type="checkbox" id="ramki" ${this._ramki ? "checked" : ""}> ramki elementów</label>
+      <span>Ekran ${this._meta.rozmiar[0]}×${this._meta.rozmiar[1]} px, 1 bit</span>`;
+    box.querySelector("#krok").addEventListener("change", (e) => { this._krok = Number(e.target.value); });
+    box.querySelector("#zoom").addEventListener("change", (e) => { this._zoomWybor = e.target.value; this._rysujScene(); });
+    box.querySelector("#ramki").addEventListener("change", (e) => { this._ramki = e.target.checked; this._rysujScene(); });
+  }
+
+  // ── Scena: ramki elementów nad podglądem ─────────────────────────────────
+  _rysujScene() {
+    const [W, H] = this._meta.rozmiar;
+    if (this._zoomWybor === "auto") {
+      const dostepne = this.shadowRoot.querySelector(".srodek").clientWidth - 34;
+      this._zoom = Math.min(3, Math.max(1, Math.floor((dostepne / W) * 4) / 4));
+    } else {
+      this._zoom = Number(this._zoomWybor);
+    }
+    const scena = this.shadowRoot.getElementById("scena");
+    scena.style.width = W * this._zoom + "px";
+    scena.style.height = H * this._zoom + "px";
+    const nak = this.shadowRoot.getElementById("nakladka");
+    const s = this._strona;
+    if (!s || s.typ === "wbudowana") { nak.innerHTML = ""; return; }
+    nak.innerHTML = s.elementy.map((el) => `<div class="el ${el.id === this._sel ? "zazn" : ""} ${this._ramki ? "" : "bez-ramek"}" data-id="${el.id}"
+        title="${esc(TYPY[el.typ]?.[0] || el.typ)}${el.encja ? ": " + esc(el.encja) : ""}">${el.id === this._sel ? '<div class="uchwyt"></div>' : ""}</div>`).join("");
+    s.elementy.forEach((el) => this._ustawRamke(el));
+  }
+
+  _ustawRamke(el) {
+    const d = this.shadowRoot.querySelector(`.el[data-id="${el.id}"]`);
+    if (!d) return;
+    const z = this._zoom;
+    // Cienkie elementy (linie) dostają szerszą strefę chwytania
+    const w = Math.max(el.w * z, 8), h = Math.max(el.h * z, 8);
+    d.style.left = el.x * z - (w - el.w * z) / 2 + "px";
+    d.style.top = el.y * z - (h - el.h * z) / 2 + "px";
+    d.style.width = w + "px";
+    d.style.height = h + "px";
+  }
+
+  _podpnijScene() {
+    const r = this.shadowRoot;
+    const scena = r.getElementById("scena");
+    const nak = r.getElementById("nakladka");
+
+    scena.addEventListener("dragover", (e) => {
+      if (this._strona?.typ === "wbudowana") return;
+      e.preventDefault(); e.dataTransfer.dropEffect = "copy"; scena.classList.add("upuszczanie");
+    });
+    scena.addEventListener("dragleave", () => scena.classList.remove("upuszczanie"));
+    scena.addEventListener("drop", (e) => {
+      e.preventDefault(); scena.classList.remove("upuszczanie");
+      let dane;
+      try { dane = JSON.parse(e.dataTransfer.getData("text/plain")); } catch { return; }
+      const b = scena.getBoundingClientRect();
+      this._dodaj(dane, (e.clientX - b.left) / this._zoom, (e.clientY - b.top) / this._zoom);
+    });
+
+    nak.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0) return;
+      scena.focus();
+      const ramka = e.target.closest(".el");
+      if (!ramka) { if (this._sel) { this._sel = null; this._rysujScene(); this._rysujPrawa(); } return; }
+      const el = this._strona.elementy.find((x) => x.id === ramka.dataset.id);
+      if (!el) return;
+      if (this._sel !== el.id) { this._sel = el.id; this._rysujScene(); this._rysujPrawa(); }
+      this._ciag = {
+        tryb: e.target.classList.contains("uchwyt") ? "rozmiar" : "ruch",
+        el, sx: e.clientX, sy: e.clientY, ox: el.x, oy: el.y, ow: el.w, oh: el.h,
+        przed: JSON.stringify(this._strony), ruszony: false,
+      };
+      nak.setPointerCapture(e.pointerId);
+      e.preventDefault();
+    });
+    nak.addEventListener("pointermove", (e) => {
+      const c = this._ciag;
+      if (!c) return;
+      const [W, H] = this._meta.rozmiar;
+      const dx = (e.clientX - c.sx) / this._zoom, dy = (e.clientY - c.sy) / this._zoom;
+      if (!c.ruszony && Math.abs(dx) < 1 && Math.abs(dy) < 1) return;
+      c.ruszony = true;
+      const k = this._krok, sn = (v) => Math.round(v / k) * k;
+      if (c.tryb === "ruch") {
+        c.el.x = Math.min(Math.max(sn(c.ox + dx), 0), Math.max(0, W - c.el.w));
+        c.el.y = Math.min(Math.max(sn(c.oy + dy), 0), Math.max(0, H - c.el.h));
+      } else {
+        c.el.w = Math.min(Math.max(sn(c.ow + dx), 1), W - c.el.x);
+        c.el.h = Math.min(Math.max(sn(c.oh + dy), 1), H - c.el.y);
+      }
+      this._ustawRamke(c.el);
+      this._odswiezPolaPolozenia();
+    });
+    const koniec = () => {
+      const c = this._ciag;
+      this._ciag = null;
+      if (!c || !c.ruszony) return;
+      this._hist.push(c.przed); this._fut = [];
+      this._ustawDirty(true);
+      this._podglad();
+    };
+    nak.addEventListener("pointerup", koniec);
+    nak.addEventListener("pointercancel", koniec);
+  }
+
+  // ── Dodawanie elementów ──────────────────────────────────────────────────
+  _dodaj(dane, px, py) {
+    const s = this._strona;
+    if (!s || s.typ === "wbudowana") return;
+    let typ = dane.typ;
+    const pola = {};
+    if (dane.encja) {
+      const dom = dane.encja.split(".")[0];
+      typ = dom === "weather" ? "pogoda" : dom === "todo" ? "zadania" : "encja";
+      pola.encja = dane.encja;
+    }
+    const dom = this._meta.domyslne[typ];
+    if (!dom) return;
+    const [W, H] = this._meta.rozmiar;
+    const k = this._krok, sn = (v) => Math.round(v / k) * k;
+    const w = dom.w, h = dom.h;
+    const x = Math.min(Math.max(sn((px ?? W / 2) - w / 2), 0), Math.max(0, W - w));
+    const y = Math.min(Math.max(sn((py ?? H / 2) - h / 2), 0), Math.max(0, H - h));
+    const el = { id: losoweId("e"), typ, x, y, ...klon(dom), ...pola };
+    el.x = x; el.y = y;
+    this._zmiana(() => { s.elementy.push(el); this._sel = el.id; });
+  }
+
+  // ── Zmiany z historią ────────────────────────────────────────────────────
+  _zmiana(fn, calosc = false) {
+    this._hist.push(JSON.stringify(this._strony));
+    if (this._hist.length > 100) this._hist.shift();
+    this._fut = [];
+    fn();
+    this._ustawDirty(true);
+    if (calosc) this._rysujWszystko();
+    else { this._rysujScene(); this._rysujPrawa(); this._podglad(); }
+  }
+
+  _cofnij() {
+    if (!this._hist.length) return;
+    this._fut.push(JSON.stringify(this._strony));
+    this._strony = JSON.parse(this._hist.pop());
+    this._po_historii();
+  }
+  _ponow() {
+    if (!this._fut.length) return;
+    this._hist.push(JSON.stringify(this._strony));
+    this._strony = JSON.parse(this._fut.pop());
+    this._po_historii();
+  }
+  _po_historii() {
+    this._i = Math.min(this._i, this._strony.length - 1);
+    if (!this._el) this._sel = null;
+    this._ustawDirty(true);
+    this._rysujWszystko();
+  }
+
+  _klawisz(e) {
+    const cel = e.composedPath()[0];
+    if (cel && ["INPUT", "SELECT", "TEXTAREA"].includes(cel.tagName)) return;
+    const ctrl = e.ctrlKey || e.metaKey;
+    if (ctrl && e.key.toLowerCase() === "z") { e.preventDefault(); e.shiftKey ? this._ponow() : this._cofnij(); return; }
+    if (ctrl && e.key.toLowerCase() === "y") { e.preventDefault(); this._ponow(); return; }
+    if (ctrl && e.key.toLowerCase() === "s") { e.preventDefault(); this._zapisz(); return; }
+    const el = this._el;
+    if (!el) return;
+    if (ctrl && e.key.toLowerCase() === "d") { e.preventDefault(); this._duplikuj(); return; }
+    if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); this._usunElement(); return; }
+    if (e.key === "Escape") { this._sel = null; this._rysujScene(); this._rysujPrawa(); return; }
+    const kier = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+    if (kier) {
+      e.preventDefault();
+      const o = e.shiftKey ? 10 : 1;
+      this._zmiana(() => { el.x += kier[0] * o; el.y += kier[1] * o; });
+    }
+  }
+
+  _duplikuj() {
+    const el = this._el;
+    if (!el) return;
+    const kopia = { ...klon(el), id: losoweId("e"), x: el.x + 8, y: el.y + 8 };
+    this._zmiana(() => { this._strona.elementy.push(kopia); this._sel = kopia.id; });
+  }
+  _usunElement() {
+    const s = this._strona;
+    this._zmiana(() => { s.elementy = s.elementy.filter((x) => x.id !== this._sel); this._sel = null; });
+  }
+  _kolejnosc(gora) {
+    const s = this._strona, el = this._el;
+    this._zmiana(() => {
+      s.elementy = s.elementy.filter((x) => x.id !== el.id);
+      gora ? s.elementy.push(el) : s.elementy.unshift(el);
+    });
+  }
+
+  // ── Prawa kolumna: właściwości ───────────────────────────────────────────
+  _rysujPrawa() {
+    const prawa = this.shadowRoot.getElementById("prawa");
+    const s = this._strona, el = this._el;
+    if (!s) { prawa.innerHTML = ""; return; }
+    if (s.typ === "wbudowana") {
+      prawa.innerHTML = `<h2>Strona wbudowana</h2><div class="info">„${esc(s.nazwa)}” jest rysowana kodem integracji.
+        Możesz zmienić jej nazwę, kolejność albo ją wyłączyć.</div>`;
+      return;
+    }
+    if (!el) {
+      prawa.innerHTML = `<h2>Jak edytować</h2><div class="info">
+        Przeciągnij element albo encję z lewej kolumny na ekran (albo kliknij, żeby dodać na środku).<br><br>
+        Kliknij element, żeby go zaznaczyć: przesuwasz myszą, rozmiar zmienia niebieski uchwyt w rogu.<br><br>
+        <b>Strzałki</b> – przesunięcie o 1 px (z Shift o 10 px)<br>
+        <b>Delete</b> – usuń · <b>Ctrl+D</b> – duplikuj<br>
+        <b>Ctrl+Z / Ctrl+Y</b> – cofnij / ponów · <b>Ctrl+S</b> – zapisz<br><br>
+        Napisy 12, 16 i 21 px używają ostrej czcionki pikselowej; większe – Nunito.
+        Zmiany trafiają na panel po zapisaniu.</div>`;
+      return;
+    }
+    const pola = POLA[el.typ] || [];
+    prawa.innerHTML = `
+      <h2>${esc(TYPY[el.typ]?.[0] || el.typ)}</h2>
+      <div class="przyciski">
+        <button data-a="dup">Duplikuj</button><button data-a="gora">Na wierzch</button>
+        <button data-a="dol">Pod spód</button><button data-a="usun">Usuń</button>
+      </div>
+      <div class="siatka4">${["x", "y", "w", "h"].map((p) =>
+        `<label><span>${{ x: "X", y: "Y", w: "Szer.", h: "Wys." }[p]}</span><input type="number" data-poz="${p}" value="${el[p]}"></label>`).join("")}</div>
+      ${pola.map(([pole, rodzaj, etyk]) => this._pole(el, pole, rodzaj, etyk)).join("")}`;
+    prawa.querySelectorAll("button[data-a]").forEach((b) => b.addEventListener("click", () => {
+      ({ dup: () => this._duplikuj(), gora: () => this._kolejnosc(true), dol: () => this._kolejnosc(false), usun: () => this._usunElement() })[b.dataset.a]();
+    }));
+    prawa.querySelectorAll("input[data-poz]").forEach((inp) => inp.addEventListener("change", () => {
+      const v = Math.round(Number(inp.value));
+      if (!Number.isFinite(v)) return;
+      this._zmiana(() => { el[inp.dataset.poz] = ["w", "h"].includes(inp.dataset.poz) ? Math.max(1, v) : v; });
+    }));
+    prawa.querySelectorAll("[data-pole]").forEach((inp) => this._podepnijPole(el, inp));
+  }
+
+  _odswiezPolaPolozenia() {
+    const el = this._el;
+    if (!el) return;
+    this.shadowRoot.querySelectorAll("input[data-poz]").forEach((inp) => { inp.value = el[inp.dataset.poz]; });
+  }
+
+  _pole(el, pole, rodzaj, etyk) {
+    const v = this._wart(el, pole);
+    const id = `p_${pole}`;
+    const sel = (opcje) => `<select data-pole="${pole}" data-rodzaj="${rodzaj}">${opcje.map(([k, n]) =>
+      `<option value="${esc(k)}" ${String(k) === String(v) ? "selected" : ""}>${esc(n)}</option>`).join("")}</select>`;
+    let wej;
+    if (rodzaj === "bool") {
+      return `<label class="pole bool"><input type="checkbox" data-pole="${pole}" data-rodzaj="bool" ${v ? "checked" : ""}><span>${esc(etyk)}</span></label>`;
+    } else if (rodzaj === "rozmiar") {
+      wej = sel(this._meta.rozmiary.map((r) => [r, [12, 16, 21].includes(r) ? `${r} px – pikselowa` : `${r} px`]));
+    } else if (rodzaj === "rozmiar_maly") {
+      wej = sel([[12, "12 px"], [16, "16 px"]]);
+    } else if (rodzaj === "wyr") {
+      wej = sel(WYROWNANIE);
+    } else if (rodzaj === "styl") {
+      wej = sel(STYLE);
+    } else if (rodzaj === "precyzja") {
+      wej = sel(PRECYZJA);
+    } else if (rodzaj.startsWith("int:")) {
+      const [, mn, mx] = rodzaj.split(":");
+      wej = `<input type="number" min="${mn}" max="${mx}" data-pole="${pole}" data-rodzaj="int" value="${esc(v)}">`;
+    } else if (rodzaj === "format") {
+      wej = `<input type="text" list="${id}_l" data-pole="${pole}" data-rodzaj="text" value="${esc(v)}">
+        <datalist id="${id}_l">${this._meta.formaty_czasu.map((f) => `<option value="${esc(f)}">`).join("")}</datalist>
+        <div class="pomoc">${esc(POMOC_CZASU)}</div>`;
+    } else if (rodzaj.startsWith("encja")) {
+      const dom = rodzaj.split(":")[1];
+      const st = this._hass.states[v];
+      wej = `<input type="text" list="${id}_l" data-pole="${pole}" data-rodzaj="encja" value="${esc(v)}" placeholder="${dom ? "domyślna" : "sensor.…"}">
+        <datalist id="${id}_l">${this._listaEncji(dom).map((e) => `<option value="${esc(e.id)}">${esc(e.nazwa)}</option>`).join("")}</datalist>
+        <div class="pomoc">${st ? esc(st.attributes.friendly_name || "") + " · stan: " + esc(st.state) + " " + esc(st.attributes.unit_of_measurement || "") : v ? '<span class="blad">nie ma takiej encji</span>' : ""}</div>`;
+    } else if (rodzaj === "atrybut") {
+      const st = this._hass.states[el.encja];
+      const atr = st ? Object.keys(st.attributes).filter((a) => !["friendly_name", "icon", "entity_picture"].includes(a)) : [];
+      wej = sel([["", "— stan encji —"], ...atr.map((a) => [a, `${a}: ${String(st.attributes[a]).slice(0, 30)}`])]);
+    } else if (rodzaj === "ikona") {
+      wej = `<div class="ikonaPodglad"><input type="text" list="${id}_l" data-pole="${pole}" data-rodzaj="ikona" value="${esc(v)}" placeholder="mdi:…">
+        <ha-icon icon="${esc(v && v !== "brak" ? v : "")}"></ha-icon></div><datalist id="${id}_l"></datalist>`;
+    } else {
+      wej = `<input type="text" data-pole="${pole}" data-rodzaj="text" value="${esc(v)}">`;
+    }
+    return `<label class="pole"><span>${esc(etyk)}</span>${wej}</label>`;
+  }
+
+  _podepnijPole(el, inp) {
+    const pole = inp.dataset.pole, rodzaj = inp.dataset.rodzaj;
+    const odczyt = () => {
+      if (rodzaj === "bool") return inp.checked;
+      if (rodzaj === "int") return Math.round(Number(inp.value) || 0);
+      if (inp.tagName === "SELECT") {
+        const v = inp.value;
+        return ["rozmiar", "rozmiar_maly", "precyzja"].includes(rodzaj) ? Number(v) : v;
+      }
+      return inp.value;
+    };
+    let przed = null;
+    inp.addEventListener("focus", () => { przed = JSON.stringify(this._strony); });
+    // Na żywo: model + podgląd (bez wpisu w historii przy każdym znaku)
+    inp.addEventListener("input", () => {
+      if (rodzaj === "bool" || inp.tagName === "SELECT") return;
+      if (przed === null) przed = JSON.stringify(this._strony);
+      el[pole] = odczyt();
+      if (rodzaj === "ikona") {
+        const ik = inp.parentElement.querySelector("ha-icon");
+        if (ik) ik.icon = el[pole] && el[pole] !== "brak" ? el[pole] : "";
+        this._podpowiedzIkon(inp);
+      }
+      this._ustawDirty(true);
+      this._rysujScene();
+      this._podglad();
+    });
+    inp.addEventListener("change", () => {
+      const nowa = odczyt();
+      if (przed === null) przed = JSON.stringify(this._strony);
+      el[pole] = nowa;
+      if (przed !== JSON.stringify(this._strony)) { this._hist.push(przed); this._fut = []; }
+      przed = JSON.stringify(this._strony);
+      this._ustawDirty(true);
+      this._rysujScene();
+      if (["encja", "styl"].includes(rodzaj) || rodzaj === "encja") this._rysujPrawa();
+      this._podglad();
+    });
+  }
+
+  async _podpowiedzIkon(inp) {
+    const fraza = inp.value.trim();
+    if (fraza.length < 2 || fraza === "brak") return;
+    clearTimeout(this._tIkon);
+    this._tIkon = setTimeout(async () => {
+      try {
+        const { ikony } = await this._ws({ type: "sih_panel/ikony", szukaj: fraza, limit: 40 });
+        const dl = this.shadowRoot.getElementById(inp.getAttribute("list"));
+        if (dl) dl.innerHTML = ikony.map((n) => `<option value="${esc(n)}">`).join("");
+      } catch (_e) {
+        // podpowiedzi są tylko pomocą
+      }
+    }, 200);
+  }
+
+  // ── Podgląd z serwera ────────────────────────────────────────────────────
+  _podglad(natychmiast = false) {
+    clearTimeout(this._tPodglad);
+    this._tPodglad = setTimeout(() => this._pobierzPodglad(), natychmiast ? 0 : 250);
+  }
+
+  async _pobierzPodglad() {
+    const s = this._strona;
+    if (!s) return;
+    const nr = ++this._seq;
+    try {
+      const akt = this._strony.filter((x) => x.aktywna !== false);
+      const lista = akt.length ? akt : this._strony.slice(0, 1);
+      const pozycja = [Math.max(0, lista.indexOf(s)), lista.length];
+      const { png } = await this._ws({ type: "sih_panel/podglad", entry_id: this._entry, strona: s, pozycja });
+      if (nr !== this._seq) return;
+      this.shadowRoot.getElementById("podglad").src = "data:image/png;base64," + png;
+      if (this._dirty) this._status("Niezapisane zmiany");
+    } catch (e) {
+      if (nr === this._seq) this._status("Podgląd: " + this._blad(e), true);
+    }
+  }
+
+  // ── Zapis i panel ────────────────────────────────────────────────────────
+  async _zapisz() {
+    try {
+      const r = await this._ws({ type: "sih_panel/zapisz", entry_id: this._entry, strony: this._strony });
+      const id = this._strona?.id;
+      this._strony = r.strony;
+      this._naPanelu = r.biezaca;
+      this._i = Math.max(0, this._strony.findIndex((s) => s.id === id));
+      if (!this._el) this._sel = null;
+      this._ustawDirty(false);
+      this._rysujZakladki();
+      return true;
+    } catch (e) {
+      this._status("Nie zapisano: " + this._blad(e), true);
+      return false;
+    }
+  }
+
+  async _pokazNaPanelu() {
+    if (this._dirty && !(await this._zapisz())) return;
+    const s = this._strona;
+    if (s.aktywna === false) { this._status("Strona jest wyłączona – włącz „przełączana przyciskiem”", true); return; }
+    try {
+      const r = await this._ws({ type: "sih_panel/pokaz", entry_id: this._entry, strona: s.id });
+      this._naPanelu = r.biezaca;
+      this._rysujZakladki();
+      this._status("Wysłano na panel");
+    } catch (e) { this._status(this._blad(e), true); }
+  }
+}
+
+customElements.define("sih-panel-editor", SihPanelEditor);

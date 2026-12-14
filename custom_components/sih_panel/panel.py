@@ -1,0 +1,508 @@
+"""Zarządzanie jednym panelem: dane z HA, strony, przycisk, wysyłka obrazu."""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+from collections.abc import Callable
+from datetime import datetime, timedelta
+import logging
+import time
+from typing import Any
+
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import CONF_HOST, STATE_UNAVAILABLE, STATE_UNKNOWN
+from homeassistant.core import CALLBACK_TYPE, Event, EventStateChangedData, HassJob, HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import device_registry as dr, entity_registry as er
+from homeassistant.helpers.event import (
+    async_call_later,
+    async_track_state_change_event,
+    async_track_time_change,
+    async_track_time_interval,
+)
+from homeassistant.helpers.storage import Store
+from homeassistant.util import dt as dt_util
+
+from .const import (
+    CONF_DEVICE_ID,
+    CONF_LABEL,
+    CONF_MODUL_ID,
+    CONF_PAGES,
+    CONF_TODO,
+    CONF_TOKEN,
+    CONF_WEATHER,
+    DOMAIN,
+    EVENT_BUTTON,
+    NAZWA,
+)
+from . import uklad
+from .klient import BladModulu, KlientNote, ZlyKlucz
+from .pages import renderuj
+from .render import DanePanelu, Pogoda, StanEncji
+
+_LOGGER = logging.getLogger(__name__)
+
+# Zmiana encji na stronie: krótka zwłoka zbiera kilka zmian naraz (np. scena
+# włącza 5 świateł), a odstęp chroni e-papier przed czujnikami raportującymi co sekundę.
+ZWLOKA_ZMIANY = 0.5
+MIN_ODSTEP_ZMIAN = 5.0
+
+
+def _float(v: Any) -> float | None:
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return None
+
+
+class PanelManager:
+    """Jeden fizyczny panel – moduł SIH Note w sieci lokalnej."""
+
+    def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
+        self.hass = hass
+        self.entry = entry
+        opts = {**entry.data, **entry.options}
+        self.host: str | None = entry.data.get(CONF_HOST)
+        self.modul_id: str | None = entry.data.get(CONF_MODUL_ID)
+        self.klient = KlientNote(hass, self.host, entry.data.get(CONF_TOKEN)) if self.host else None
+        # Stary wpis (panel z ESPHome) wskazuje urządzenie ESPHome; moduł dostaje własne urządzenie
+        self.device_id: str | None = entry.data.get(CONF_DEVICE_ID)
+        self.online = False          # WebSocket zdarzeń z modułem otwarty
+        self.rssi: int | None = None
+        self.wersja: str | None = None
+        self.weather: str | None = opts.get(CONF_WEATHER)
+        self.todo: str | None = opts.get(CONF_TODO) or None
+        self.label: str = opts.get(CONF_LABEL) or ""
+        self._stare_strony: list[str] | None = opts.get(CONF_PAGES)  # sprzed edytora – tylko do 1. zapisu
+        self.page_index = 0
+        # Strony z edytora (zapisywane w .storage/sih_panel.<entry_id>)
+        self._store: Store[dict[str, Any]] = Store(hass, 1, f"{DOMAIN}.{entry.entry_id}")
+        self.strony: list[dict] = []
+
+        self._prognozy: dict[str, tuple[list[dict], list[dict]]] = {}  # encja → (dzienna, godzinowa)
+        self._listy: dict[str, list[str]] = {}                          # encja todo → zadania
+        self._todo_unsub: CALLBACK_TYPE | None = None
+        self._encje_unsub: CALLBACK_TYPE | None = None   # stany encji z bieżącej strony
+        self._zmiana_cancel: CALLBACK_TYPE | None = None
+        self._ostatnia_zmiana = 0.0                       # time.monotonic() ostatniej wysyłki po zmianie
+        self._na_panelu: str | None = None                # skrót obrazu, który moduł ostatnio dostał
+
+        self._unsub: list[CALLBACK_TYPE] = []
+        self._nasluch: asyncio.Task | None = None
+        self._render_lock = asyncio.Lock()
+        self._wysylka_lock = asyncio.Lock()
+        self.last_png: bytes | None = None
+        self.last_render: datetime | None = None
+        self._listeners: list[Callable[[], None]] = []         # nowy podgląd
+        self._stan_listeners: list[Callable[[], None]] = []    # połączenie, sygnał Wi-Fi
+        self._przycisk_listeners: list[Callable[[str], None]] = []
+
+    # ── Cykl życia ──────────────────────────────────────────────────────────
+    async def async_start(self) -> None:
+        await self._load_pages()
+        self._zarejestruj_urzadzenie()
+        hass = self.hass
+        self._unsub.append(async_track_time_change(hass, self._on_minute, second=0))
+        self._unsub.append(async_track_time_interval(hass, self._refresh_forecast, timedelta(minutes=30)))
+        self._unsub.append(async_track_time_interval(hass, self._refresh_todo, timedelta(minutes=10)))
+        self._subscribe_todo()
+        self._subscribe_entities()
+
+        await self._refresh_forecast()
+        await self._refresh_todo()
+        await self.async_render()
+        if self.klient:
+            # Po połączeniu (_on_polaczenie) od razu wysyłamy obraz
+            self._nasluch = self.entry.async_create_background_task(
+                hass, self.klient.nasluch(self._on_wiadomosc, self._on_polaczenie), f"{DOMAIN} {self.host}"
+            )
+        else:
+            _LOGGER.warning(
+                "Panel „%s” czeka na moduł SIH Note: wgraj firmware SIH Note i dodaj wykryty moduł "
+                "(Ustawienia → Urządzenia i usługi) – strony zostaną przeniesione",
+                self.entry.title,
+            )
+
+    @callback
+    def _zarejestruj_urzadzenie(self) -> None:
+        if not self.modul_id or not self.klient:
+            return
+        dev = dr.async_get(self.hass).async_get_or_create(
+            config_entry_id=self.entry.entry_id,
+            identifiers={(DOMAIN, self.modul_id)},
+            manufacturer="SmartInHome",
+            model="SIH Note 4,2″",
+            name=NAZWA,
+            configuration_url=self.klient.adres,
+        )
+        self.device_id = dev.id
+
+    @callback
+    def async_stop(self) -> None:
+        for unsub in self._unsub:
+            unsub()
+        self._unsub.clear()
+        if self._nasluch:
+            self._nasluch.cancel()
+            self._nasluch = None
+        if self._todo_unsub:
+            self._todo_unsub()
+            self._todo_unsub = None
+        if self._encje_unsub:
+            self._encje_unsub()
+            self._encje_unsub = None
+        if self._zmiana_cancel:
+            self._zmiana_cancel()
+            self._zmiana_cancel = None
+
+    # ── Strony z edytora ────────────────────────────────────────────────────
+    async def _load_pages(self) -> None:
+        dane = await self._store.async_load()
+        strony = None
+        if dane and dane.get("strony"):
+            try:
+                strony = uklad.waliduj(dane["strony"])
+            except Exception as err:  # noqa: BLE001 – uszkodzony zapis nie może wyłączyć panelu
+                _LOGGER.error("Zapisane strony są nieprawidłowe (%s) – wczytuję stronę domyślną", err)
+        if strony is None:
+            strony = uklad.poczatkowe(self._stare_strony, self.label)
+            await self._store.async_save({"strony": strony})
+        self.strony = strony
+
+    async def async_save_pages(self, strony: list[dict]) -> list[dict]:
+        """Zapis z edytora: walidacja, zapis na dysk, odświeżenie danych i panelu."""
+        biezaca = self.current_page.get("id") if self.strony else None
+        strony = uklad.waliduj(strony)
+        await self._store.async_save({"strony": strony})
+        self.strony = strony
+        aktywne = [s["id"] for s in self.pages]
+        self.page_index = aktywne.index(biezaca) if biezaca in aktywne else 0
+        self._subscribe_todo()
+        self._subscribe_entities()
+        await self._ensure_sources(self.strony)
+        await self.async_push()
+        return strony
+
+    @property
+    def pages(self) -> list[dict]:
+        """Strony przełączane przyciskiem (aktywne); co najmniej jedna."""
+        return [s for s in self.strony if s.get("aktywna", True)] or self.strony[:1]
+
+    def _sources(self, strony: list[dict]) -> tuple[set[str], set[str], set[str]]:
+        encje: set[str] = set()
+        pogody: set[str] = set()
+        listy: set[str] = set()
+        for s in strony:
+            e, p, l = uklad.zrodla(s)
+            encje |= e
+            pogody |= {x or self.weather or "" for x in p}
+            listy |= {x or self.todo or "" for x in l}
+        pogody.discard("")
+        listy.discard("")
+        if self.weather:
+            pogody.add(self.weather)
+        if self.todo:
+            listy.add(self.todo)
+        return encje, pogody, listy
+
+    async def _ensure_sources(self, strony: list[dict]) -> None:
+        """Pobierz prognozy / zadania dla encji, których jeszcze nie znamy (nowe elementy)."""
+        _, pogody, listy = self._sources(strony)
+        for w in pogody - self._prognozy.keys():
+            await self._refresh_weather(w)
+        for t in listy - self._listy.keys():
+            await self._refresh_list(t)
+
+    @callback
+    def _subscribe_todo(self) -> None:
+        if self._todo_unsub:
+            self._todo_unsub()
+            self._todo_unsub = None
+        _, _, listy = self._sources(self.strony)
+        if listy:
+            self._todo_unsub = async_track_state_change_event(self.hass, sorted(listy), self._on_todo_changed)
+
+    @callback
+    def _subscribe_entities(self) -> None:
+        """Słuchaj encji widocznych na bieżącej stronie – ich zmiana od razu trafia na panel."""
+        if self._encje_unsub:
+            self._encje_unsub()
+            self._encje_unsub = None
+        if not self.strony:
+            return
+        encje, pogody, _ = uklad.zrodla(self.current_page)
+        encje |= {p or self.weather or "" for p in pogody}
+        encje.discard("")
+        if encje:
+            self._encje_unsub = async_track_state_change_event(self.hass, sorted(encje), self._on_entity_changed)
+
+    @callback
+    def _on_entity_changed(self, event: Event[EventStateChangedData]) -> None:
+        if self._zmiana_cancel is not None:
+            return  # wysyłka już zaplanowana – pokaże też tę zmianę
+        czekaj = max(ZWLOKA_ZMIANY, MIN_ODSTEP_ZMIAN - (time.monotonic() - self._ostatnia_zmiana))
+        self._zmiana_cancel = async_call_later(
+            self.hass, czekaj, HassJob(self._po_zmianie, "sih_panel zmiana encji", cancel_on_shutdown=True)
+        )
+
+    async def _po_zmianie(self, _now: datetime) -> None:
+        self._zmiana_cancel = None
+        # Zmiana niewidoczna na ekranie (np. ta sama wartość po zaokrągleniu) nie jest wysyłana
+        if await self.async_push():
+            self._ostatnia_zmiana = time.monotonic()
+
+    # ── Dane z HA ───────────────────────────────────────────────────────────
+    async def _get_forecast(self, encja: str, typ: str) -> list[dict]:
+        try:
+            resp = await self.hass.services.async_call(
+                "weather", "get_forecasts", {"type": typ},
+                target={"entity_id": encja}, blocking=True, return_response=True,
+            )
+        except (HomeAssistantError, ValueError) as err:
+            _LOGGER.debug("Prognoza %s dla %s niedostępna: %s", typ, encja, err)
+            return []
+        return (resp or {}).get(encja, {}).get("forecast", []) or []
+
+    async def _refresh_weather(self, encja: str) -> None:
+        self._prognozy[encja] = (await self._get_forecast(encja, "daily"), await self._get_forecast(encja, "hourly"))
+
+    async def _refresh_forecast(self, _now: datetime | None = None) -> None:
+        _, pogody, _ = self._sources(self.strony)
+        for encja in pogody:
+            await self._refresh_weather(encja)
+
+    async def _refresh_list(self, encja: str) -> None:
+        try:
+            resp = await self.hass.services.async_call(
+                "todo", "get_items", {"status": ["needs_action"]},
+                target={"entity_id": encja}, blocking=True, return_response=True,
+            )
+        except (HomeAssistantError, ValueError) as err:
+            _LOGGER.debug("Lista zadań %s niedostępna: %s", encja, err)
+            return
+        items = (resp or {}).get(encja, {}).get("items", []) or []
+        self._listy[encja] = [i.get("summary", "") for i in items if i.get("summary")]
+
+    async def _refresh_todo(self, _now: datetime | None = None) -> None:
+        _, _, listy = self._sources(self.strony)
+        for encja in listy:
+            await self._refresh_list(encja)
+
+    @callback
+    def _pogoda(self, encja: str, teraz: datetime) -> Pogoda:
+        pogoda = Pogoda()
+        if st := self.hass.states.get(encja):
+            if st.state not in (STATE_UNKNOWN, STATE_UNAVAILABLE):
+                pogoda.stan = st.state
+            pogoda.temp = _float(st.attributes.get("temperature"))
+        dzienna, godzinowa = self._prognozy.get(encja, ([], []))
+        dzis = teraz.date()
+        for f in dzienna:
+            dt = dt_util.parse_datetime(str(f.get("datetime", "")))
+            if dt and dt_util.as_local(dt).date() == dzis:
+                pogoda.dzis_max = _float(f.get("temperature"))
+                pogoda.dzis_min = _float(f.get("templow"))
+                break
+        # „potem”: pierwszy inny stan w prognozie godzinowej na najbliższe 12 h
+        koniec = teraz + timedelta(hours=12)
+        for f in godzinowa:
+            dt = dt_util.parse_datetime(str(f.get("datetime", "")))
+            if not dt or dt <= teraz or dt > koniec:
+                continue
+            if (c := f.get("condition")) and c != pogoda.stan:
+                pogoda.potem = c
+                break
+        return pogoda
+
+    @callback
+    def _stan(self, encja: str) -> StanEncji | None:
+        st = self.hass.states.get(encja)
+        if st is None:
+            return None
+        wpis = er.async_get(self.hass).async_get(encja)
+        precyzja = None
+        ikona = st.attributes.get("icon")
+        if wpis:
+            ikona = wpis.icon or ikona or wpis.original_icon
+            opcje = wpis.options.get("sensor", {})
+            precyzja = opcje.get("display_precision", opcje.get("suggested_display_precision"))
+        proste = {k: v for k, v in st.attributes.items() if isinstance(v, (str, int, float, bool))}
+        return StanEncji(
+            stan=st.state,
+            nazwa=st.name,
+            jednostka=st.attributes.get("unit_of_measurement"),
+            klasa=st.attributes.get("device_class"),
+            ikona=ikona,
+            precyzja=precyzja if isinstance(precyzja, int) else None,
+            atrybuty=proste,
+            domena=st.domain,
+        )
+
+    @callback
+    def _snapshot(self, strona: dict | None = None) -> DanePanelu:
+        teraz = dt_util.now()
+        strona = strona if strona is not None else self.current_page
+        encje, pogody, listy = self._sources([strona])
+
+        aktywne = [s["id"] for s in self.pages]
+        return DanePanelu(
+            teraz=teraz,
+            pogoda=self._pogoda(self.weather, teraz) if self.weather else Pogoda(),
+            zadania=list(self._listy.get(self.todo or "", [])),
+            podpis=self.label,
+            wifi_dbm=float(self.rssi) if self.online and self.rssi is not None else None,
+            strona=aktywne.index(strona["id"]) if strona.get("id") in aktywne else self.page_index,
+            stron=len(self.pages),
+            stany={e: s for e in encje if (s := self._stan(e)) is not None},
+            pogody={p: self._pogoda(p, teraz) for p in pogody},
+            listy={t: list(self._listy.get(t, [])) for t in listy},
+            domyslna_pogoda=self.weather,
+            domyslne_zadania=self.todo,
+        )
+
+    # ── Render i wysyłka ────────────────────────────────────────────────────
+    @property
+    def current_page(self) -> dict:
+        return self.pages[self.page_index % len(self.pages)]
+
+    async def async_preview(self, strona: dict, pozycja: list[int] | None = None) -> bytes:
+        """Podgląd strony z edytora (bez zapisu i bez wysyłki na panel)."""
+        strona = uklad.waliduj([strona])[0]
+        await self._ensure_sources([strona])
+        dane = self._snapshot(strona)
+        if pozycja:
+            dane.strona, dane.stron = pozycja[0], max(1, pozycja[1])
+        obraz = await self.hass.async_add_executor_job(renderuj, strona, dane)
+        return obraz.podglad
+
+    async def async_render(self) -> bytes:
+        """Rysuje bieżącą stronę; zwraca dane dla modułu, podgląd PNG zostaje w last_png."""
+        async with self._render_lock:
+            dane = self._snapshot()
+            obraz = await self.hass.async_add_executor_job(renderuj, self.current_page, dane)
+            self.last_png = obraz.podglad
+            self.last_render = dane.teraz
+        for listener in self._listeners:
+            listener()
+        return obraz.urzadzenie
+
+    @callback
+    def add_listener(self, cb: Callable[[], None]) -> CALLBACK_TYPE:
+        self._listeners.append(cb)
+        return lambda: self._listeners.remove(cb)
+
+    @callback
+    def add_stan_listener(self, cb: Callable[[], None]) -> CALLBACK_TYPE:
+        self._stan_listeners.append(cb)
+        return lambda: self._stan_listeners.remove(cb)
+
+    @callback
+    def add_przycisk_listener(self, cb: Callable[[str], None]) -> CALLBACK_TYPE:
+        self._przycisk_listeners.append(cb)
+        return lambda: self._przycisk_listeners.remove(cb)
+
+    async def async_push(self, pelny: bool = False) -> bool:
+        """Rysuje stronę i wysyła ją do modułu, jeśli różni się od tej na ekranie.
+
+        pelny=True: wyślij zawsze, z pełnym odświeżeniem ekranu (czyści ślady).
+        Zwraca True, gdy obraz trafił do modułu.
+        """
+        dane = await self.async_render()
+        if not self.klient or not self.online:
+            return False  # moduł niepołączony – po połączeniu dostanie aktualny obraz
+        skrot = hashlib.sha1(dane).hexdigest()
+        async with self._wysylka_lock:
+            if skrot == self._na_panelu and not pelny:
+                return False
+            try:
+                await self.klient.wyslij(dane, pelny)
+            except ZlyKlucz:
+                self._zly_klucz()
+                return False
+            except BladModulu as err:
+                _LOGGER.debug("Nie wysłano obrazu do SIH Note: %s", err)
+                return False
+            self._na_panelu = skrot
+        return True
+
+    @callback
+    def _zly_klucz(self) -> None:
+        _LOGGER.warning("SIH Note %s odrzucił klucz (odłączony na stronie modułu?) – potrzebne ponowne parowanie", self.host)
+        self.online = False
+        if self._nasluch:
+            self._nasluch.cancel()
+            self._nasluch = None
+        self._powiadom()
+        self.entry.async_start_reauth(self.hass)
+
+    @callback
+    def _powiadom(self) -> None:
+        for cb in self._stan_listeners:
+            cb()
+
+    # ── Moduł ───────────────────────────────────────────────────────────────
+    async def _on_polaczenie(self, ok: bool) -> None:
+        self.online = ok
+        self._powiadom()
+        if ok:
+            _LOGGER.debug("SIH Note %s połączony", self.host)
+            self._na_panelu = None  # moduł mógł się zrestartować – dostaje bieżący obraz
+            await self.async_push()
+
+    async def _on_wiadomosc(self, dane: dict) -> None:
+        typ = dane.get("typ")
+        if typ in ("witaj", "stan"):
+            if isinstance(dane.get("rssi"), int):
+                self.rssi = dane["rssi"]
+            wersja = dane.get("wersja")
+            if wersja and wersja != self.wersja and self.device_id:
+                self.wersja = wersja
+                dr.async_get(self.hass).async_update_device(self.device_id, sw_version=wersja)
+            self._powiadom()
+        elif typ == "przycisk" and isinstance(dane.get("akcja"), str):
+            await self._przycisk(dane["akcja"])
+
+    async def _przycisk(self, typ: str) -> None:
+        self.hass.bus.async_fire(
+            EVENT_BUTTON, {"device_id": self.device_id, "typ": typ, "strona": self.current_page["nazwa"]}
+        )
+        for cb in self._przycisk_listeners:
+            cb(typ)
+        if typ == "single":
+            await self.async_next_page(1)
+        elif typ == "double":
+            await self.async_next_page(-1)
+        elif typ == "long":
+            await self.async_show_page(0)
+
+    # ── Strony ──────────────────────────────────────────────────────────────
+    async def async_show_page(self, page: str | int) -> None:
+        """Strona po numerze, identyfikatorze, nazwie albo kluczu strony wbudowanej."""
+        pages = self.pages
+        if isinstance(page, str) and page.strip().lstrip("-").isdigit():
+            page = int(page)
+        if isinstance(page, int):
+            self.page_index = page % len(pages)
+        else:
+            szukana = page.strip().lower()
+            for i, s in enumerate(pages):
+                if szukana in (s["id"].lower(), s["nazwa"].lower(), str(s.get("klucz", "")).lower()):
+                    self.page_index = i
+                    break
+            else:
+                _LOGGER.warning("Nie ma aktywnej strony „%s”", page)
+                return
+        self._subscribe_entities()
+        await self.async_push()
+
+    async def async_next_page(self, step: int = 1) -> None:
+        await self.async_show_page((self.page_index + step) % len(self.pages))
+
+    # ── Zdarzenia ───────────────────────────────────────────────────────────
+    async def _on_minute(self, _now: datetime) -> None:
+        await self.async_push()
+
+    async def _on_todo_changed(self, event: Event[EventStateChangedData]) -> None:
+        await self._refresh_list(event.data["entity_id"])
+        await self.async_push()

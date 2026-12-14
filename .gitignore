@@ -1,0 +1,31 @@
+# ESP-IDF build
+firmware/build/
+firmware/managed_components/
+firmware/.cache/
+firmware/sdkconfig
+firmware/sdkconfig.old
+firmware/dependencies.lock
+firmware/version.txt
+
+# Pliki wydania skladane w GitHub Actions
+dist/
+
+# Testy na komputerze
+firmware/test/test_host
+firmware/test/*.exe
+firmware/test/*.pbm
+
+# Stary firmware ESPHome - tylko lokalnie, do czasu wgrania SIH Note
+esphome/
+
+# IDE / narzedzia
+.vscode/
+.idea/
+.claude/
+*.swp
+__pycache__/
+.pytest_cache/
+
+# OS
+.DS_Store
+Thumbs.db

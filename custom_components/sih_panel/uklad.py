@@ -1,0 +1,194 @@
+"""Strony z edytora: format JSON, walidacja, wartości domyślne i szablony.
+
+Strona to lista elementów w pikselach ekranu 400×300 (kolejność = kolejność
+rysowania). Moduł nie zależy od Home Assistant – używa go i integracja,
+i lokalny podgląd edytora (tools/edytor_dev.py).
+
+    {"id": "s1a2b3", "nazwa": "Pulpit", "typ": "uklad", "aktywna": true,
+     "elementy": [{"id": "e…", "typ": "encja", "x": 10, "y": 10, "w": 180, "h": 24,
+                   "encja": "sensor.temperatura", "styl": "wiersz", …}]}
+
+Strona „wbudowana” to strona rysowana kodem (np. test 4 odcieni) – edytor
+pozwala ją włączyć, nazwać i przesunąć, ale nie zmienia jej wyglądu.
+"""
+
+from __future__ import annotations
+
+import copy
+import secrets
+from typing import Any
+
+import voluptuous as vol
+
+from .render import HEIGHT, WIDTH
+
+TYPY = ("tekst", "encja", "czas", "pogoda", "zadania", "ikona", "linia", "prostokat", "wifi", "kropki")
+STYLE_ENCJI = ("wartosc", "wiersz", "kafel")
+WBUDOWANE = {"test": "Strona testowa: grafika w 4 odcieniach"}
+ROZMIARY = (12, 16, 21, 28, 36, 48, 64, 80, 96, 124)
+FORMATY_CZASU = (
+    "{HH}:{MM}",
+    "{RRRR}/{MC}/{DD}  {dzien}",
+    "{dzien}, {D} {miesiaca}",
+    "{D} {miesiaca} {RRRR}",
+    "{DD}.{MC}.{RRRR}",
+    "{dzien}",
+)
+MAX_STRON = 12
+MAX_ELEMENTOW = 80
+
+# Wartości domyślne nowego elementu (także rozmiar ramki) – edytor dostaje je z serwera
+DOMYSLNE: dict[str, dict[str, Any]] = {
+    "tekst": {"w": 120, "h": 22, "tekst": "Tekst", "rozmiar": 16, "gruby": False, "wyrownanie": "l", "odwrocony": False},
+    "encja": {
+        "w": 184, "h": 24, "encja": "", "atrybut": "", "styl": "wiersz", "etykieta": "", "ikona": "",
+        "jednostka": True, "precyzja": -1, "rozmiar": 16, "gruby": True, "wyrownanie": "l",
+    },
+    "czas": {"w": 220, "h": 76, "format": "{HH}:{MM}", "rozmiar": 64, "gruby": True, "wyrownanie": "s"},
+    "pogoda": {"w": 184, "h": 88, "encja": ""},
+    "zadania": {"w": 170, "h": 84, "encja": "", "rozmiar": 16},
+    "ikona": {"w": 32, "h": 32, "ikona": "mdi:home", "wyrownanie": "s"},
+    "linia": {"w": 120, "h": 1, "grubosc": 1},
+    "prostokat": {"w": 100, "h": 60, "grubosc": 1, "wypelniony": False, "promien": 0},
+    "wifi": {"w": 22, "h": 22},
+    "kropki": {"w": 60, "h": 14},
+}
+
+_ID = vol.All(str, vol.Length(min=1, max=32))
+_INT = vol.Coerce(int)
+
+
+def _txt(n: int):
+    return vol.All(vol.Coerce(str), vol.Length(max=n))
+
+
+ELEMENT = vol.Schema(
+    {
+        vol.Required("id"): _ID,
+        vol.Required("typ"): vol.In(TYPY),
+        vol.Required("x"): vol.All(_INT, vol.Range(min=-WIDTH, max=WIDTH)),
+        vol.Required("y"): vol.All(_INT, vol.Range(min=-HEIGHT, max=HEIGHT)),
+        vol.Required("w"): vol.All(_INT, vol.Range(min=1, max=WIDTH * 2)),
+        vol.Required("h"): vol.All(_INT, vol.Range(min=1, max=HEIGHT * 2)),
+        vol.Optional("tekst"): _txt(200),
+        vol.Optional("rozmiar"): vol.All(_INT, vol.Range(min=8, max=200)),
+        vol.Optional("gruby"): bool,
+        vol.Optional("wyrownanie"): vol.In(["l", "s", "p"]),
+        vol.Optional("odwrocony"): bool,
+        vol.Optional("encja"): _txt(255),
+        vol.Optional("atrybut"): _txt(100),
+        vol.Optional("styl"): vol.In(STYLE_ENCJI),
+        vol.Optional("etykieta"): _txt(100),
+        vol.Optional("ikona"): _txt(100),
+        vol.Optional("jednostka"): bool,
+        vol.Optional("precyzja"): vol.All(_INT, vol.Range(min=-1, max=6)),
+        vol.Optional("format"): _txt(100),
+        vol.Optional("grubosc"): vol.All(_INT, vol.Range(min=1, max=20)),
+        vol.Optional("wypelniony"): bool,
+        vol.Optional("promien"): vol.All(_INT, vol.Range(min=0, max=150)),
+    },
+    extra=vol.REMOVE_EXTRA,
+)
+
+STRONA = vol.Schema(
+    {
+        vol.Required("id"): _ID,
+        vol.Required("nazwa"): vol.All(str, vol.Length(min=1, max=60)),
+        vol.Optional("typ", default="uklad"): vol.In(["uklad", "wbudowana"]),
+        vol.Optional("klucz"): vol.In(list(WBUDOWANE)),
+        vol.Optional("aktywna", default=True): bool,
+        vol.Optional("elementy", default=list): vol.All([ELEMENT], vol.Length(max=MAX_ELEMENTOW)),
+    },
+    extra=vol.REMOVE_EXTRA,
+)
+
+
+def waliduj(strony: Any) -> list[dict]:
+    """Sprawdza i porządkuje listę stron; rzuca vol.Invalid z opisem po polsku."""
+    wynik = vol.Schema(vol.All([STRONA], vol.Length(min=1, max=MAX_STRON)))(strony)
+    ids = [s["id"] for s in wynik]
+    if len(set(ids)) != len(ids):
+        raise vol.Invalid("Powtórzony identyfikator strony")
+    for s in wynik:
+        if s["typ"] == "wbudowana" and "klucz" not in s:
+            raise vol.Invalid(f"Strona wbudowana „{s['nazwa']}” bez klucza")
+        if s["typ"] == "uklad":
+            s.pop("klucz", None)
+        e_ids = [e["id"] for e in s["elementy"]]
+        if len(set(e_ids)) != len(e_ids):
+            raise vol.Invalid(f"Powtórzony identyfikator elementu na stronie „{s['nazwa']}”")
+    return wynik
+
+
+def nowe_id(prefiks: str = "e") -> str:
+    return prefiks + secrets.token_hex(3)
+
+
+def element(typ: str, x: int, y: int, **pola: Any) -> dict:
+    el = {"id": nowe_id(), "typ": typ, "x": x, "y": y, **copy.deepcopy(DOMYSLNE[typ])}
+    el.update(pola)
+    return el
+
+
+def wartosc(el: dict, pole: str) -> Any:
+    """Pole elementu albo jego wartość domyślna."""
+    if pole in el:
+        return el[pole]
+    return DOMYSLNE.get(el.get("typ", ""), {}).get(pole)
+
+
+# ── Szablony ─────────────────────────────────────────────────────────────────
+def szablon_pusty(nazwa: str = "Nowa strona") -> dict:
+    return {"id": nowe_id("s"), "nazwa": nazwa, "typ": "uklad", "aktywna": True, "elementy": [
+        element("linia", 14, 270, w=372, h=1),
+        element("kropki", 14, 278, w=60, h=14),
+    ]}
+
+
+def szablon_pulpit(podpis: str = "", nazwa: str = "Pulpit") -> dict:
+    """Dawny pulpit (zegar, pogoda, zadania) zbudowany z elementów – do edycji."""
+    el = [
+        element("czas", 60, 10, w=280, h=22, format="{RRRR}/{MC}/{DD}  {dzien}", rozmiar=16, gruby=False),
+        element("wifi", 368, 6, w=22, h=22),
+        element("czas", 0, 44, w=400, h=120, format="{HH}:{MM}", rozmiar=124, gruby=True),
+        element("pogoda", 14, 176, w=184, h=88),
+        element("linia", 206, 180, w=1, h=80),
+        element("zadania", 218, 178, w=168, h=84, rozmiar=16),
+        element("linia", 14, 270, w=372, h=1),
+        element("kropki", 14, 278, w=60, h=14),
+    ]
+    if podpis:
+        el.append(element("tekst", 200, 274, w=186, h=22, tekst=podpis, wyrownanie="p"))
+    return {"id": nowe_id("s"), "nazwa": nazwa, "typ": "uklad", "aktywna": True, "elementy": el}
+
+
+def strona_wbudowana(klucz: str) -> dict:
+    return {"id": nowe_id("s"), "nazwa": WBUDOWANE[klucz].split(":")[0], "typ": "wbudowana",
+            "klucz": klucz, "aktywna": True, "elementy": []}
+
+
+def poczatkowe(stare: list[str] | None, podpis: str) -> list[dict]:
+    """Pierwsze uruchomienie edytora: strony z dawnych opcji integracji."""
+    wynik = []
+    for klucz in stare or ["pulpit"]:
+        if klucz == "pulpit":
+            wynik.append(szablon_pulpit(podpis))
+        elif klucz in WBUDOWANE:
+            wynik.append(strona_wbudowana(klucz))
+    return wynik or [szablon_pulpit(podpis)]
+
+
+def zrodla(strona: dict) -> tuple[set[str], set[str], set[str]]:
+    """Encje, prognozy i listy zadań, których strona potrzebuje ('' = domyślna z opcji)."""
+    encje: set[str] = set()
+    pogody: set[str] = set()
+    listy: set[str] = set()
+    for el in strona.get("elementy", []):
+        typ = el.get("typ")
+        if typ == "encja" and el.get("encja"):
+            encje.add(el["encja"])
+        elif typ == "pogoda":
+            pogody.add(el.get("encja") or "")
+        elif typ == "zadania":
+            listy.add(el.get("encja") or "")
+    return encje, pogody, listy

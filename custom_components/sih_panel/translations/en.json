@@ -1,0 +1,118 @@
+{
+  "config": {
+    "flow_title": "{name}",
+    "step": {
+      "user": {
+        "title": "SIH Note",
+        "description": "Enter the SIH Note module address (IP or sih-note-xxxx.local). The address is shown on the module screen and on its web page. Usually not needed – a module in the same network is discovered automatically.",
+        "data": {
+          "host": "Module address"
+        }
+      },
+      "potwierdz": {
+        "title": "Add SIH Note?",
+        "description": "Module **{nazwa}** ({host}) will be linked to this Home Assistant. Design the pages afterwards in the editor: sidebar → SIH Note.",
+        "data": {
+          "przejmij": "Pages",
+          "weather_entity": "Weather",
+          "todo_entity": "To-do list",
+          "label": "Footer label"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Reconnect SIH Note",
+        "description": "Module {host} no longer accepts this Home Assistant's key – it was unlinked on its page or reset. Submit to link it again."
+      }
+    },
+    "error": {
+      "brak_polaczenia": "Cannot connect to the module. Check the address and that it is in the same network.",
+      "juz_sparowany": "The module is already linked to another Home Assistant. Unlink it on the module page and try again.",
+      "nie_sih_note": "There is no SIH Note module at this address."
+    },
+    "abort": {
+      "already_configured": "This module is already added.",
+      "przeniesiono": "Pages and settings were moved to the SIH Note module.",
+      "reauth_successful": "Reconnected.",
+      "nie_sih_note": "This device is not a SIH Note module."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Panel settings",
+        "data": {
+          "weather_entity": "Weather",
+          "todo_entity": "To-do list",
+          "label": "Footer label"
+        },
+        "description": "Default data sources for the Weather and To-do elements. Pages are designed in the editor: sidebar → SIH Note."
+      }
+    }
+  },
+  "entity": {
+    "image": {
+      "podglad": {
+        "name": "Screen preview"
+      }
+    },
+    "event": {
+      "przycisk": {
+        "name": "Button",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "single": "Tap",
+              "double": "Double tap",
+              "long": "Hold"
+            }
+          }
+        }
+      }
+    },
+    "sensor": {
+      "sygnal_wifi": {
+        "name": "Wi-Fi signal"
+      }
+    }
+  },
+  "services": {
+    "odswiez": {
+      "name": "Refresh panel",
+      "description": "Draws the current page and sends it to the display with a full refresh (clears ghosting).",
+      "fields": {
+        "panel": {
+          "name": "Panel",
+          "description": "Empty = all panels."
+        }
+      }
+    },
+    "pokaz_strone": {
+      "name": "Show page",
+      "description": "Switches the panel to the given page.",
+      "fields": {
+        "panel": {
+          "name": "Panel",
+          "description": "Empty = all panels."
+        },
+        "strona": {
+          "name": "Page",
+          "description": "Page name from the editor (e.g. Pulpit), its number from 0, or a built-in page key (test)."
+        }
+      }
+    },
+    "nastepna_strona": {
+      "name": "Next page",
+      "description": "Moves the panel by the given number of pages (negative = back).",
+      "fields": {
+        "panel": {
+          "name": "Panel",
+          "description": "Empty = all panels."
+        },
+        "krok": {
+          "name": "Step",
+          "description": "1 = next, -1 = previous."
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,175 @@
+"""Lokalny podgląd edytora stron (bez Home Assistant).
+
+Serwuje frontend/sih-panel-editor.js i udaje websocket HA przez HTTP POST /ws,
+korzystając z tego samego kodu rysowania co integracja. Stany encji są
+przykładowe (STANY niżej).
+
+    python tools/edytor_dev.py [port]     → http://127.0.0.1:8766/
+"""
+
+from __future__ import annotations
+
+import base64
+import copy
+from datetime import datetime
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import importlib
+import json
+from pathlib import Path
+import sys
+import types
+
+ROOT = Path(__file__).resolve().parents[1]
+PKG = ROOT / "custom_components" / "sih_panel"
+pkg = types.ModuleType("sp")
+pkg.__path__ = [str(PKG)]
+sys.modules["sp"] = pkg
+render = importlib.import_module("sp.render")
+pages = importlib.import_module("sp.pages")
+uklad = importlib.import_module("sp.uklad")
+ikony = importlib.import_module("sp.ikony")
+import voluptuous as vol  # noqa: E402
+
+S = render.StanEncji
+STANY: dict[str, S] = {
+    "sensor.salon_temperatura": S("21.46", "Salon temperatura", "°C", "temperature", domena="sensor", precyzja=1),
+    "sensor.salon_wilgotnosc": S("48.2", "Salon wilgotność", "%", "humidity", domena="sensor", precyzja=0),
+    "sensor.dwor_temperatura": S("-3.2", "Na dworze", "°C", "temperature", domena="sensor", precyzja=1),
+    "sensor.moc_dom": S("1234.5", "Moc dom", "W", "power", domena="sensor", precyzja=0),
+    "sensor.energia_dzis": S("7.83", "Energia dziś", "kWh", "energy", domena="sensor", precyzja=2),
+    "binary_sensor.drzwi_wejsciowe": S("off", "Drzwi wejściowe", klasa="door", domena="binary_sensor"),
+    "binary_sensor.okno_kuchnia": S("on", "Okno kuchnia", klasa="window", domena="binary_sensor"),
+    "light.kuchnia": S("on", "Kuchnia", domena="light", atrybuty={"brightness": 180}),
+    "switch.pompa": S("off", "Pompa", domena="switch"),
+    "person.maciek": S("home", "Maciek", domena="person"),
+    "weather.forecast_dom": S("cloudy", "Prognoza dom", domena="weather", atrybuty={"temperature": 2.4, "humidity": 87}),
+    "todo.lista_zakupow": S("3", "Lista zakupów", domena="todo"),
+}
+ZADANIA = ["Mleko", "Chleb", "Wynieść śmieci"]
+POGODA = render.Pogoda(stan="cloudy", potem="rainy", temp=2.4, dzis_max=3, dzis_min=-1)
+
+stan = {"strony": uklad.waliduj([uklad.szablon_pulpit("Mielec"), uklad.strona_wbudowana("test")]), "biezaca": 0}
+
+
+def aktywne() -> list[dict]:
+    return [s for s in stan["strony"] if s.get("aktywna", True)] or stan["strony"][:1]
+
+
+def dane(strona: dict) -> render.DanePanelu:
+    akt = [s["id"] for s in aktywne()]
+    return render.DanePanelu(
+        teraz=datetime.now(), pogoda=POGODA, zadania=ZADANIA, podpis="Mielec", wifi_dbm=-61,
+        strona=akt.index(strona["id"]) if strona["id"] in akt else 0, stron=len(akt),
+        stany=STANY, pogody={"weather.forecast_dom": POGODA}, listy={"todo.lista_zakupow": ZADANIA},
+        domyslna_pogoda="weather.forecast_dom", domyslne_zadania="todo.lista_zakupow",
+    )
+
+
+def obsluz(msg: dict) -> dict:
+    typ = msg["type"].removeprefix("sih_panel/")
+    if typ == "lista":
+        return {"panele": [{"entry_id": "dev", "tytul": "esp3c42eink (lokalnie)"}]}
+    if typ == "strony":
+        return {
+            "strony": copy.deepcopy(stan["strony"]), "biezaca": aktywne()[stan["biezaca"] % len(aktywne())]["id"],
+            "rozmiar": [render.WIDTH, render.HEIGHT], "domyslne": uklad.DOMYSLNE, "rozmiary": list(uklad.ROZMIARY),
+            "formaty_czasu": list(uklad.FORMATY_CZASU),
+            "wbudowane": [{"klucz": k, "nazwa": v} for k, v in uklad.WBUDOWANE.items()],
+            "pogoda": "weather.forecast_dom", "zadania": "todo.lista_zakupow", "podpis": "Mielec",
+        }
+    if typ == "zapisz":
+        stan["strony"] = uklad.waliduj(msg["strony"])
+        stan["biezaca"] %= len(aktywne())
+        return {"strony": stan["strony"], "biezaca": aktywne()[stan["biezaca"]]["id"]}
+    if typ == "podglad":
+        strona = uklad.waliduj([msg["strona"]])[0]
+        d = dane(strona)
+        if msg.get("pozycja"):
+            d.strona, d.stron = msg["pozycja"][0], max(1, msg["pozycja"][1])
+        return {"png": base64.b64encode(pages.renderuj(strona, d).podglad).decode()}
+    if typ == "pokaz":
+        akt = [s["id"] for s in aktywne()]
+        stan["biezaca"] = akt.index(msg["strona"]) if msg["strona"] in akt else 0
+        return {"biezaca": akt[stan["biezaca"]]}
+    if typ == "ikony":
+        return {"ikony": ikony.szukaj(msg["szukaj"], msg.get("limit", 60))}
+    if typ == "szablon":
+        n = msg["szablon"]
+        s = uklad.szablon_pulpit("Mielec") if n == "pulpit" else uklad.strona_wbudowana(n) if n in uklad.WBUDOWANE else uklad.szablon_pusty()
+        return {"strona": s}
+    raise ValueError(f"nieznane polecenie {msg['type']}")
+
+
+def stany_js() -> dict:
+    wynik = {}
+    for eid, s in STANY.items():
+        atr = {"friendly_name": s.nazwa, **s.atrybuty}
+        if s.jednostka:
+            atr["unit_of_measurement"] = s.jednostka
+        if s.klasa:
+            atr["device_class"] = s.klasa
+        wynik[eid] = {"entity_id": eid, "state": s.stan, "attributes": atr}
+    return wynik
+
+
+STRONA = """<!DOCTYPE html><html lang="pl"><head><meta charset="utf-8"><title>SIH Panel – edytor (lokalnie)</title>
+<style>html,body{margin:0;height:100%%;background:#fafafa}
+:root{--primary-color:#03a9f4;--primary-text-color:#212121;--secondary-text-color:#727272;--divider-color:#e0e0e0;
+--card-background-color:#fff;--primary-background-color:#fafafa;--secondary-background-color:#eee;--error-color:#db4437}</style>
+<script>
+customElements.define("ha-icon", class extends HTMLElement {
+  set icon(v) { this.setAttribute("icon", v || ""); }
+  connectedCallback() { this.style.cssText = "display:inline-block;width:18px;font-size:10px;color:#999"; this.textContent = "◆"; }
+});
+</script>
+<script type="module" src="/sih-panel-editor.js"></script></head>
+<body><sih-panel-editor style="height:100vh"></sih-panel-editor>
+<script type="module">
+const el = document.querySelector("sih-panel-editor");
+await customElements.whenDefined("sih-panel-editor");
+el.hass = {
+  states: %s,
+  async callWS(msg) {
+    const r = await fetch("/ws", { method: "POST", body: JSON.stringify(msg) });
+    const j = await r.json();
+    if (!r.ok) throw { code: "blad", message: j.blad };
+    return j;
+  },
+};
+window.edytor = el;
+</script></body></html>"""
+
+
+class Obsluga(BaseHTTPRequestHandler):
+    def _wyslij(self, kod: int, typ: str, tresc: bytes) -> None:
+        self.send_response(kod)
+        self.send_header("Content-Type", typ)
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(tresc)
+
+    def do_GET(self) -> None:  # noqa: N802
+        if self.path in ("/", "/index.html"):
+            self._wyslij(200, "text/html; charset=utf-8", (STRONA % json.dumps(stany_js(), ensure_ascii=False)).encode())
+        elif self.path.split("?")[0] == "/sih-panel-editor.js":
+            self._wyslij(200, "text/javascript; charset=utf-8", (PKG / "frontend" / "sih-panel-editor.js").read_bytes())
+        else:
+            self._wyslij(404, "text/plain", b"brak")
+
+    def do_POST(self) -> None:  # noqa: N802
+        msg = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+        try:
+            wynik = obsluz(msg)
+            self._wyslij(200, "application/json", json.dumps(wynik, ensure_ascii=False).encode())
+        except (vol.Invalid, ValueError) as err:
+            self._wyslij(400, "application/json", json.dumps({"blad": str(err)}, ensure_ascii=False).encode())
+
+    def log_message(self, fmt, *args) -> None:
+        if "/ws" not in (args[0] if args else ""):
+            sys.stderr.write("%s\n" % (fmt % args))
+
+
+if __name__ == "__main__":
+    port = int(sys.argv[1]) if len(sys.argv) > 1 else 8766
+    print(f"Edytor: http://127.0.0.1:{port}/", flush=True)
+    ThreadingHTTPServer(("127.0.0.1", port), Obsluga).serve_forever()

@@ -1,0 +1,468 @@
+"""Testy integracji SIH Note na prawdziwym rdzeniu Home Assistant (moduł udawany)."""
+
+from __future__ import annotations
+
+import asyncio
+from datetime import timedelta
+from ipaddress import ip_address
+from unittest.mock import patch
+
+import pytest
+
+from homeassistant import config_entries
+from homeassistant.const import CONF_HOST
+from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse
+from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.helpers import device_registry as dr, entity_registry as er
+from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo
+from homeassistant.util import dt as dt_util
+from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+from custom_components.sih_panel.const import (
+    CONF_DEVICE_ID,
+    CONF_LABEL,
+    CONF_MODUL_ID,
+    CONF_PAGES,
+    CONF_TODO,
+    CONF_TOKEN,
+    CONF_WEATHER,
+    DOMAIN,
+    EVENT_BUTTON,
+)
+from custom_components.sih_panel.klient import BladModulu, KlientNote, ZlyKlucz
+
+WEATHER = "weather.forecast_dom"
+TODO = "todo.lista_zakupow"
+HOST = "192.168.88.180"
+MODUL = "aabbccdd1a2b"
+KLUCZ = "klucz-testowy-1234567890"
+BAJTY_1BIT = 15000
+
+
+class Modul:
+    """Udawany moduł SIH Note: zapamiętuje obrazy, pozwala wysyłać zdarzenia."""
+
+    def __init__(self) -> None:
+        self.obrazy: list[tuple[bytes, bool, str | None]] = []
+        self.wiadomosc = None
+        self.polaczenie = None
+        self.klucz_ok = True
+
+    async def wyslij(self, dane: dict) -> None:
+        await self.wiadomosc(dane)
+
+
+@pytest.fixture
+def modul():
+    m = Modul()
+
+    async def nasluch(klient, wiadomosc, polaczenie):
+        m.wiadomosc, m.polaczenie = wiadomosc, polaczenie
+        # Nasłuch działa w tle (HA na niego nie czeka) – połączenie jako zadanie, na które czeka block_till_done
+        klient.hass.async_create_task(polaczenie(True))
+        await asyncio.Event().wait()
+
+    async def wyslij(klient, obraz, pelny=False):
+        if not m.klucz_ok:
+            raise ZlyKlucz("Zły klucz", 401)
+        m.obrazy.append((obraz, pelny, klient.klucz))
+
+    with patch.object(KlientNote, "nasluch", nasluch), patch.object(KlientNote, "wyslij", wyslij):
+        yield m
+
+
+async def _dane_ha(hass: HomeAssistant) -> None:
+    """Pogoda i lista zadań."""
+    hass.states.async_set(WEATHER, "rainy", {"temperature": 4.9, "humidity": 91})
+    hass.states.async_set(TODO, "2")
+    now = dt_util.utcnow().replace(minute=0, second=0, microsecond=0)
+
+    async def get_forecasts(call: ServiceCall):
+        if call.data["type"] == "daily":
+            fc = [{"datetime": now.isoformat(), "condition": "rainy", "temperature": 4.9, "templow": -1.2}]
+        else:
+            fc = [
+                {"datetime": (now + timedelta(hours=h)).isoformat(), "condition": "rainy" if h < 3 else "snowy-rainy"}
+                for h in range(1, 13)
+            ]
+        return {WEATHER: {"forecast": fc}}
+
+    async def get_items(call: ServiceCall):
+        return {TODO: {"items": [{"summary": "Nakarmić kota"}, {"summary": "Wynieść śmieci"}]}}
+
+    hass.services.async_register("weather", "get_forecasts", get_forecasts, supports_response=SupportsResponse.ONLY)
+    hass.services.async_register("todo", "get_items", get_items, supports_response=SupportsResponse.ONLY)
+
+
+def _wpis(strony: list[str] | None = None) -> MockConfigEntry:
+    return MockConfigEntry(
+        domain=DOMAIN,
+        title="SIH Note",
+        version=2,
+        unique_id=MODUL,
+        data={CONF_HOST: HOST, CONF_MODUL_ID: MODUL, CONF_TOKEN: KLUCZ},
+        options={CONF_WEATHER: WEATHER, CONF_TODO: TODO, CONF_LABEL: "Mielec", CONF_PAGES: strony or ["pulpit"]},
+    )
+
+
+def _zeroconf(host: str = HOST) -> ZeroconfServiceInfo:
+    return ZeroconfServiceInfo(
+        ip_address=ip_address(host),
+        ip_addresses=[ip_address(host)],
+        port=80,
+        hostname="sih-note-1a2b.local.",
+        type="_sihnote._tcp.local.",
+        name="SIH Note._sihnote._tcp.local.",
+        properties={"id": MODUL, "wersja": "v0.1.0", "model": "weact-4.2-bw"},
+    )
+
+
+async def _uruchom(hass: HomeAssistant, entry: MockConfigEntry):
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    return entry.runtime_data
+
+
+async def _zakoncz(hass: HomeAssistant, entry) -> None:
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    await hass.async_block_till_done()
+
+
+# ── klient HTTP ───────────────────────────────────────────────────────────────
+
+async def test_klient_http(hass: HomeAssistant, aioclient_mock) -> None:
+    aioclient_mock.get(f"http://{HOST}/api/info", json={"id": MODUL, "sparowany": False})
+    aioclient_mock.post(f"http://{HOST}/api/para", json={"id": MODUL, "sparowany": True})
+    aioclient_mock.post(f"http://{HOST}/api/obraz?tryb=pelny", json={"ok": True})
+    k = KlientNote(hass, HOST)
+    assert (await k.info())["id"] == MODUL
+    await k.paruj(KLUCZ)
+    assert aioclient_mock.mock_calls[-1][2] == {"token": KLUCZ}
+    await k.wyslij(b"\xff" * BAJTY_1BIT, pelny=True)
+    _, url, dane, naglowki = aioclient_mock.mock_calls[-1]
+    assert str(url).endswith("/api/obraz?tryb=pelny") and len(dane) == BAJTY_1BIT
+    assert naglowki["Authorization"] == f"Bearer {KLUCZ}"
+    assert naglowki["Content-Type"] == "application/octet-stream"
+
+    aioclient_mock.clear_requests()
+    aioclient_mock.post(f"http://{HOST}/api/obraz?tryb=auto", status=401, json={"ok": False, "error": "Zły klucz"})
+    with pytest.raises(ZlyKlucz):
+        await k.wyslij(b"\xff" * BAJTY_1BIT)
+    aioclient_mock.post(f"http://{HOST}/api/para", status=409, json={"ok": False, "error": "Moduł jest już dodany"})
+    with pytest.raises(BladModulu) as err:
+        await k.paruj(KLUCZ)
+    assert err.value.status == 409
+
+
+# ── dodawanie modułu ──────────────────────────────────────────────────────────
+
+async def test_dodanie_wykrytego_modulu(hass: HomeAssistant, aioclient_mock, modul) -> None:
+    await _dane_ha(hass)
+    aioclient_mock.post(f"http://{HOST}/api/para", json={"id": MODUL, "nazwa": "sih-note-1a2b", "sparowany": True})
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_ZEROCONF}, data=_zeroconf()
+    )
+    assert result["type"] is FlowResultType.FORM and result["step_id"] == "potwierdz"
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_WEATHER: WEATHER, CONF_TODO: TODO, CONF_LABEL: "Mielec"}
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["title"] == "SIH Note"
+    dane = result["data"]
+    assert dane[CONF_HOST] == HOST and dane[CONF_MODUL_ID] == MODUL and len(dane[CONF_TOKEN]) >= 32
+    assert aioclient_mock.mock_calls[-1][2] == {"token": dane[CONF_TOKEN]}
+    await hass.async_block_till_done()
+
+    # Po dodaniu moduł od razu dostaje obraz 1-bit z kluczem z parowania
+    assert len(modul.obrazy) == 1
+    obraz, _, klucz = modul.obrazy[0]
+    assert len(obraz) == BAJTY_1BIT and klucz == dane[CONF_TOKEN]
+
+    # Własne urządzenie z encjami
+    entry = hass.config_entries.async_entries(DOMAIN)[0]
+    dev = dr.async_get(hass).async_get(entry.runtime_data.device_id)
+    assert dev.identifiers == {(DOMAIN, MODUL)}
+    assert dev is not None and dev.configuration_url == f"http://{HOST}"
+    ent = er.async_get(hass)
+    for domena, klucz_enc in (("image", "podglad"), ("event", "przycisk"), ("sensor", "sygnal_wifi")):
+        eid = ent.async_get_entity_id(domena, DOMAIN, f"{entry.entry_id}_{klucz_enc}")
+        assert eid and ent.async_get(eid).device_id == dev.id, domena
+
+    # Ten sam moduł pod nowym adresem: adres poprawiony, bez nowego wpisu
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_ZEROCONF}, data=_zeroconf("192.168.88.199")
+    )
+    assert result["type"] is FlowResultType.ABORT and result["reason"] == "already_configured"
+    await hass.async_block_till_done()
+    assert entry.data[CONF_HOST] == "192.168.88.199"
+    await _zakoncz(hass, entry)
+
+
+async def test_dodanie_po_adresie_i_juz_sparowany(hass: HomeAssistant, aioclient_mock) -> None:
+    await _dane_ha(hass)
+    aioclient_mock.get(f"http://{HOST}/api/info", json={"id": MODUL, "nazwa": "sih-note-1a2b"})
+    aioclient_mock.post(f"http://{HOST}/api/para", status=409, json={"ok": False, "error": "Moduł jest już dodany"})
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": config_entries.SOURCE_USER})
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {CONF_HOST: f"http://{HOST}/"})
+    assert result["step_id"] == "potwierdz"
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_WEATHER: WEATHER, CONF_LABEL: "Mielec"}
+    )
+    assert result["type"] is FlowResultType.FORM and result["errors"] == {"base": "juz_sparowany"}
+
+    # Zły adres
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": config_entries.SOURCE_USER})
+    with patch.object(KlientNote, "info", side_effect=BladModulu("brak")):
+        result = await hass.config_entries.flow.async_configure(result["flow_id"], {CONF_HOST: "10.0.0.9"})
+    assert result["errors"] == {"base": "brak_polaczenia"}
+
+
+async def test_przejecie_panelu_esphome(hass: HomeAssistant, aioclient_mock, modul, hass_storage) -> None:
+    """Stary panel z ESPHome (wersja 1) zachowuje strony i przechodzi na moduł SIH Note."""
+    await _dane_ha(hass)
+    esp = MockConfigEntry(domain="esphome", title="esp3c42eink", data={"device_name": "esp3c42eink"})
+    esp.add_to_hass(hass)
+    stare_urz = dr.async_get(hass).async_get_or_create(
+        config_entry_id=esp.entry_id, identifiers={("esphome", "aa:bb:cc:dd:1a:2b")}, name="Esp3C42Eink"
+    )
+    stary = MockConfigEntry(
+        domain=DOMAIN, title="Esp3C42Eink", version=1, unique_id=stare_urz.id,
+        data={CONF_DEVICE_ID: stare_urz.id, CONF_TOKEN: "stary-token"},
+        options={CONF_WEATHER: WEATHER, CONF_LABEL: "Mielec"},
+    )
+    hass_storage[f"{DOMAIN}.{stary.entry_id}"] = {
+        "version": 1, "key": f"{DOMAIN}.{stary.entry_id}",
+        "data": {"strony": [{"id": "s8efc93", "nazwa": "Nowa strona", "elementy": [
+            {"id": "e1", "typ": "tekst", "x": 10, "y": 10, "w": 200, "h": 22, "tekst": "CPU"}]}]},
+    }
+    manager = await _uruchom(hass, stary)
+    assert stary.version == 2
+    assert manager.klient is None and not modul.obrazy       # bez modułu nic nie wysyła
+    assert [s["nazwa"] for s in manager.strony] == ["Nowa strona"]
+
+    aioclient_mock.post(f"http://{HOST}/api/para", json={"id": MODUL, "sparowany": True})
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_ZEROCONF}, data=_zeroconf()
+    )
+    assert result["step_id"] == "potwierdz"
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"przejmij": stary.entry_id})
+    assert result["type"] is FlowResultType.ABORT and result["reason"] == "przeniesiono"
+    await hass.async_block_till_done()
+
+    assert stary.unique_id == MODUL and stary.title == "SIH Note"
+    assert stary.data[CONF_HOST] == HOST and CONF_DEVICE_ID not in stary.data
+    assert stary.options[CONF_LABEL] == "Mielec"
+    assert len(hass.config_entries.async_entries(DOMAIN)) == 1
+    nowy = stary.runtime_data
+    assert [s["nazwa"] for s in nowy.strony] == ["Nowa strona"]   # strony zostały
+    assert modul.obrazy and modul.obrazy[-1][2] == stary.data[CONF_TOKEN]
+    await _zakoncz(hass, stary)
+
+
+# ── praca z modułem ───────────────────────────────────────────────────────────
+
+async def test_wysylka_przycisk_i_stan(hass: HomeAssistant, modul) -> None:
+    import io
+
+    from PIL import Image
+
+    await _dane_ha(hass)
+    entry = _wpis(["pulpit", "test"])
+    manager = await _uruchom(hass, entry)
+    assert manager.online and len(modul.obrazy) == 1
+
+    # Ten sam obraz drugi raz nie idzie; akcja odśwież wysyła z pełnym odświeżeniem
+    assert await manager.async_push() is False
+    await hass.services.async_call(DOMAIN, "odswiez", {}, blocking=True)
+    assert len(modul.obrazy) == 2 and modul.obrazy[-1][1] is True
+
+    # Dane z HA i sygnał Wi-Fi z modułu
+    await modul.wyslij({"typ": "witaj", "wersja": "v0.1.0", "rssi": -61, "ekran_ha": True})
+    await hass.async_block_till_done()
+    dane = manager._snapshot()
+    assert dane.pogoda.stan == "rainy" and dane.pogoda.dzis_min == -1.2
+    assert dane.zadania == ["Nakarmić kota", "Wynieść śmieci"]
+    assert dane.wifi_dbm == -61
+    ent = er.async_get(hass)
+    sygnal = ent.async_get_entity_id("sensor", DOMAIN, f"{entry.entry_id}_sygnal_wifi")
+    assert hass.states.get(sygnal).state == "-61"
+    assert dr.async_get(hass).async_get(manager.device_id).sw_version == "v0.1.0"
+
+    # Dotknięcie → zdarzenie HA, encja zdarzeń i następna strona (szara: dwa plany)
+    zdarzenia = []
+    hass.bus.async_listen(EVENT_BUTTON, lambda e: zdarzenia.append(e))
+    await modul.wyslij({"typ": "przycisk", "akcja": "single"})
+    await hass.async_block_till_done()
+    assert zdarzenia and zdarzenia[0].data["typ"] == "single"
+    assert manager.current_page["klucz"] == "test"
+    assert len(modul.obrazy[-1][0]) == 2 * BAJTY_1BIT
+    przycisk = ent.async_get_entity_id("event", DOMAIN, f"{entry.entry_id}_przycisk")
+    assert hass.states.get(przycisk).attributes["event_type"] == "single"
+    podglad = Image.open(io.BytesIO(manager.last_png))
+    assert podglad.size == (400, 300) and {v for _, v in podglad.getcolors()} == {0, 85, 170, 255}
+
+    # Przytrzymanie wraca na pulpit
+    await modul.wyslij({"typ": "przycisk", "akcja": "long"})
+    await hass.async_block_till_done()
+    assert manager.current_page["nazwa"] == "Pulpit" and len(modul.obrazy[-1][0]) == BAJTY_1BIT
+
+    # Rozłączenie: encje niedostępne, nic nie jest wysyłane; po połączeniu – aktualny obraz
+    await modul.polaczenie(False)
+    await hass.async_block_till_done()
+    assert hass.states.get(sygnal).state == "unavailable"
+    ile = len(modul.obrazy)
+    await hass.services.async_call(DOMAIN, "odswiez", {}, blocking=True)
+    assert len(modul.obrazy) == ile
+    await modul.polaczenie(True)
+    await hass.async_block_till_done()
+    assert len(modul.obrazy) == ile + 1
+    await _zakoncz(hass, entry)
+
+
+async def test_zly_klucz_ponowne_parowanie(hass: HomeAssistant, aioclient_mock, modul) -> None:
+    await _dane_ha(hass)
+    modul.klucz_ok = False
+    entry = _wpis()
+    await _uruchom(hass, entry)
+    flows = hass.config_entries.flow.async_progress_by_handler(DOMAIN)
+    assert len(flows) == 1 and flows[0]["context"]["source"] == config_entries.SOURCE_REAUTH
+
+    aioclient_mock.post(f"http://{HOST}/api/para", json={"id": MODUL, "sparowany": True})
+    modul.klucz_ok = True
+    result = await hass.config_entries.flow.async_configure(flows[0]["flow_id"], {})
+    assert result["type"] is FlowResultType.ABORT and result["reason"] == "reauth_successful"
+    await hass.async_block_till_done()
+    assert entry.data[CONF_TOKEN] != KLUCZ
+    assert modul.obrazy and modul.obrazy[-1][2] == entry.data[CONF_TOKEN]
+    await _zakoncz(hass, entry)
+
+
+# ── edytor i zmiany encji ─────────────────────────────────────────────────────
+
+async def test_edytor_stron(hass: HomeAssistant, hass_ws_client, hass_client, hass_storage, modul) -> None:
+    """Edytor: panel w pasku bocznym, odczyt/zapis stron przez websocket, podgląd, strona z encjami."""
+    import base64
+    import io
+
+    from PIL import Image
+
+    await _dane_ha(hass)
+    hass.states.async_set("sensor.salon_temperatura", "21.456",
+                          {"unit_of_measurement": "°C", "device_class": "temperature", "friendly_name": "Salon"})
+    entry = _wpis(["pulpit", "test"])
+    manager = await _uruchom(hass, entry)
+
+    # Panel w pasku bocznym + plik edytora
+    assert "sih-panel" in hass.data["frontend_panels"]
+    client = await hass_client()
+    resp = await client.get("/sih_panel_static/sih-panel-editor.js")
+    assert resp.status == 200
+    assert "customElements.define(\"sih-panel-editor\"" in await resp.text()
+
+    # Strony z dawnych opcji: pulpit jako układ elementów + wbudowana strona testowa
+    ws = await hass_ws_client(hass)
+    await ws.send_json({"id": 1, "type": "sih_panel/lista"})
+    msg = await ws.receive_json()
+    assert msg["success"] and msg["result"]["panele"][0]["entry_id"] == entry.entry_id
+
+    await ws.send_json({"id": 2, "type": "sih_panel/strony", "entry_id": entry.entry_id})
+    msg = await ws.receive_json()
+    strony = msg["result"]["strony"]
+    assert [s["typ"] for s in strony] == ["uklad", "wbudowana"]
+    assert {e["typ"] for e in strony[0]["elementy"]} >= {"czas", "pogoda", "zadania", "kropki"}
+    assert hass_storage[f"{DOMAIN}.{entry.entry_id}"]["data"]["strony"][0]["id"] == strony[0]["id"]
+
+    # Nowa strona z encją – podgląd bez zapisu
+    nowa = {"id": "sdom", "nazwa": "Dom", "elementy": [
+        {"id": "e1", "typ": "encja", "x": 10, "y": 10, "w": 200, "h": 24, "encja": "sensor.salon_temperatura"},
+        {"id": "e2", "typ": "tekst", "x": 10, "y": 40, "w": 200, "h": 22, "tekst": "Zażółć gęślą"},
+    ]}
+    await ws.send_json({"id": 3, "type": "sih_panel/podglad", "entry_id": entry.entry_id, "strona": nowa, "pozycja": [2, 3]})
+    msg = await ws.receive_json()
+    assert msg["success"]
+    img = Image.open(io.BytesIO(base64.b64decode(msg["result"]["png"])))
+    assert img.size == (400, 300)
+    assert img.convert("L").getextrema() == (0, 255)
+    assert manager.strony == strony  # podgląd niczego nie zapisuje
+
+    from custom_components.sih_panel.elementy import wartosc_encji
+
+    dane = manager._snapshot(nowa)
+    assert wartosc_encji(dane.stany["sensor.salon_temperatura"], nowa["elementy"][0]) == ("21,46", "°C")
+
+    # Zapis: strona testowa wyłączona, nowa strona na końcu
+    strony[1]["aktywna"] = False
+    await ws.send_json({"id": 4, "type": "sih_panel/zapisz", "entry_id": entry.entry_id, "strony": [*strony, nowa]})
+    msg = await ws.receive_json()
+    assert msg["success"], msg
+    assert [s["nazwa"] for s in manager.pages] == ["Pulpit", "Dom"]
+    assert hass_storage[f"{DOMAIN}.{entry.entry_id}"]["data"]["strony"][2]["nazwa"] == "Dom"
+
+    # Pokaż na panelu → wysyłka
+    przed = len(modul.obrazy)
+    await ws.send_json({"id": 5, "type": "sih_panel/pokaz", "entry_id": entry.entry_id, "strona": "sdom"})
+    msg = await ws.receive_json()
+    assert msg["result"]["biezaca"] == "sdom"
+    assert len(modul.obrazy) == przed + 1
+
+    await hass.services.async_call(DOMAIN, "pokaz_strone", {"strona": "pulpit"}, blocking=True)
+    assert manager.current_page["nazwa"] == "Pulpit"
+
+    # Błędne dane są odrzucane i nic się nie zmienia
+    await ws.send_json({"id": 6, "type": "sih_panel/zapisz", "entry_id": entry.entry_id,
+                        "strony": [{"id": "x", "nazwa": "Zła", "elementy": [{"id": "e", "typ": "bomba", "x": 0, "y": 0, "w": 1, "h": 1}]}]})
+    msg = await ws.receive_json()
+    assert not msg["success"] and msg["error"]["code"] == "invalid_format"
+    assert len(manager.strony) == 3
+
+    await ws.send_json({"id": 7, "type": "sih_panel/ikony", "szukaj": "thermometer"})
+    msg = await ws.receive_json()
+    assert msg["success"]
+
+    # Po przeładowaniu strony wczytują się z zapisu
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert [s["nazwa"] for s in entry.runtime_data.strony] == ["Pulpit", "Strona testowa", "Dom"]
+    await _zakoncz(hass, entry)
+
+
+async def test_zmiana_encji_od_razu_na_panelu(hass: HomeAssistant, modul) -> None:
+    """Zmiana encji widocznej na stronie wysyła obraz od razu; zmiana niewidoczna – nie."""
+    from pytest_homeassistant_custom_component.common import async_fire_time_changed
+
+    await _dane_ha(hass)
+    hass.states.async_set("sensor.salon_temperatura", "21.4", {"unit_of_measurement": "°C", "device_class": "temperature"})
+    entry = _wpis()
+    manager = await _uruchom(hass, entry)
+
+    strona = {"id": "sdom", "nazwa": "Dom", "elementy": [
+        {"id": "e1", "typ": "encja", "x": 10, "y": 10, "w": 200, "h": 24,
+         "encja": "sensor.salon_temperatura", "precyzja": 1},
+    ]}
+    await manager.async_save_pages([strona])
+
+    def za(s: float) -> None:
+        async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=s))
+
+    # Zmiana widoczna → wysyłka po chwili, bez czekania na pełną minutę
+    przed = len(modul.obrazy)
+    hass.states.async_set("sensor.salon_temperatura", "22.7", {"unit_of_measurement": "°C", "device_class": "temperature"})
+    await hass.async_block_till_done()
+    assert len(modul.obrazy) == przed
+    za(1)
+    await hass.async_block_till_done()
+    assert len(modul.obrazy) == przed + 1
+
+    # Zmiana niewidoczna po zaokrągleniu (22,7 → 22,71) → bez wysyłki
+    hass.states.async_set("sensor.salon_temperatura", "22.71", {"unit_of_measurement": "°C", "device_class": "temperature"})
+    await hass.async_block_till_done()
+    za(10)
+    await hass.async_block_till_done()
+    assert len(modul.obrazy) == przed + 1
+
+    # Encja spoza strony nie wywołuje niczego
+    hass.states.async_set("sensor.inny", "5")
+    await hass.async_block_till_done()
+    assert manager._zmiana_cancel is None
+    await _zakoncz(hass, entry)
