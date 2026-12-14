@@ -229,10 +229,9 @@ static esp_err_t h_ha(httpd_req_t *req) {
         if (fd >= 0) httpd_sess_trigger_close(s_srv, fd);
         ESP_LOGI(TAG, "Odłączono od Home Assistant");   // ekran "Dodaj do HA" rysuje main.c
     }
-    char b[160];
-    int n = snprintf(b, sizeof(b), "{");
-    n += ha_link_json(b + n, sizeof(b) - n);
-    snprintf(b + n, sizeof(b) - n, "}");
+    char j[120], b[sizeof(j) + 2];
+    ha_link_json(j, sizeof(j));
+    snprintf(b, sizeof(b), "{%s}", j);
     return json(req, NULL, b);
 }
 

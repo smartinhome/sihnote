@@ -186,7 +186,7 @@ static void qr_esc(char *out, size_t cap, const char *s) {
 void ekran_stan_ap(const char *ssid, const char *haslo, const char *ip) {
     uint8_t *p = naglowek();
     if (!p) return;
-    char t[160], e1[72], e2[72];
+    char t[96], e1[72], e2[72], wifi[24 + sizeof(e1) + sizeof(e2)];
     plotno_tekst(p, 20, 96, &CZ_TEKST_GRUBY, "Konfiguracja sieci Wi-Fi", 1, DO_LEWEJ);
     plotno_tekst(p, 20, 126, &CZ_TEKST, "1. Połącz telefon z siecią:", 1, DO_LEWEJ);
     plotno_tekst(p, 36, 148, &CZ_TEKST_GRUBY, ssid, 1, DO_LEWEJ);
@@ -198,8 +198,8 @@ void ekran_stan_ap(const char *ssid, const char *haslo, const char *ip) {
     plotno_tekst(p, 36, 244, &CZ_TEKST_GRUBY, t, 1, DO_LEWEJ);
     qr_esc(e1, sizeof(e1), ssid);
     qr_esc(e2, sizeof(e2), haslo);
-    snprintf(t, sizeof(t), "WIFI:T:WPA;S:%s;P:%s;;", e1, e2);
-    qr(p, 262, 80, 124, t);
+    snprintf(wifi, sizeof(wifi), "WIFI:T:WPA;S:%s;P:%s;;", e1, e2);
+    qr(p, 262, 80, 124, wifi);
     plotno_tekst(p, 324, 222, &CZ_TEKST, "zeskanuj", 1, DO_SRODKA);
     plotno_tekst(p, 324, 244, &CZ_TEKST, "telefonem", 1, DO_SRODKA);
     pokaz_stan(p);
