@@ -10,6 +10,9 @@ CONF_TODO = "todo_entity"
 CONF_LABEL = "label"
 CONF_PAGES = "pages"
 CONF_TOKEN = "token"           # klucz zapisany w module przy parowaniu
+CONF_BETA = "beta"             # aktualizacje: także wersje beta
+
+GH_REPO = "smartinhome/sihnote"
 
 DEFAULT_PAGES = ["pulpit"]
 

@@ -5,6 +5,8 @@ Moduł ma proste API HTTP (firmware/components/ha_link):
   POST /api/para        – zapis klucza tej instancji HA (tylko gdy moduł wolny)
   POST /api/obraz       – obraz 1-bit (15000 B) albo 4 odcienie (30000 B)
   WS   /api/zdarzenia   – zdarzenia z modułu: przycisk, stan
+  POST /api/ota/github  – aktualizacja firmware z wydania na GitHub (?channel=beta&tag=…)
+  GET  /api/ota/status  – postęp aktualizacji
 
 HA łączy się do modułu, więc moduł nie musi znać adresu HA.
 """
@@ -87,6 +89,14 @@ class KlientNote:
             data=obraz,
             naglowki={"Content-Type": "application/octet-stream"},
         )
+
+    async def aktualizuj(self, tag: str) -> None:
+        """Moduł sam pobiera sih-note.bin z wydania o tym tagu i restartuje się."""
+        await self._json("POST", "/api/ota/github", params={"channel": "beta", "tag": tag})
+
+    async def stan_aktualizacji(self) -> dict:
+        """{"state": idle|downloading|writing|success|failed|uptodate, "progress": 0–100, "error": …}"""
+        return await self._json("GET", "/api/ota/status")
 
     async def nasluch(
         self,

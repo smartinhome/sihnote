@@ -43,9 +43,13 @@
         "data": {
           "weather_entity": "Weather",
           "todo_entity": "To-do list",
-          "label": "Footer label"
+          "label": "Footer label",
+          "beta": "Updates: include beta versions"
         },
-        "description": "Default data sources for the Weather and To-do elements. Pages are designed in the editor: sidebar → SIH Note."
+        "description": "Default data sources for the Weather and To-do elements. Pages are designed in the editor: sidebar → SIH Note.",
+        "data_description": {
+          "beta": "Also offer test (beta) versions of the module firmware and the integration in Home Assistant."
+        }
       }
     }
   },
@@ -72,6 +76,19 @@
     "sensor": {
       "sygnal_wifi": {
         "name": "Wi-Fi signal"
+      }
+    },
+    "select": {
+      "strona": {
+        "name": "Page"
+      }
+    },
+    "update": {
+      "firmware": {
+        "name": "Firmware"
+      },
+      "integracja": {
+        "name": "Integration"
       }
     }
   },
@@ -113,6 +130,12 @@
           "description": "1 = next, -1 = previous."
         }
       }
+    }
+  },
+  "issues": {
+    "restart_po_aktualizacji": {
+      "title": "Restart Home Assistant",
+      "description": "SIH Note integration {wersja} has been installed. It takes effect after restarting Home Assistant (Settings → System → power button → Restart)."
     }
   }
 }

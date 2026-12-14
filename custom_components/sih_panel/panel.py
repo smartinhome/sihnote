@@ -97,6 +97,7 @@ class PanelManager:
         self._listeners: list[Callable[[], None]] = []         # nowy podgląd
         self._stan_listeners: list[Callable[[], None]] = []    # połączenie, sygnał Wi-Fi
         self._przycisk_listeners: list[Callable[[str], None]] = []
+        self._strona_listeners: list[Callable[[], None]] = []   # zmiana strony albo listy stron
 
     # ── Cykl życia ──────────────────────────────────────────────────────────
     async def async_start(self) -> None:
@@ -167,17 +168,27 @@ class PanelManager:
                 _LOGGER.error("Zapisane strony są nieprawidłowe (%s) – wczytuję stronę domyślną", err)
         if strony is None:
             strony = uklad.poczatkowe(self._stare_strony, self.label)
-            await self._store.async_save({"strony": strony})
+            self.strony = strony
+            await self._store.async_save(self._do_zapisu())
         self.strony = strony
+        # Strona sprzed restartu HA
+        biezaca = (dane or {}).get("biezaca")
+        aktywne = [s["id"] for s in self.pages]
+        self.page_index = aktywne.index(biezaca) if biezaca in aktywne else 0
+        self._powiadom_strona()   # encje powstają przed wczytaniem stron
+
+    def _do_zapisu(self) -> dict[str, Any]:
+        return {"strony": self.strony, "biezaca": self.current_page.get("id") if self.strony else None}
 
     async def async_save_pages(self, strony: list[dict]) -> list[dict]:
         """Zapis z edytora: walidacja, zapis na dysk, odświeżenie danych i panelu."""
         biezaca = self.current_page.get("id") if self.strony else None
         strony = uklad.waliduj(strony)
-        await self._store.async_save({"strony": strony})
         self.strony = strony
         aktywne = [s["id"] for s in self.pages]
         self.page_index = aktywne.index(biezaca) if biezaca in aktywne else 0
+        await self._store.async_save(self._do_zapisu())
+        self._powiadom_strona()
         self._subscribe_todo()
         self._subscribe_entities()
         await self._ensure_sources(self.strony)
@@ -398,6 +409,16 @@ class PanelManager:
         return lambda: self._stan_listeners.remove(cb)
 
     @callback
+    def add_strona_listener(self, cb: Callable[[], None]) -> CALLBACK_TYPE:
+        self._strona_listeners.append(cb)
+        return lambda: self._strona_listeners.remove(cb)
+
+    @callback
+    def _powiadom_strona(self) -> None:
+        for cb in self._strona_listeners:
+            cb()
+
+    @callback
     def add_przycisk_listener(self, cb: Callable[[str], None]) -> CALLBACK_TYPE:
         self._przycisk_listeners.append(cb)
         return lambda: self._przycisk_listeners.remove(cb)
@@ -494,6 +515,8 @@ class PanelManager:
                 _LOGGER.warning("Nie ma aktywnej strony „%s”", page)
                 return
         self._subscribe_entities()
+        await self._store.async_save(self._do_zapisu())   # strona po restarcie HA
+        self._powiadom_strona()
         await self.async_push()
 
     async def async_next_page(self, step: int = 1) -> None:

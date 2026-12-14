@@ -11,10 +11,10 @@ import voluptuous as vol
 from homeassistant.config_entries import ConfigEntry, ConfigFlow, ConfigFlowResult, OptionsFlow
 from homeassistant.const import CONF_HOST
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.helpers.selector import EntitySelector, EntitySelectorConfig, TextSelector
+from homeassistant.helpers.selector import BooleanSelector, EntitySelector, EntitySelectorConfig, TextSelector
 from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo
 
-from .const import CONF_LABEL, CONF_MODUL_ID, CONF_TODO, CONF_TOKEN, CONF_WEATHER, DOMAIN, NAZWA
+from .const import CONF_BETA, CONF_LABEL, CONF_MODUL_ID, CONF_TODO, CONF_TOKEN, CONF_WEATHER, DOMAIN, NAZWA
 from .klient import BladModulu, KlientNote
 
 CONF_PRZEJMIJ = "przejmij"
@@ -145,6 +145,7 @@ class SihPanelOptionsFlow(OptionsFlow):
         if user_input is not None:
             return self.async_create_entry(data=user_input)
         schema = self.add_suggested_values_to_schema(
-            vol.Schema(_options_schema(self.hass)), self.config_entry.options
+            vol.Schema({**_options_schema(self.hass), vol.Optional(CONF_BETA, default=False): BooleanSelector()}),
+            self.config_entry.options,
         )
         return self.async_show_form(step_id="init", data_schema=schema)

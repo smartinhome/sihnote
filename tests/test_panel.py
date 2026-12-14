@@ -38,6 +38,17 @@ MODUL = "aabbccdd1a2b"
 KLUCZ = "klucz-testowy-1234567890"
 BAJTY_1BIT = 15000
 
+# Udawane wydania na GitHub (najnowsze pierwsze, jak w API)
+WYDANIA = [
+    {"tag_name": "v0.2.0-beta1", "prerelease": True, "html_url": "https://github.com/x/r/v0.2.0-beta1",
+     "body": "Beta", "assets": [{"name": "sih-note.bin"}, {"name": "sih-note-full.bin"}]},
+    {"tag_name": "v0.1.1", "prerelease": False, "html_url": "https://github.com/x/r/v0.1.1",
+     "body": "## Zmiany\n- poprawki", "assets": [{"name": "sih-note.bin"}]},
+    {"tag_name": "v0.1.0", "prerelease": False, "html_url": "", "body": "", "assets": [{"name": "sih-note.bin"}]},
+    {"tag_name": "v9.9.9", "draft": True, "assets": [{"name": "sih-note.bin"}]},
+]
+MANIFESTY = {"v0.1.1": {"version": "0.4.0"}, "v0.2.0-beta1": {"version": "9.0.0"}}
+
 
 class Modul:
     """Udawany moduł SIH Note: zapamiętuje obrazy, pozwala wysyłać zdarzenia."""
@@ -67,7 +78,18 @@ def modul():
             raise ZlyKlucz("Zły klucz", 401)
         m.obrazy.append((obraz, pelny, klient.klucz))
 
-    with patch.object(KlientNote, "nasluch", nasluch), patch.object(KlientNote, "wyslij", wyslij):
+    async def wydania(hass):
+        return WYDANIA
+
+    async def manifest(hass, tag):
+        return MANIFESTY.get(tag, {})
+
+    with (
+        patch.object(KlientNote, "nasluch", nasluch),
+        patch.object(KlientNote, "wyslij", wyslij),
+        patch("custom_components.sih_panel.aktualizacje.pobierz_wydania", wydania),
+        patch("custom_components.sih_panel.aktualizacje.pobierz_manifest", manifest),
+    ):
         yield m
 
 
@@ -466,3 +488,194 @@ async def test_zmiana_encji_od_razu_na_panelu(hass: HomeAssistant, modul) -> Non
     await hass.async_block_till_done()
     assert manager._zmiana_cancel is None
     await _zakoncz(hass, entry)
+
+
+# ── aktualizacje i wybór strony ───────────────────────────────────────────────
+
+def test_porownanie_wersji() -> None:
+    from custom_components.sih_panel.aktualizacje import klucz_wersji, nowsza
+
+    kolejnosc = ["v0.1.0-beta1", "0.1.0-beta2", "v0.1.0-beta10", "v0.1.0", "0.1.1", "v1.0.0-beta1", "v1.0.0"]
+    assert sorted(kolejnosc, key=klucz_wersji) == kolejnosc
+    assert nowsza("v0.1.0", "v0.1.0-beta7") and not nowsza("v0.1.0-beta7", "v0.1.0")
+    assert not nowsza("abc", "v0.1.0") and not nowsza("v0.1.0", None)
+
+
+async def _stan(hass: HomeAssistant, domena: str, klucz: str, entry) -> tuple[str, object]:
+    eid = er.async_get(hass).async_get_entity_id(domena, DOMAIN, f"{entry.entry_id}_{klucz}")
+    return eid, hass.states.get(eid)
+
+
+async def test_aktualizacja_firmware(hass: HomeAssistant, modul) -> None:
+    from custom_components.sih_panel import update as upd
+
+    await _dane_ha(hass)
+    entry = _wpis()
+    manager = await _uruchom(hass, entry)
+    await modul.wyslij({"typ": "witaj", "wersja": "v0.1.0", "rssi": -50})
+    await hass.async_block_till_done()
+
+    eid, st = await _stan(hass, "update", "firmware", entry)
+    # Kanał stabilny: beta pominięta, szkic też
+    assert st.state == "on"
+    assert st.attributes["installed_version"] == "v0.1.0" and st.attributes["latest_version"] == "v0.1.1"
+    assert st.attributes["release_url"] == "https://github.com/x/r/v0.1.1"
+
+    zlecone = []
+
+    async def aktualizuj(klient, tag):
+        zlecone.append(tag)
+
+    async def stan_aktualizacji(klient):
+        # Moduł wgrał firmware i wraca po restarcie z nową wersją
+        hass.async_create_task(modul.wyslij({"typ": "witaj", "wersja": zlecone[-1], "rssi": -50}))
+        return {"state": "success", "progress": 100}
+
+    with (
+        patch.object(KlientNote, "aktualizuj", aktualizuj, create=True),
+        patch.object(KlientNote, "stan_aktualizacji", stan_aktualizacji, create=True),
+        patch.object(upd, "ODSTEP", 0),
+    ):
+        await hass.services.async_call("update", "install", {"entity_id": eid}, blocking=True)
+    await hass.async_block_till_done()
+    assert zlecone == ["v0.1.1"]
+    st = hass.states.get(eid)
+    assert st.state == "off" and st.attributes["installed_version"] == "v0.1.1"
+    assert st.attributes["in_progress"] is False
+
+    # Kanał beta: proponowana najnowsza beta
+    hass.config_entries.async_update_entry(entry, options={**entry.options, "beta": True})
+    await hass.async_block_till_done()
+    manager = entry.runtime_data
+    await modul.wyslij({"typ": "witaj", "wersja": "v0.1.1", "rssi": -50})
+    await hass.async_block_till_done()
+    _, st = await _stan(hass, "update", "firmware", entry)
+    assert st.state == "on" and st.attributes["latest_version"] == "v0.2.0-beta1"
+
+    # Błąd modułu przy aktualizacji
+    async def stan_blad(klient):
+        return {"state": "failed", "error": "Brak miejsca"}
+
+    with (
+        patch.object(KlientNote, "aktualizuj", aktualizuj, create=True),
+        patch.object(KlientNote, "stan_aktualizacji", stan_blad, create=True),
+        patch.object(upd, "ODSTEP", 0),
+        pytest.raises(Exception, match="Brak miejsca"),
+    ):
+        await hass.services.async_call("update", "install", {"entity_id": eid}, blocking=True)
+    assert manager.wersja == "v0.1.1"
+    await _zakoncz(hass, entry)
+
+
+async def test_aktualizacja_integracji(hass: HomeAssistant, modul) -> None:
+    from homeassistant.helpers import issue_registry as ir
+
+    from custom_components.sih_panel import WERSJA, update as upd
+
+    await _dane_ha(hass)
+    entry = _wpis()
+    await _uruchom(hass, entry)
+    eid, st = await _stan(hass, "update", "integracja", entry)
+    assert st.attributes["installed_version"] == WERSJA
+    # Stabilny v0.1.1 ma integrację 0.4.0 – nie nowszą niż zainstalowana
+    assert st.state == "off"
+
+    hass.config_entries.async_update_entry(entry, options={**entry.options, "beta": True})
+    await hass.async_block_till_done()
+    _, st = await _stan(hass, "update", "integracja", entry)
+    assert st.state == "on" and st.attributes["latest_version"] == "9.0.0"
+
+    podmiany = []
+
+    async def archiwum(hass_, tag):
+        return _zip_repo(tag, {"manifest.json": b'{"domain": "sih_panel", "version": "9.0.0"}', "__init__.py": b""})
+
+    with (
+        patch.object(upd, "pobierz_archiwum", archiwum),
+        patch.object(upd, "podmien_integracje", lambda pliki, cel, rob: podmiany.append(sorted(pliki))),
+    ):
+        await hass.services.async_call("update", "install", {"entity_id": eid}, blocking=True)
+    assert podmiany == [["__init__.py", "manifest.json"]]
+    st = hass.states.get(eid)
+    assert st.state == "off" and st.attributes["installed_version"] == "9.0.0"
+    assert ir.async_get(hass).async_get_issue(DOMAIN, "restart_po_aktualizacji")
+    await _zakoncz(hass, entry)
+
+
+def _zip_repo(tag: str, pliki: dict[str, bytes], obce: dict[str, bytes] | None = None) -> bytes:
+    import io
+    import zipfile
+
+    bufor = io.BytesIO()
+    with zipfile.ZipFile(bufor, "w") as z:
+        z.writestr(f"sihnote-{tag}/README.md", b"x")
+        z.writestr(f"sihnote-{tag}/firmware/main/main.c", b"x")
+        for sciezka, tresc in pliki.items():
+            z.writestr(f"sihnote-{tag}/custom_components/sih_panel/{sciezka}", tresc)
+        for sciezka, tresc in (obce or {}).items():
+            z.writestr(sciezka, tresc)
+    return bufor.getvalue()
+
+
+def test_podmiana_plikow_integracji(tmp_path) -> None:
+    from custom_components.sih_panel.aktualizacje import pliki_integracji, podmien_integracje
+
+    archiwum = _zip_repo(
+        "v1.0.0",
+        {"manifest.json": b'{"domain": "sih_panel", "version": "1.0.0"}', "__init__.py": b"nowy",
+         "frontend/edytor.js": b"js", "fonts/OFL.txt": b"licencja", "__pycache__/x.pyc": b"stary"},
+        {"sihnote-v1.0.0/custom_components/sih_panel/../../zle.py": b"zle"},
+    )
+    pliki = pliki_integracji(archiwum)
+    assert sorted(pliki) == ["__init__.py", "fonts/OFL.txt", "frontend/edytor.js", "manifest.json"]
+
+    cel = tmp_path / "custom_components" / "sih_panel"
+    (cel / "fonts").mkdir(parents=True)
+    (cel / "__init__.py").write_bytes(b"stary")
+    (cel / "fonts" / "Nunito.ttf").write_bytes(b"czcionka")   # pobrana przy pierwszym starcie
+    podmien_integracje(pliki, cel, tmp_path)
+    assert (cel / "__init__.py").read_bytes() == b"nowy"
+    assert (cel / "fonts" / "Nunito.ttf").read_bytes() == b"czcionka"
+    assert (cel / "frontend" / "edytor.js").exists()
+    assert (tmp_path / ".sih_panel_poprzednia" / "__init__.py").read_bytes() == b"stary"
+    assert not (tmp_path / ".sih_panel_nowa").exists()
+
+    with pytest.raises(ValueError):
+        pliki_integracji(_zip_repo("v1", {"manifest.json": b'{"domain": "inna"}', "__init__.py": b""}))
+
+
+async def test_wybor_strony(hass: HomeAssistant, modul, hass_storage) -> None:
+    await _dane_ha(hass)
+    entry = _wpis(["pulpit", "test"])
+    manager = await _uruchom(hass, entry)
+    eid, st = await _stan(hass, "select", "strona", entry)
+    nazwy = st.attributes["options"]
+    assert len(nazwy) == 2 and st.state == nazwy[0]
+
+    ile = len(modul.obrazy)
+    await hass.services.async_call("select", "select_option", {"entity_id": eid, "option": nazwy[1]}, blocking=True)
+    await hass.async_block_till_done()
+    assert manager.page_index == 1 and len(modul.obrazy) == ile + 1
+    assert hass.states.get(eid).state == nazwy[1]
+
+    # Przycisk też zmienia wybór
+    await modul.wyslij({"typ": "przycisk", "akcja": "single"})
+    await hass.async_block_till_done()
+    assert hass.states.get(eid).state == nazwy[0]
+    await modul.wyslij({"typ": "przycisk", "akcja": "single"})
+    await hass.async_block_till_done()
+
+    # Strona zostaje po ponownym uruchomieniu integracji
+    await _zakoncz(hass, entry)
+    assert hass_storage[f"{DOMAIN}.{entry.entry_id}"]["data"]["biezaca"] == manager.pages[1]["id"]
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert entry.runtime_data.page_index == 1
+    assert hass.states.get(eid).state == nazwy[1]
+    await _zakoncz(hass, entry)
+
+
+def test_nazwy_stron_bez_powtorzen() -> None:
+    from custom_components.sih_panel.select import nazwy_stron
+
+    assert nazwy_stron([{"nazwa": "A"}, {"nazwa": "A"}, {"nazwa": "B"}, {"id": "x"}]) == ["A", "A (2)", "B", "x"]

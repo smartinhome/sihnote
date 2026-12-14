@@ -14,7 +14,7 @@ w Home Assistant, a moduł tylko je wyświetla i zgłasza dotknięcia przycisku.
 │   • zbiera dane: pogoda, listy zadań, dowolne encje            │
 │   • rysuje stronę 400×300 (1 bit albo 4 odcienie szarości)     │
 │   • wysyła ją do modułu co minutę i od razu po zmianie encji   │
-│   • encje: podgląd ekranu, przycisk (zdarzenia), sygnał Wi-Fi  │
+│   • encje: podgląd, przycisk, strona, Wi-Fi, aktualizacje      │
 └─────────▲───────────────────────────────────────┬──────────────┘
   WebSocket /api/zdarzenia                         │ POST /api/obraz
   (przycisk, stan, sygnał)                         │ (klucz z parowania)
@@ -62,6 +62,16 @@ Zworka „4-Lines SPI” musi pozostać zwarta, bo firmware używa linii D/C.
 Kolejne wersje instalują się już przez Wi-Fi: na stronie modułu wybierz **Aktualizacje** albo
 wgraj plik `sih-note.bin`.
 
+## Aktualizacje z Home Assistant
+
+Urządzenie SIH Note w HA ma dwie encje aktualizacji. Obie pojawiają się też w Ustawienia → Aktualizacje:
+- **Firmware**: moduł sam pobiera nowe wydanie z GitHub, a HA pokazuje postęp i czeka, aż moduł wróci po restarcie;
+- **Integracja**: HA pobiera kod integracji z tego samego wydania i podmienia go. Poprzednia wersja zostaje w `config/.sih_panel_poprzednia`.
+  Nowa wersja zacznie działać po ponownym uruchomieniu HA, o czym przypomni komunikat w Naprawach.
+
+Domyślnie proponowane są tylko wersje stabilne. Wersje beta włącza się w opcjach integracji:
+Ustawienia → Urządzenia i usługi → SIH Note → Konfiguruj → **Aktualizacje: także wersje beta**.
+
 ### 2. Wi-Fi
 
 Ekran pokazuje nazwę sieci modułu **SIH-Note-XXXX** (hasło `smartinhome`) i kod QR.
@@ -105,6 +115,9 @@ Każde dotknięcie zmienia też encję zdarzeń **Przycisk** i wysyła zdarzenie
 - `sih_panel.odswiez` – narysuj i wyślij teraz, z pełnym odświeżeniem ekranu
 - `sih_panel.pokaz_strone` – `strona: Pulpit` (nazwa z edytora, numer od 0 albo `test`)
 - `sih_panel.nastepna_strona` – `krok: 1` / `-1`
+
+Bieżącą stronę pokazuje i zmienia encja **Strona** (`select`), na przykład z karty na pulpicie
+albo w automatyzacji `select.select_option`. Panel pamięta stronę po restarcie HA.
 
 ## Edytor stron
 

@@ -1,15 +1,28 @@
 {
   "domain": "sih_panel",
   "name": "SIH Note",
-  "after_dependencies": ["todo", "weather"],
+  "after_dependencies": [
+    "todo",
+    "weather"
+  ],
   "codeowners": [],
   "config_flow": true,
-  "dependencies": ["frontend", "http", "image", "panel_custom", "websocket_api"],
+  "dependencies": [
+    "frontend",
+    "http",
+    "image",
+    "panel_custom",
+    "websocket_api"
+  ],
   "documentation": "https://github.com/smartinhome/sihnote",
   "integration_type": "device",
   "iot_class": "local_push",
   "issue_tracker": "https://github.com/smartinhome/sihnote/issues",
-  "requirements": ["Pillow"],
-  "version": "0.3.0",
-  "zeroconf": ["_sihnote._tcp.local."]
+  "requirements": [
+    "Pillow"
+  ],
+  "version": "0.4.0",
+  "zeroconf": [
+    "_sihnote._tcp.local."
+  ]
 }

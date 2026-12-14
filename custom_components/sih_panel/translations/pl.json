@@ -43,9 +43,13 @@
         "data": {
           "weather_entity": "Pogoda",
           "todo_entity": "Lista zadań",
-          "label": "Podpis w stopce"
+          "label": "Podpis w stopce",
+          "beta": "Aktualizacje: także wersje beta"
         },
-        "description": "Domyślne źródła danych dla elementów Pogoda i Lista zadań. Strony układasz w edytorze: pasek boczny → SIH Note."
+        "description": "Domyślne źródła danych dla elementów Pogoda i Lista zadań. Strony układasz w edytorze: pasek boczny → SIH Note.",
+        "data_description": {
+          "beta": "Proponuj w Home Assistant także wersje testowe (beta) firmware modułu i integracji."
+        }
       }
     }
   },
@@ -72,6 +76,19 @@
     "sensor": {
       "sygnal_wifi": {
         "name": "Sygnał Wi-Fi"
+      }
+    },
+    "select": {
+      "strona": {
+        "name": "Strona"
+      }
+    },
+    "update": {
+      "firmware": {
+        "name": "Firmware"
+      },
+      "integracja": {
+        "name": "Integracja"
       }
     }
   },
@@ -113,6 +130,12 @@
           "description": "1 = następna, -1 = poprzednia."
         }
       }
+    }
+  },
+  "issues": {
+    "restart_po_aktualizacji": {
+      "title": "Uruchom ponownie Home Assistant",
+      "description": "Zainstalowano integrację SIH Note {wersja}. Zacznie działać po ponownym uruchomieniu Home Assistant (Ustawienia → System → przycisk zasilania → Uruchom ponownie)."
     }
   }
 }

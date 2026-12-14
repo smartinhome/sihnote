@@ -7,6 +7,7 @@ obraz i zgłasza dotknięcia przycisku (firmware/ w repozytorium).
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 import logging
 
@@ -17,7 +18,7 @@ from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, ServiceCall
-from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import config_validation as cv, issue_registry as ir
 from homeassistant.helpers.typing import ConfigType
 
 from .const import (
@@ -35,9 +36,10 @@ _LOGGER = logging.getLogger(__name__)
 
 FRONTEND = Path(__file__).parent / "frontend"
 URL_STATIC = f"/{DOMAIN}_static"
-WERSJA = "0.3.0"  # w adresie modułu – po aktualizacji przeglądarka nie weźmie starego JS z pamięci
+# Wersja z manifest.json – też w adresie edytora, żeby po aktualizacji przeglądarka nie wzięła starego JS
+WERSJA: str = json.loads((Path(__file__).parent / "manifest.json").read_text(encoding="utf-8"))["version"]
 
-PLATFORMS = [Platform.EVENT, Platform.IMAGE, Platform.SENSOR]
+PLATFORMS = [Platform.EVENT, Platform.IMAGE, Platform.SELECT, Platform.SENSOR, Platform.UPDATE]
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 type SihPanelConfigEntry = ConfigEntry[PanelManager]
@@ -58,6 +60,8 @@ def _managers(hass: HomeAssistant, call: ServiceCall) -> list[PanelManager]:
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
+    # Po restarcie działa już nowa wersja integracji – komunikat o restarcie zbędny
+    ir.async_delete_issue(hass, DOMAIN, "restart_po_aktualizacji")
     websocket.async_register(hass)
 
     # Edytor stron w pasku bocznym (tylko administrator)
