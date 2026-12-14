@@ -29,9 +29,11 @@ w Home Assistant, a moduł tylko je wyświetla i zgłasza dotknięcia przycisku.
 
 Moduł nie wymaga ESPHome ani konfiguracji w YAML. Wystarczy go podłączyć do Wi-Fi i dodać w HA.
 
-**Szare tło po zmianie wartości (ESPHome).** Stary firmware po szybkim odświeżeniu zostawiał
-włączone napięcia kontrolera, więc biały e-papier powoli szarzał. SIH Note po każdym odświeżeniu
-wyłącza napięcia i usypia kontroler. Co 30 szybkich odświeżeń wykonuje jedno pełne, które czyści ślady.
+**Szare tło przy częstych zmianach.** Szybkie odświeżanie kontrolera SSD1683 steruje tylko
+pikselami, które się zmieniły, a niezmienione białe tło z każdym odświeżeniem lekko ciemnieje.
+SIH Note odwraca przy szybkim odświeżaniu pamięć porównawczą kontrolera (rejestr 0x21), więc
+każdy piksel jest dociskany do swojego koloru, bez mignięcia. Po odświeżeniu napięcia są
+wyłączane, a kontroler usypiany. Co 30 szybkich odświeżeń jest jedno pełne, które czyści ślady.
 
 ## Pierwsze uruchomienie
 

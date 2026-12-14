@@ -154,7 +154,10 @@ static void ustawienia_1bit(bool czesciowe) {
     KD(0x18, 0x80);                 // wewnętrzny czujnik temperatury
     if (czesciowe) {
         KD(0x3C, 0x80);             // ramka bez zmian
-        KD(0x21, 0x00, 0x00);       // porównuj RAM 0x24 (nowy) z 0x26 (stary)
+        // Zawartość RAM 0x26 odwrócona: kontroler widzi każdy piksel jako zmieniony
+        // i dociska do koloru także niezmienione tło (bez tego białe szarzeje
+        // przy każdym szybkim odświeżeniu – tak samo robi sterownik SSD1683 w ESPHome)
+        KD(0x21, 0x80, 0x00);
     } else {
         KD(0x3C, 0x05);
         KD(0x21, 0x40, 0x00);
@@ -170,9 +173,9 @@ bool epd_pelne(const uint8_t *nowy, bool obrot) {
     return odswiez(0xF7, "pełne");
 }
 
-bool epd_czesciowe(const uint8_t *stary, const uint8_t *nowy, bool obrot) {
+bool epd_czesciowe(const uint8_t *nowy, bool obrot) {
     ustawienia_1bit(true);
-    pamiec(0x26, stary, obrot);
+    pamiec(0x26, nowy, obrot);      // odwracana przez 0x21 – patrz ustawienia_1bit
     pamiec(0x24, nowy, obrot);
     // 0xFF: jak 0xFC (LUT trybu 2 z pamięci OTP), ale na końcu wyłącza napięcia
     return odswiez(0xFF, "szybkie");

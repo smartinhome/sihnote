@@ -78,7 +78,7 @@ static void wykonaj(zadanie_t *z) {
         s_pelnych++;
         s_od_pelnego = 0;
     } else {
-        epd_czesciowe(s_na_ekranie, z->buf, s_obrot);
+        epd_czesciowe(z->buf, s_obrot);
         s_szybkich++;
         s_od_pelnego++;
     }
