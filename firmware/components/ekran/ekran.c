@@ -2,7 +2,7 @@
 #include "czcionki.h"
 
 #include "esp_log.h"
-#include "esp_qrcode.h"
+#include "qrcode.h"   // komponent espressif/qrcode
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
