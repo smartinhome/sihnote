@@ -15,6 +15,9 @@ typedef struct {
     bool obrot;            // ekran obrocony o 180 stopni (zlacze u gory)
     uint8_t epd_vcom;      // rejestr VCOM 0x2C (0 = wartosc fabryczna z pamieci OTP panelu)
     bool epd_producent;    // sekwencja startowa producenta panelu E042A87 (0x74, 0x7E, 0x0C, 0x2B, 0x3A, 0x3B)
+    bool epd_roznicowe;    // szybkie odswiezanie tylko zmienionych pikseli (bez docisku tla)
+    uint8_t epd_temp;      // temperatura do wyboru przebiegu z OTP w st. C (0 = czujnik panelu)
+    uint8_t epd_pelne_co;  // co tyle szybkich odswiezen jedno pelne (0 = domyslnie 30)
 } sih_config_t;
 
 void                nvs_config_init(void);

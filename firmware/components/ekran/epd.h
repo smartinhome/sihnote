@@ -12,15 +12,20 @@ typedef struct {
 } epd_piny_t;
 
 void epd_init(const epd_piny_t *piny);
-// vcom: rejestr 0x2C (0 = fabryczny z OTP); producent: sekwencja startowa z dokumentacji E042A87.
+typedef struct {
+    uint8_t vcom;        // rejestr 0x2C wpisywany po załadowaniu przebiegu z OTP; 0 = fabryczny
+    bool    producent;   // sekwencja startowa z dokumentacji E042A87
+    bool    roznicowe;   // szybkie: steruj tylko zmienionymi pikselami (bez docisku tła)
+    uint8_t temp;        // °C do wyboru przebiegu z OTP; 0 = wewnętrzny czujnik panelu
+} epd_ustawienia_t;
 // Działa od następnego odświeżenia.
-void epd_ustaw(uint8_t vcom, bool producent);
+void epd_ustaw(const epd_ustawienia_t *u);
 
 // Pełne odświeżenie obrazem 1-bit (mignięcie, czyści ślady poprzednich obrazów)
 bool epd_pelne(const uint8_t *nowy, bool obrot);
-// Szybkie odświeżenie bez mignięcia: każdy piksel jest dociskany do swojego koloru,
-// więc niezmienione tło nie szarzeje
-bool epd_czesciowe(const uint8_t *nowy, bool obrot);
+// Szybkie odświeżenie bez mignięcia. stary = obraz na ekranie (tryb różnicowy);
+// w trybie docisku każdy piksel jest sterowany do swojego koloru.
+bool epd_czesciowe(const uint8_t *stary, const uint8_t *nowy, bool obrot);
 // 4 odcienie: plan0 = bit 0 poziomu (RAM 0x24), plan1 = bit 1 (RAM 0x26);
 // poziom 0 czarny … 3 biały. Pełne odświeżenie z własną tablicą LUT.
 bool epd_szary(const uint8_t *plan0, const uint8_t *plan1, bool obrot);

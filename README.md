@@ -35,9 +35,13 @@ SIH Note odwraca przy szybkim odświeżaniu pamięć porównawczą kontrolera (r
 każdy piksel jest dociskany do swojego koloru, bez mignięcia. Po odświeżeniu napięcia są
 wyłączane, a kontroler usypiany. Co 30 szybkich odświeżeń jest jedno pełne, które czyści ślady.
 
-Jeśli biel nadal lekko szarzeje, na stronie modułu (Ekran → Ustawienia panelu) można:
-- ustawić VCOM ręcznie, od −0,2 do −3,0 V. Wartość dla danego egzemplarza bywa podana na naklejce panelu;
-- włączyć sekwencję startową producenta z dokumentacji E042A87.
+Jeśli biel nadal szarzeje albo po chwili pojawia się na niej szum, na stronie modułu
+(Ekran → Ustawienia panelu) można przetestować:
+- **szybkie odświeżanie**: docisk wszystkich pikseli albo tylko zmienione piksele;
+- **temperaturę przebiegu**: panel dobiera przebieg do temperatury, a niższa oznacza dłuższe i mocniejsze sterowanie;
+- **częstość pełnego odświeżenia**: od co 5 do co 60 szybkich;
+- **VCOM**: od −0,2 do −3,0 V. Wpisywany jest po wczytaniu przebiegu z panelu, bo wczytanie przywraca fabryczny VCOM;
+- **sekwencję startową producenta** z dokumentacji E042A87.
 
 Na płytce WeAct zworki SB3/SB4/SB5 wybierają zasilanie: SB3 to tylko 3,3 V, a SB4 i SB5 to 3,3–5 V przez stabilizator.
 Zworka „4-Lines SPI” musi pozostać zwarta, bo firmware używa linii D/C.

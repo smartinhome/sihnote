@@ -14,8 +14,7 @@
 static const char *TAG = "EPD";
 static spi_device_handle_t s_spi;
 static epd_piny_t s_p;
-static volatile uint8_t s_vcom;          // 0 = VCOM z pamięci OTP panelu (po resecie programowym)
-static volatile bool    s_producent;
+static epd_ustawienia_t s_u;            // kopia czytana przy każdym odświeżeniu
 
 #define WIERSZY_NA_RAZ 40   // 40 wierszy = 2000 B na jedną transakcję SPI
 
@@ -105,11 +104,11 @@ void epd_init(const epd_piny_t *piny) {
     ESP_ERROR_CHECK(spi_bus_add_device(SPI2_HOST, &dev, &s_spi));
 }
 
-void epd_ustaw(uint8_t vcom, bool producent) {
-    s_vcom = vcom;
-    s_producent = producent;
-    ESP_LOGI(TAG, "VCOM: %s 0x%02X, sekwencja producenta: %s",
-             vcom ? "ręczny" : "z OTP", vcom, producent ? "tak" : "nie");
+void epd_ustaw(const epd_ustawienia_t *u) {
+    s_u = *u;
+    ESP_LOGI(TAG, "VCOM %s 0x%02X, producent %s, szybkie %s, temperatura %s %u",
+             u->vcom ? "ręczny" : "z OTP", u->vcom, u->producent ? "tak" : "nie",
+             u->roznicowe ? "różnicowe" : "z dociskiem", u->temp ? "stała" : "z czujnika", u->temp);
 }
 
 // Reset sprzętowy wybudza z głębokiego snu i przywraca fabryczne rejestry
@@ -122,7 +121,7 @@ static void start(void) {
     czekaj(2000);
     komenda(0x12);                  // reset programowy
     czekaj(2000);
-    if (s_producent) {
+    if (s_u.producent) {
         // Dokumentacja E042A87, rozdz. 14.1 „Normal Operation Flow”, wartości z tabeli komend
         KD(0x74, 0x54);             // blok analogowy
         KD(0x7E, 0x3B);             // blok cyfrowy
@@ -130,11 +129,6 @@ static void start(void) {
         KD(0x2B, 0x04, 0x63);       // ACVCOM
         KD(0x3A, 0x2C);             // okres linii pustych
         KD(0x3B, 0x0A);             // szerokość linii bramki
-    }
-    if (s_vcom) {
-        uint8_t v = s_vcom;
-        komenda(0x2C);
-        dane(&v, 1);
     }
 }
 
@@ -159,12 +153,36 @@ static void pamiec(uint8_t ram, const uint8_t *obraz, bool obrot) {
     free(buf);
 }
 
-static bool odswiez(uint8_t sekwencja, const char *opis) {
-    int64_t t0 = esp_timer_get_time();
+static void sekwencja(uint8_t s) {
     komenda(0x22);
-    dane(&sekwencja, 1);
+    dane(&s, 1);
     komenda(0x20);
-    bool ok = czekaj(20000);
+}
+
+// Przebieg z pamięci OTP panelu w dwóch krokach (jak w przykładach producenta):
+// 1) wczytanie temperatury i przebiegu – razem z przebiegiem wczytują się fabryczne
+//    napięcia, w tym VCOM, więc własny VCOM można wpisać dopiero po tym kroku;
+// 2) samo wyświetlenie bez ponownego wczytywania.
+// tryb2 = przebieg szybki (tryb 2), inaczej pełny (tryb 1).
+static bool odswiez_otp(bool tryb2, const char *opis) {
+    int64_t t0 = esp_timer_get_time();
+    sekwencja(tryb2 ? 0xB9 : 0xB1);         // zegar, temperatura z czujnika, przebieg, wyłącz zegar
+    bool ok = czekaj(2000);
+    if (s_u.temp) {
+        // Stała temperatura: przebieg dobrany do niej (niższa = dłuższy, mocniejszy)
+        uint8_t t[2] = { s_u.temp, 0x00 };
+        komenda(0x1A);
+        dane(t, 2);
+        sekwencja(tryb2 ? 0x99 : 0x91);     // przebieg bez odczytu czujnika
+        ok = czekaj(2000) && ok;
+    }
+    if (s_u.vcom) {
+        uint8_t v = s_u.vcom;
+        komenda(0x2C);
+        dane(&v, 1);
+    }
+    sekwencja(tryb2 ? 0xCF : 0xC7);         // napięcia, wyświetl, wyłącz napięcia i zegar
+    ok = czekaj(20000) && ok;
     KD(0x10, 0x01);                 // głęboki sen (napięcia panelu wyłączone)
     ESP_LOGI(TAG, "%s: %s w %lld ms", opis, ok ? "gotowe" : "PRZERWANE",
              (long long)((esp_timer_get_time() - t0) / 1000));
@@ -178,10 +196,10 @@ static void ustawienia_1bit(bool czesciowe) {
     KD(0x18, 0x80);                 // wewnętrzny czujnik temperatury
     if (czesciowe) {
         KD(0x3C, 0x80);             // ramka bez zmian
-        // Zawartość RAM 0x26 odwrócona: kontroler widzi każdy piksel jako zmieniony
-        // i dociska do koloru także niezmienione tło (bez tego białe szarzeje
-        // przy każdym szybkim odświeżeniu – tak samo robi sterownik SSD1683 w ESPHome)
-        KD(0x21, 0x80, 0x00);
+        // Docisk: zawartość RAM 0x26 odwrócona, kontroler widzi każdy piksel jako
+        // zmieniony i steruje także niezmienionym tłem (jak sterownik SSD1683 w ESPHome)
+        if (s_u.roznicowe) KD(0x21, 0x00, 0x00);
+        else               KD(0x21, 0x80, 0x00);
     } else {
         KD(0x3C, 0x05);
         KD(0x21, 0x40, 0x00);
@@ -193,16 +211,16 @@ bool epd_pelne(const uint8_t *nowy, bool obrot) {
     ustawienia_1bit(false);
     pamiec(0x24, nowy, obrot);
     pamiec(0x26, nowy, obrot);
-    // 0xF7: zegar i napięcia, temperatura, LUT trybu 1, wyświetl, wyłącz napięcia
-    return odswiez(0xF7, "pełne");
+    return odswiez_otp(false, "pełne");
 }
 
-bool epd_czesciowe(const uint8_t *nowy, bool obrot) {
+bool epd_czesciowe(const uint8_t *stary, const uint8_t *nowy, bool obrot) {
     ustawienia_1bit(true);
-    pamiec(0x26, nowy, obrot);      // odwracana przez 0x21 – patrz ustawienia_1bit
+    // Różnicowo: RAM 0x26 = obraz na ekranie, sterowane są tylko zmienione piksele.
+    // Z dociskiem: 0x26 = nowy obraz odwracany przez 0x21 – patrz ustawienia_1bit.
+    pamiec(0x26, s_u.roznicowe ? stary : nowy, obrot);
     pamiec(0x24, nowy, obrot);
-    // 0xFF: jak 0xFC (LUT trybu 2 z pamięci OTP), ale na końcu wyłącza napięcia
-    return odswiez(0xFF, "szybkie");
+    return odswiez_otp(true, s_u.roznicowe ? "szybkie różnicowe" : "szybkie z dociskiem");
 }
 
 bool epd_szary(const uint8_t *plan0, const uint8_t *plan1, bool obrot) {
@@ -221,5 +239,9 @@ bool epd_szary(const uint8_t *plan0, const uint8_t *plan1, bool obrot) {
     KD(0x01, (EKRAN_WYS - 1) & 0xFF, (EKRAN_WYS - 1) >> 8, 0x00);
     pamiec(0x24, plan0, obrot);
     pamiec(0x26, plan1, obrot);
-    return odswiez(0xCF, "4 odcienie");
+    sekwencja(0xCF);                // własna tablica LUT, bez wczytywania z OTP
+    bool ok = czekaj(20000);
+    KD(0x10, 0x01);
+    ESP_LOGI(TAG, "4 odcienie: %s", ok ? "gotowe" : "PRZERWANE");
+    return ok;
 }

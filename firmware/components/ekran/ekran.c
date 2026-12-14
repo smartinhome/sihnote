@@ -13,7 +13,7 @@
 
 static const char *TAG = "EKRAN";
 
-// Co tyle szybkich odświeżeń jedno pełne – czyści narastające ślady
+// Co tyle szybkich odświeżeń jedno pełne – czyści narastające ślady (domyślnie)
 #define PELNE_CO 30
 
 typedef enum { Z_OBRAZ, Z_SZARY, Z_PONOWNIE } zadanie_typ_t;
@@ -37,6 +37,8 @@ static bool     s_szary;
 static bool     s_obraz_ha;              // na ekranie jest obraz z Home Assistant
 static int      s_szybkich, s_od_pelnego, s_pelnych;
 static int64_t  s_ostatnie_us;
+static epd_ustawienia_t s_u;
+static volatile int     s_pelne_co = PELNE_CO;
 
 static void wstaw(zadanie_t z) {
     xSemaphoreTake(s_mux, portMAX_DELAY);
@@ -73,12 +75,12 @@ static void wykonaj(zadanie_t *z) {
         free(z->buf);
         return;
     }
-    if (!s_znany || z->pelny || s_od_pelnego >= PELNE_CO) {
+    if (!s_znany || z->pelny || s_od_pelnego >= s_pelne_co) {
         epd_pelne(z->buf, s_obrot);
         s_pelnych++;
         s_od_pelnego = 0;
     } else {
-        epd_czesciowe(z->buf, s_obrot);
+        epd_czesciowe(s_na_ekranie, z->buf, s_obrot);
         s_szybkich++;
         s_od_pelnego++;
     }
@@ -127,13 +129,10 @@ bool ekran_obraz(uint8_t *buf, size_t len, bool pelny) {
 
 void ekran_odswiez(void) { wstaw((zadanie_t){ .typ = Z_PONOWNIE }); }
 
-static uint8_t s_vcom;
-static bool    s_producent;
-
-void ekran_panel(uint8_t vcom, bool producent, bool odswiez) {
-    s_vcom = vcom;
-    s_producent = producent;
-    epd_ustaw(vcom, producent);
+void ekran_panel(const epd_ustawienia_t *u, uint8_t pelne_co, bool odswiez) {
+    s_u = *u;
+    s_pelne_co = pelne_co ? pelne_co : PELNE_CO;
+    epd_ustaw(u);
     if (odswiez) ekran_odswiez();
 }
 
@@ -246,8 +245,9 @@ int ekran_json(char *buf, size_t cap) {
     int64_t temu = s_ostatnie_us ? (esp_timer_get_time() - s_ostatnie_us) / 1000000 : -1;
     return snprintf(buf, cap,
         "\"ekran\":{\"pelnych\":%d,\"szybkich\":%d,\"ostatnie\":%lld,\"szary\":%s,\"ha\":%s,\"obrot\":%s,"
-        "\"vcom\":%u,\"producent\":%s}",
+        "\"vcom\":%u,\"producent\":%s,\"roznicowe\":%s,\"temp\":%u,\"pelne_co\":%d}",
         s_pelnych, s_szybkich, (long long)temu, s_szary ? "true" : "false",
         s_obraz_ha ? "true" : "false", s_obrot ? "true" : "false",
-        (unsigned)s_vcom, s_producent ? "true" : "false");
+        (unsigned)s_u.vcom, s_u.producent ? "true" : "false", s_u.roznicowe ? "true" : "false",
+        (unsigned)s_u.temp, s_pelne_co);
 }

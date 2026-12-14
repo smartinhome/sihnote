@@ -242,8 +242,11 @@ static esp_err_t h_ekran(httpd_req_t *req) {
     const cJSON *a = cJSON_GetObjectItem(j, "akcja");
     const cJSON *v = cJSON_GetObjectItem(j, "vcom");
     const cJSON *pr = cJSON_GetObjectItem(j, "producent");
+    const cJSON *rz = cJSON_GetObjectItem(j, "roznicowe");
+    const cJSON *tp = cJSON_GetObjectItem(j, "temp");
+    const cJSON *pc = cJSON_GetObjectItem(j, "pelne_co");
     esp_err_t r;
-    if (cJSON_IsNumber(v) || cJSON_IsBool(pr)) {
+    if (cJSON_IsNumber(v) || cJSON_IsBool(pr) || cJSON_IsBool(rz) || cJSON_IsNumber(tp) || cJSON_IsNumber(pc)) {
         sih_config_t c = nvs_config_get();
         if (cJSON_IsNumber(v)) {
             // 0 = fabryczny z OTP; tabela VCOM z dokumentacji: 0x08 (-0,2 V) … 0x78 (-3,0 V)
@@ -253,9 +256,19 @@ static esp_err_t h_ekran(httpd_req_t *req) {
             }
             c.epd_vcom = (uint8_t)v->valueint;
         }
+        if ((cJSON_IsNumber(tp) && (tp->valueint < 0 || tp->valueint > 50)) ||
+            (cJSON_IsNumber(pc) && (pc->valueint < 0 || pc->valueint > 200))) {
+            cJSON_Delete(j);
+            return blad(req, "400 Bad Request", "Wartość poza zakresem");
+        }
         if (cJSON_IsBool(pr)) c.epd_producent = cJSON_IsTrue(pr);
+        if (cJSON_IsBool(rz)) c.epd_roznicowe = cJSON_IsTrue(rz);
+        if (cJSON_IsNumber(tp)) c.epd_temp = (uint8_t)tp->valueint;
+        if (cJSON_IsNumber(pc)) c.epd_pelne_co = (uint8_t)pc->valueint;
         nvs_config_save(&c);
-        ekran_panel(c.epd_vcom, c.epd_producent, true);
+        ekran_panel(&(epd_ustawienia_t){ .vcom = c.epd_vcom, .producent = c.epd_producent,
+                                         .roznicowe = c.epd_roznicowe, .temp = c.epd_temp },
+                    c.epd_pelne_co, true);
         r = json(req, NULL, "{\"ok\":true}");
     } else if (cJSON_IsBool(o)) {
         sih_config_t c = nvs_config_get();
