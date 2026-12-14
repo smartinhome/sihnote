@@ -249,8 +249,11 @@ static esp_err_t h_ekran(httpd_req_t *req) {
     const cJSON *ro = cJSON_GetObjectItem(j, "rozladowanie");
     const cJSON *po = cJSON_GetObjectItem(j, "przebieg_otp");
     const cJSON *kl = cJSON_GetObjectItem(j, "klatki");
+    const cJSON *wo = cJSON_GetObjectItem(j, "wifi_oszczedzanie");
+    const cJSON *wm = cJSON_GetObjectItem(j, "wifi_moc");
     esp_err_t r;
-    if (cJSON_IsNumber(v) || cJSON_IsBool(pr) || cJSON_IsBool(rz) || cJSON_IsNumber(tp) || cJSON_IsNumber(pc) || cJSON_IsBool(sn) || cJSON_IsBool(ro) || cJSON_IsBool(po) || cJSON_IsNumber(kl)) {
+    if (cJSON_IsNumber(v) || cJSON_IsBool(pr) || cJSON_IsBool(rz) || cJSON_IsNumber(tp) || cJSON_IsNumber(pc) || cJSON_IsBool(sn) || cJSON_IsBool(ro) || cJSON_IsBool(po) || cJSON_IsNumber(kl) ||
+        cJSON_IsBool(wo) || cJSON_IsNumber(wm)) {
         sih_config_t c = nvs_config_get();
         if (cJSON_IsNumber(v)) {
             // 0 = fabryczny z OTP; tabela VCOM z dokumentacji: 0x08 (-0,2 V) … 0x78 (-3,0 V)
@@ -262,7 +265,8 @@ static esp_err_t h_ekran(httpd_req_t *req) {
         }
         if ((cJSON_IsNumber(tp) && (tp->valueint < 0 || tp->valueint > 50)) ||
             (cJSON_IsNumber(pc) && (pc->valueint < 0 || pc->valueint > 200)) ||
-            (cJSON_IsNumber(kl) && (kl->valueint < 0 || kl->valueint > 63))) {
+            (cJSON_IsNumber(kl) && (kl->valueint < 0 || kl->valueint > 63)) ||
+            (cJSON_IsNumber(wm) && (wm->valueint < 0 || wm->valueint > 20))) {
             cJSON_Delete(j);
             return blad(req, "400 Bad Request", "Wartość poza zakresem");
         }
@@ -274,7 +278,10 @@ static esp_err_t h_ekran(httpd_req_t *req) {
         if (cJSON_IsBool(ro)) c.epd_eopt_otp = !cJSON_IsTrue(ro);
         if (cJSON_IsBool(po)) c.epd_przebieg_otp = cJSON_IsTrue(po);
         if (cJSON_IsNumber(kl)) c.epd_klatki = (uint8_t)kl->valueint;
+        if (cJSON_IsBool(wo)) c.wifi_bez_oszcz = !cJSON_IsTrue(wo);
+        if (cJSON_IsNumber(wm)) c.wifi_moc = (uint8_t)wm->valueint;
         nvs_config_save(&c);
+        if (cJSON_IsBool(wo) || cJSON_IsNumber(wm)) wifi_manager_radio();
         ekran_panel(&(epd_ustawienia_t){ .vcom = c.epd_vcom, .producent = c.epd_producent,
                                          .roznicowe = c.epd_roznicowe, .temp = c.epd_temp,
                                          .sen = c.epd_sen, .eopt_otp = c.epd_eopt_otp,

@@ -22,6 +22,8 @@ typedef struct {
     bool epd_eopt_otp;     // zostaw EOPT (0x3F) z przebiegu OTP zamiast 0x22 z dokumentacji SSD1683
     bool epd_przebieg_otp; // szybkie odswiezanie fabrycznym przebiegiem z OTP (blysk) zamiast wlasnego
     uint8_t epd_klatki;    // dlugosc wlasnego przebiegu w klatkach 50 Hz (0 = domyslnie 15)
+    bool wifi_bez_oszcz;   // radio Wi-Fi bez oszczedzania energii (domyslnie oszczedzanie jak ESPHome)
+    uint8_t wifi_moc;      // maks. moc nadajnika w dBm (0 = 20 dBm)
 } sih_config_t;
 
 void                nvs_config_init(void);

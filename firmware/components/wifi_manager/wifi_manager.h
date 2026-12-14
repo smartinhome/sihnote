@@ -18,6 +18,8 @@ typedef enum {
 } wifi_test_t;
 
 void         wifi_manager_init(void);
+// Oszczędzanie energii i moc nadajnika z konfiguracji (radio tuż przy ekranie zakłóca e-papier)
+void         wifi_manager_radio(void);
 wifi_state_t wifi_manager_get_state(void);
 wifi_test_t  wifi_manager_test_state(void);
 

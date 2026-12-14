@@ -321,6 +321,21 @@ static void start_ap(const sih_config_t *cfg) {
     }
 }
 
+// Radio pracujące bez przerwy pełną mocą tuż przy panelu zakłóca e-papier: po odświeżeniu
+// na białym tle pojawiają się drobne rozsiane punkty (bez zasilania obraz zostaje czysty).
+// Domyślnie oszczędzanie energii jak w ESPHome – radio budzi się tylko na ramki od routera.
+void wifi_manager_radio(void) {
+    const sih_config_t *cfg = nvs_config_ptr();
+    wifi_mode_t tryb;
+    if (esp_wifi_get_mode(&tryb) != ESP_OK || tryb != WIFI_MODE_STA) return;  // punkt dostępowy nie może drzemać
+    esp_wifi_set_ps(cfg->wifi_bez_oszcz ? WIFI_PS_NONE : WIFI_PS_MIN_MODEM);
+    int moc = cfg->wifi_moc ? cfg->wifi_moc : 20;
+    if (moc < 2) moc = 2;
+    if (moc > 20) moc = 20;
+    esp_wifi_set_max_tx_power((int8_t)(moc * 4));   // jednostka 0,25 dBm
+    ESP_LOGI(TAG, "Radio: oszczędzanie %s, moc %d dBm", cfg->wifi_bez_oszcz ? "wyłączone" : "włączone", moc);
+}
+
 void wifi_manager_init(void) {
     s_wifi_eg = xEventGroupCreate();
     const sih_config_t *cfg = nvs_config_ptr();
@@ -353,9 +368,7 @@ void wifi_manager_init(void) {
     ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
     ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &sta_cfg));
     ESP_ERROR_CHECK(esp_wifi_start());
-    // Bez oszczedzania energii - modul zasilany z sieci, a power save
-    // bywa przyczyna losowych rozlaczen z niektorymi routerami.
-    esp_wifi_set_ps(WIFI_PS_NONE);
+    wifi_manager_radio();
     mdns_start();
 
     EventBits_t bits = xEventGroupWaitBits(s_wifi_eg, WIFI_CONNECTED_BIT | WIFI_FAIL_BIT,

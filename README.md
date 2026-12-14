@@ -41,7 +41,14 @@ Dlatego SIH Note, tak jak SIHOS17, wgrywa przy szybkim odświeżaniu własną ta
 Napięcia (VGH, VSH, VSL, VCOM) zostają fabryczne z pamięci panelu. Kontroler nie jest usypiany.
 Co 30 szybkich odświeżeń jest jedno pełne, które czyści ślady i przy którym mignięcie jest normalne.
 
+**Drobne punkty na białym tle przy włączonym zasilaniu.** Radio Wi-Fi pracujące bez przerwy tuż
+przy panelu zakłóca e-papier: po odświeżeniu na bieli pojawiają się rozsiane punkty, a po odłączeniu
+zasilania obraz zostaje czysty. Dlatego, tak jak ESPHome, SIH Note domyślnie włącza oszczędzanie
+energii Wi-Fi (radio budzi się tylko na ramki od routera). Moc nadajnika można też zmniejszyć.
+
 Na stronie modułu (Ekran → Ustawienia panelu) można zmienić:
+- **oszczędzanie energii Wi-Fi**: domyślnie włączone;
+- **moc nadajnika Wi-Fi**: od 20 dBm do 5 dBm. Zmniejszaj, dopóki sygnał jest dobry;
 - **przebieg szybkiego odświeżania**: własny bez błysku (domyślnie) albo fabryczny z panelu;
 - **siłę własnego przebiegu**: od 8 do 40 klatek. Więcej daje pełniejszą czerń i biel kosztem czasu;
 - **rozładowanie pikseli** po odświeżeniu: domyślnie włączone;
