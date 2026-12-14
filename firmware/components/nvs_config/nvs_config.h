@@ -13,6 +13,8 @@ typedef struct {
     bool upd_check;        // sprawdzaj nowa wersje oficjalna co 12 h
     char ha_token[65];     // klucz Home Assistant, ktory sparowal modul ("" = wolny)
     bool obrot;            // ekran obrocony o 180 stopni (zlacze u gory)
+    uint8_t epd_vcom;      // rejestr VCOM 0x2C (0 = wartosc fabryczna z pamieci OTP panelu)
+    bool epd_producent;    // sekwencja startowa producenta panelu E042A87 (0x74, 0x7E, 0x0C, 0x2B, 0x3A, 0x3B)
 } sih_config_t;
 
 void                nvs_config_init(void);

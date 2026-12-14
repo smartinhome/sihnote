@@ -14,6 +14,8 @@
 static const char *TAG = "EPD";
 static spi_device_handle_t s_spi;
 static epd_piny_t s_p;
+static volatile uint8_t s_vcom;          // 0 = VCOM z pamięci OTP panelu (po resecie programowym)
+static volatile bool    s_producent;
 
 #define WIERSZY_NA_RAZ 40   // 40 wierszy = 2000 B na jedną transakcję SPI
 
@@ -103,7 +105,15 @@ void epd_init(const epd_piny_t *piny) {
     ESP_ERROR_CHECK(spi_bus_add_device(SPI2_HOST, &dev, &s_spi));
 }
 
+void epd_ustaw(uint8_t vcom, bool producent) {
+    s_vcom = vcom;
+    s_producent = producent;
+    ESP_LOGI(TAG, "VCOM: %s 0x%02X, sekwencja producenta: %s",
+             vcom ? "ręczny" : "z OTP", vcom, producent ? "tak" : "nie");
+}
+
 // Reset sprzętowy wybudza z głębokiego snu i przywraca fabryczne rejestry
+// (reset programowy ładuje też VCOM z pamięci OTP panelu)
 static void start(void) {
     gpio_set_level(s_p.rst, 0);
     vTaskDelay(pdMS_TO_TICKS(10));
@@ -112,6 +122,20 @@ static void start(void) {
     czekaj(2000);
     komenda(0x12);                  // reset programowy
     czekaj(2000);
+    if (s_producent) {
+        // Dokumentacja E042A87, rozdz. 14.1 „Normal Operation Flow”, wartości z tabeli komend
+        KD(0x74, 0x54);             // blok analogowy
+        KD(0x7E, 0x3B);             // blok cyfrowy
+        KD(0x0C, 0x8E, 0x8C, 0x85, 0x3F);   // łagodny start przetwornicy
+        KD(0x2B, 0x04, 0x63);       // ACVCOM
+        KD(0x3A, 0x2C);             // okres linii pustych
+        KD(0x3B, 0x0A);             // szerokość linii bramki
+    }
+    if (s_vcom) {
+        uint8_t v = s_vcom;
+        komenda(0x2C);
+        dane(&v, 1);
+    }
 }
 
 static void okno(void) {

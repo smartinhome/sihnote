@@ -240,8 +240,24 @@ static esp_err_t h_ekran(httpd_req_t *req) {
     if (!j) return blad(req, "400 Bad Request", "Nieprawidłowe dane");
     const cJSON *o = cJSON_GetObjectItem(j, "obrot");
     const cJSON *a = cJSON_GetObjectItem(j, "akcja");
+    const cJSON *v = cJSON_GetObjectItem(j, "vcom");
+    const cJSON *pr = cJSON_GetObjectItem(j, "producent");
     esp_err_t r;
-    if (cJSON_IsBool(o)) {
+    if (cJSON_IsNumber(v) || cJSON_IsBool(pr)) {
+        sih_config_t c = nvs_config_get();
+        if (cJSON_IsNumber(v)) {
+            // 0 = fabryczny z OTP; tabela VCOM z dokumentacji: 0x08 (-0,2 V) … 0x78 (-3,0 V)
+            if (v->valueint < 0 || v->valueint > 0x78 || (v->valueint > 0 && v->valueint < 0x08)) {
+                cJSON_Delete(j);
+                return blad(req, "400 Bad Request", "VCOM poza zakresem panelu");
+            }
+            c.epd_vcom = (uint8_t)v->valueint;
+        }
+        if (cJSON_IsBool(pr)) c.epd_producent = cJSON_IsTrue(pr);
+        nvs_config_save(&c);
+        ekran_panel(c.epd_vcom, c.epd_producent, true);
+        r = json(req, NULL, "{\"ok\":true}");
+    } else if (cJSON_IsBool(o)) {
         sih_config_t c = nvs_config_get();
         c.obrot = cJSON_IsTrue(o);
         nvs_config_save(&c);

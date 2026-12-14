@@ -12,6 +12,9 @@ typedef struct {
 } epd_piny_t;
 
 void epd_init(const epd_piny_t *piny);
+// vcom: rejestr 0x2C (0 = fabryczny z OTP); producent: sekwencja startowa z dokumentacji E042A87.
+// Działa od następnego odświeżenia.
+void epd_ustaw(uint8_t vcom, bool producent);
 
 // Pełne odświeżenie obrazem 1-bit (mignięcie, czyści ślady poprzednich obrazów)
 bool epd_pelne(const uint8_t *nowy, bool obrot);

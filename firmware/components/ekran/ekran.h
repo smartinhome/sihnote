@@ -17,6 +17,8 @@ bool ekran_obraz(uint8_t *buf, size_t len, bool pelny);
 // Ten sam obraz jeszcze raz, pełnym odświeżeniem (czyści ślady)
 void ekran_odswiez(void);
 void ekran_obrot(bool obrot);
+// VCOM i sekwencja producenta (patrz epd_ustaw); odswiez = pełne odświeżenie od razu
+void ekran_panel(uint8_t vcom, bool producent, bool odswiez);
 bool ekran_jest_obraz_ha(void);
 
 // Ekrany stanu modułu (rysowane w module, pełne odświeżenie)

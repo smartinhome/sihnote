@@ -103,6 +103,7 @@ void app_main(void) {
     ota_manager_init();
     const epd_piny_t piny = { .clk = EPD_PIN_CLK, .mosi = EPD_PIN_MOSI, .cs = EPD_PIN_CS,
                               .dc = EPD_PIN_DC, .rst = EPD_PIN_RST, .busy = EPD_PIN_BUSY };
+    ekran_panel(nvs_config_ptr()->epd_vcom, nvs_config_ptr()->epd_producent, false);
     ekran_init(&piny, nvs_config_ptr()->obrot);
     xTaskCreate(przycisk_task, "przycisk", 3072, NULL, 5, NULL);
 

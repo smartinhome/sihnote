@@ -127,6 +127,16 @@ bool ekran_obraz(uint8_t *buf, size_t len, bool pelny) {
 
 void ekran_odswiez(void) { wstaw((zadanie_t){ .typ = Z_PONOWNIE }); }
 
+static uint8_t s_vcom;
+static bool    s_producent;
+
+void ekran_panel(uint8_t vcom, bool producent, bool odswiez) {
+    s_vcom = vcom;
+    s_producent = producent;
+    epd_ustaw(vcom, producent);
+    if (odswiez) ekran_odswiez();
+}
+
 void ekran_obrot(bool obrot) {
     if (obrot == s_obrot) return;
     s_obrot = obrot;
@@ -235,7 +245,9 @@ void ekran_stan_tekst(const char *tytul, const char *opis) {
 int ekran_json(char *buf, size_t cap) {
     int64_t temu = s_ostatnie_us ? (esp_timer_get_time() - s_ostatnie_us) / 1000000 : -1;
     return snprintf(buf, cap,
-        "\"ekran\":{\"pelnych\":%d,\"szybkich\":%d,\"ostatnie\":%lld,\"szary\":%s,\"ha\":%s,\"obrot\":%s}",
+        "\"ekran\":{\"pelnych\":%d,\"szybkich\":%d,\"ostatnie\":%lld,\"szary\":%s,\"ha\":%s,\"obrot\":%s,"
+        "\"vcom\":%u,\"producent\":%s}",
         s_pelnych, s_szybkich, (long long)temu, s_szary ? "true" : "false",
-        s_obraz_ha ? "true" : "false", s_obrot ? "true" : "false");
+        s_obraz_ha ? "true" : "false", s_obrot ? "true" : "false",
+        (unsigned)s_vcom, s_producent ? "true" : "false");
 }

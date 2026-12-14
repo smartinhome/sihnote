@@ -16,7 +16,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 T0 = time.time()
 AP = "--ap" in sys.argv
-STAN = {"sparowany": not AP and "--wolny" not in sys.argv, "obrot": True, "pelnych": 3, "szybkich": 41,
+STAN = {"sparowany": not AP and "--wolny" not in sys.argv, "obrot": True, "vcom": 0, "producent": False, "pelnych": 3, "szybkich": 41,
         "ostatnie": time.time() - 40, "obraz": time.time() - 40, "upd_auto": True}
 NETS = [
     {"ssid": "Dom", "rssi": -48, "auth": 3, "ch": 6},
@@ -36,7 +36,8 @@ def status() -> dict:
         "ha": {"sparowany": STAN["sparowany"], "polaczony": STAN["sparowany"],
                "obraz": int(t - STAN["obraz"]) if STAN["sparowany"] else -1},
         "ekran": {"pelnych": STAN["pelnych"], "szybkich": STAN["szybkich"], "ostatnie": int(t - STAN["ostatnie"]),
-                  "szary": False, "ha": STAN["sparowany"], "obrot": STAN["obrot"]},
+                  "szary": False, "ha": STAN["sparowany"], "obrot": STAN["obrot"],
+                  "vcom": STAN["vcom"], "producent": STAN["producent"]},
     }
 
 
@@ -81,6 +82,10 @@ class H(BaseHTTPRequestHandler):
         elif p == "/api/ekran":
             if "obrot" in d:
                 STAN["obrot"] = bool(d["obrot"])
+            if "vcom" in d:
+                STAN["vcom"] = int(d["vcom"])
+            if "producent" in d:
+                STAN["producent"] = bool(d["producent"])
             STAN["pelnych"] += 1
             STAN["ostatnie"] = time.time()
             self._json({"ok": True})

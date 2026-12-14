@@ -155,6 +155,10 @@ svg{flex-shrink:0}
 .chk{display:flex;align-items:flex-start;gap:10px;padding:12px 0 0;cursor:pointer;line-height:1.4}
 .chk input{margin-top:3px;accent-color:var(--accent)}
 .chk small{display:block;color:var(--mut);font-size:12px}
+.zaaw{margin-top:14px;border-top:1px solid var(--track);padding-top:10px}
+.zaaw summary{cursor:pointer;font-weight:600;padding:4px 0}
+.zaaw .field{margin-top:10px}
+.zaaw label small{display:block;font-weight:400;color:var(--mut);font-size:12px}
 </style>
 </head>
 <body>
@@ -200,6 +204,11 @@ svg{flex-shrink:0}
       <div class="card "><div class="card-h"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M7 9h6M7 13h10"/><path d="M9 21h6"/></svg><div class="ch-t">Ekran<small>e-papier 4,2″ · 400 × 300 · 4 odcienie szarości</small></div></div>
 <div class="rows"><div class="r"><div class="n">Na ekranie</div><span class="v" id="e-co">--</span></div><div class="r"><div class="n">Ostatnie odświeżenie</div><span class="v" id="e-ost">--</span></div><div class="r"><div class="n">Odświeżenia<small>szybkie · pełne (co 30 szybkich jedno pełne)</small></div><span class="v" id="e-ile">--</span></div></div>
         <label class="chk"><input type="checkbox" id="e-obrot" onchange="obrot()"><span>Obróć obraz o 180°<small>gdy moduł wisi złączem do góry</small></span></label>
+        <details class="zaaw"><summary>Ustawienia panelu (zaawansowane)</summary>
+          <div class="field"><label for="e-vcom">VCOM – napięcie wspólnej elektrody<small>gdy biel po odświeżeniu szarzeje; wartość bywa na naklejce panelu</small></label><select class="input" id="e-vcom" onchange="panel()"><option value="0">fabryczne (z pamięci panelu)</option><option value="8">-0,2 V</option><option value="11">-0,3 V</option><option value="16">-0,4 V</option><option value="20">-0,5 V</option><option value="23">-0,6 V</option><option value="27">-0,7 V</option><option value="32">-0,8 V</option><option value="36">-0,9 V</option><option value="40">-1,0 V</option><option value="44">-1,1 V</option><option value="47">-1,2 V</option><option value="52">-1,3 V</option><option value="55">-1,4 V</option><option value="60">-1,5 V</option><option value="64">-1,6 V</option><option value="68">-1,7 V</option><option value="72">-1,8 V</option><option value="75">-1,9 V</option><option value="80">-2,0 V</option><option value="84">-2,1 V</option><option value="88">-2,2 V</option><option value="91">-2,3 V</option><option value="95">-2,4 V</option><option value="100">-2,5 V</option><option value="104">-2,6 V</option><option value="108">-2,7 V</option><option value="111">-2,8 V</option><option value="115">-2,9 V</option><option value="120">-3,0 V</option></select></div>
+          <label class="chk"><input type="checkbox" id="e-prod" onchange="panel()"><span>Sekwencja startowa producenta (E042A87)<small>ACVCOM, łagodny start przetwornicy i parametry linii z dokumentacji panelu</small></span></label>
+          <p class="hint">Zmiana zapisuje się w module i od razu robi pełne odświeżenie.</p>
+        </details>
         <div class="frow"><button class="btn" onclick="odswiez()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-3-6.7M21 4v5h-5"/></svg>Odśwież ekran</button></div>
         <p class="hint" style="margin-top:12px">Pełne odświeżenie mignie ekranem i usunie ślady poprzednich obrazów.</p>
         <div class="msg" id="emsg" hidden></div>
@@ -346,6 +355,8 @@ async function loadStatus(){
   $('e-ost').textContent = temu(e.ostatnie);
   $('e-ile').textContent = e.szybkich + ' · ' + e.pelnych;
   $('e-obrot').checked = !!e.obrot;
+  if (document.activeElement !== $('e-vcom')) $('e-vcom').value = String(e.vcom || 0);
+  $('e-prod').checked = !!e.producent;
   // sieć
   $('n-mode').textContent = w.mode === 'sta' ? 'sieć domowa' : ap ? 'punkt dostępowy (konfiguracja)' : 'łączenie…';
   $('n-ssid').textContent = ap ? (w.ssid ? w.ssid + ' (zapisana, niedostępna)' : 'nie skonfigurowano') : (w.ssid || '--');
@@ -379,6 +390,10 @@ async function odlacz(){
 }
 async function obrot(){
   try { await post('/api/ekran', { obrot:$('e-obrot').checked }); msg('emsg', 'ok', 'Zapisano – ekran odświeży się za chwilę.'); }
+  catch(e) { msg('emsg', 'err', 'Nie udało się: ' + esc(e.message)); }
+}
+async function panel(){
+  try { await post('/api/ekran', { vcom:+$('e-vcom').value, producent:$('e-prod').checked }); msg('emsg', 'ok', 'Zapisano – pełne odświeżenie za chwilę.'); }
   catch(e) { msg('emsg', 'err', 'Nie udało się: ' + esc(e.message)); }
 }
 async function odswiez(){
