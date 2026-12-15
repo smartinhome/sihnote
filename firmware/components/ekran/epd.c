@@ -309,15 +309,18 @@ bool epd_pelne(const uint8_t *nowy, bool obrot) {
     // Dwa etapy (jak oxymesh, PR #8, i MeshCore): fabryczny przebieg pełny na części
     // egzemplarzy rysuje obraz szaro i zostawia ziarno na bieli, a przejścia przebiegu
     // szybkiego są głębokie. 1) pełny przebieg czyści cały ekran do bieli (usuwa ślady),
-    // 2) obraz rysowany przebiegiem szybkim różnicowo od bieli – sterowane są tylko piksele
-    // czarne, tło zostaje białe z etapu 1.
+    // 2) obraz rysowany tak samo jak przy zwykłym szybkim odświeżaniu (z dociskiem albo
+    // różnicowo od bieli – wg ustawienia). Różnicowo z przebiegiem fabrycznym ten panel
+    // nie rysował w etapie 2 nic, a z dociskiem szybkie odświeżanie działa na co dzień.
     ustawienia_1bit(false, false);
     pamiec_biel(0x24);
     pamiec_biel(0x26);
     bool ok = odswiez_otp(false, NULL, "pełne – biel");
     if (s_u.przerwij_ms) return ok;         // test przerywania dotyczy samego pełnego przebiegu
-    ustawienia_1bit(true, true);
-    pamiec_biel(0x26);
+    vTaskDelay(pdMS_TO_TICKS(100));
+    ustawienia_1bit(true, s_u.roznicowe);
+    if (s_u.roznicowe) pamiec_biel(0x26);
+    else               pamiec(0x26, nowy, obrot);   // odwracana przez 0x21 0x80
     pamiec(0x24, nowy, obrot);
     if (s_u.przebieg_otp) return odswiez_otp(true, NULL, "pełne – obraz (OTP)") && ok;
     return odswiez_otp(true, s_lut, "pełne – obraz") && ok;
