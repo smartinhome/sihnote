@@ -23,7 +23,7 @@
   "requirements": [
     "Pillow"
   ],
-  "version": "0.6.1",
+  "version": "0.6.3",
   "zeroconf": [
     "_sihnote._tcp.local."
   ]

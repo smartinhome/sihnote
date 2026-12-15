@@ -9,7 +9,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from datetime import date, timedelta
 
-from PIL import ImageChops
+from PIL import Image, ImageChops, ImageDraw
 
 from . import ikony
 from .render import (
@@ -184,20 +184,43 @@ def _tekst(c: Plotno, el: dict, d: DanePanelu) -> None:
         c.d.rectangle((el["x"], el["y"], el["x"] + el["w"] - 1, el["y"] + el["h"] - 1), fill=BLACK)
         kolor = WHITE
     f = font_dla(rozm, gruby)
-    tekst = str(wartosc(el, "tekst") or "").replace("{podpis}", d.podpis)
+    tekst = d.teksty.get(el.get("id", ""), str(wartosc(el, "tekst") or "")).replace("{podpis}", d.podpis)
     margines = 4 if wartosc(el, "odwrocony") else 0
     x, a = _x({**el, "x": el["x"] + margines, "w": el["w"] - 2 * margines}, wyr)
     c.tekst((x, _srodek_y(el)), c.przytnij(tekst, f, el["w"] - 2 * margines), f, anchor=a + "m", fill=kolor)
 
 
+def _odwroc(c: Plotno, el: dict, promien: int) -> None:
+    """Odwraca kolory w ramce elementu (z zaokrąglonymi rogami – narożniki zostają)."""
+    box = (el["x"], el["y"], el["x"] + el["w"], el["y"] + el["h"])
+    kawalek = c.img.crop(box)
+    odwr = ImageChops.invert(kawalek.convert("L")).convert(c.img.mode)
+    maska = Image.new("1", kawalek.size, 0)
+    ImageDraw.Draw(maska).rounded_rectangle((0, 0, el["w"] - 1, el["h"] - 1), radius=promien, fill=1)
+    c.img.paste(Image.composite(odwr, kawalek, maska), box[:2])
+
+
 def _encja(c: Plotno, el: dict, d: DanePanelu) -> None:
-    _encja_rysuj(c, el, d)
+    tlo = wartosc(el, "tlo") or "brak"
+    promien = min(wartosc(el, "promien") or 0, el["w"] // 2, el["h"] // 2) if tlo != "brak" else 0
+    if tlo == "brak":
+        _encja_rysuj(c, el, d)
+    else:
+        # Kafelek: treść z marginesem wewnątrz ramki albo czarnego tła
+        g = wartosc(el, "grubosc") if tlo == "ramka" else 0
+        m = max(5, promien // 2 + 2) + g
+        wnetrze = {**el, "x": el["x"] + m, "y": el["y"] + max(3, m - 2), "w": el["w"] - 2 * m, "h": el["h"] - 2 * max(3, m - 2)}
+        if wnetrze["w"] > 8 and wnetrze["h"] > 8:
+            _encja_rysuj(c, wnetrze, d)
+        if tlo == "czarne":
+            _odwroc(c, el, promien)
+        else:
+            c.d.rounded_rectangle((el["x"], el["y"], el["x"] + el["w"] - 1, el["y"] + el["h"] - 1),
+                                  radius=promien, outline=BLACK, width=g)
     st = d.stany.get(wartosc(el, "encja") or "")
     if wartosc(el, "negacja_alert") and (alert_aktywny(st) or (st and ostrzezenie_pl(st.atrybuty) and st.stan == "on")):
-        # Alert: cały element białe na czarnym, żeby był widoczny z daleka
-        box = (max(0, el["x"]), max(0, el["y"]), el["x"] + el["w"], el["y"] + el["h"])
-        kawalek = c.img.crop(box)
-        c.img.paste(ImageChops.invert(kawalek.convert("L")).convert(c.img.mode), box[:2])
+        # Alert: cały element odwrócony, żeby był widoczny z daleka
+        _odwroc(c, el, promien)
 
 
 def _encja_rysuj(c: Plotno, el: dict, d: DanePanelu) -> None:
@@ -236,6 +259,7 @@ def _encja_rysuj(c: Plotno, el: dict, d: DanePanelu) -> None:
         xx += px + 4
     if styl == "wiersz":
         f_et = font_dla(rozm, False)
+        tekst_w = c.przytnij(tekst_w, f, x0 + w - xx)     # długa wartość nie wchodzi na sąsiadów
         szer_w = c.szer(tekst_w, f)
         c.tekst((x0 + w, ym), tekst_w, f, anchor="rm")
         miejsce = x0 + w - szer_w - 8 - xx
@@ -504,7 +528,8 @@ def _ikona(c: Plotno, el: dict, d: DanePanelu) -> None:
 def _linia(c: Plotno, el: dict, d: DanePanelu) -> None:
     g = wartosc(el, "grubosc")
     x0, y0, w, h = el["x"], el["y"], el["w"], el["h"]
-    if w >= h:
+    kierunek = el.get("kierunek") or ("poziomo" if w >= h else "pionowo")
+    if kierunek == "poziomo":
         y = y0 + h // 2
         c.d.line((x0, y, x0 + w - 1, y), fill=BLACK, width=g)
     else:

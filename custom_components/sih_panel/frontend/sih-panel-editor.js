@@ -22,7 +22,7 @@ const TYPY = {
 // [pole, rodzaj, etykieta]
 const POLA = {
   tekst: [
-    ["tekst", "text", "Tekst ({podpis} = podpis z ustawień)"],
+    ["tekst", "tekst", "Tekst"],
     ["rozmiar", "rozmiar", "Rozmiar"],
     ["gruby", "bool", "Pogrubienie"],
     ["wyrownanie", "wyr", "Wyrównanie"],
@@ -39,9 +39,12 @@ const POLA = {
     ["rozmiar", "rozmiar", "Rozmiar wartości"],
     ["gruby", "bool", "Pogrubiona wartość"],
     ["wyrownanie", "wyr", "Wyrównanie wartości"],
-    ["negacja_alert", "bool", "Alert (meteoalarm, dym, zalanie…): białe na czarnym"],
-    ["godziny", "godziny", "Wykres: zakres historii", "wykres"],
-    ["wypelnienie", "bool", "Wykres: jasnoszare wypełnienie pod linią", "wykres"],
+    ["tlo", "tlo", "Tło kafelka"],
+    ["promien", "int:0:40", "Zaokrąglenie rogów", (el, w) => w(el, "tlo") !== "brak"],
+    ["grubosc", "int:1:6", "Grubość ramki", (el, w) => w(el, "tlo") === "ramka"],
+    ["negacja_alert", "bool", "Alert (meteoalarm, dym, zalanie…): odwróć kolory"],
+    ["godziny", "godziny", "Wykres: zakres historii", (el, w) => w(el, "styl") === "wykres"],
+    ["wypelnienie", "bool", "Wykres: jasnoszare wypełnienie pod linią", (el, w) => w(el, "styl") === "wykres"],
   ],
   czas: [
     ["format", "format", "Format"],
@@ -64,7 +67,10 @@ const POLA = {
     ["ikona", "ikona", "Ikona"],
     ["wyrownanie", "wyr", "Wyrównanie"],
   ],
-  linia: [["grubosc", "int:1:20", "Grubość"]],
+  linia: [
+    ["kierunek", "kierunek", "Kierunek"],
+    ["grubosc", "int:1:20", "Grubość"],
+  ],
   prostokat: [
     ["grubosc", "int:1:20", "Grubość ramki"],
     ["wypelniony", "bool", "Wypełniony (czarny)"],
@@ -123,6 +129,12 @@ input[type=text], input[type=number], input[type=search], select { width: 100%; 
 .encje { margin-top: 6px; display: flex; flex-direction: column; gap: 2px; }
 .encje .poz { padding: 5px 6px; border-radius: 4px; cursor: grab; user-select: none; }
 .encje .poz:hover { background: var(--secondary-background-color); }
+.encje .poz { display: flex; gap: 6px; align-items: flex-start; }
+.encje .poz > span { min-width: 0; }
+.encje .poz input { margin-top: 2px; }
+.masowo { margin: 8px 0 4px; padding: 8px; border: 1px solid var(--primary-color); border-radius: 6px; display: grid; gap: 6px; font-size: 13px; }
+.masowo label { display: grid; grid-template-columns: 70px 1fr; align-items: center; gap: 6px; }
+code { font-size: 11px; background: var(--secondary-background-color); padding: 0 3px; border-radius: 3px; }
 .encje .poz small { display: block; color: var(--secondary-text-color); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .zakladki { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 10px; }
 .zakladki button.akt { background: var(--primary-color); color: var(--text-primary-color, #fff); border-color: var(--primary-color); }
@@ -174,6 +186,9 @@ class SihPanelEditor extends HTMLElement {
     this._fut = [];
     this._seq = 0;
     this._szukaj = "";
+    this._obszar = "";
+    this._wybrane = new Set();
+    this._masowo = { styl: "kafel", kolumny: 2, tlo: "ramka" };
   }
 
   set hass(h) {
@@ -221,7 +236,10 @@ class SihPanelEditor extends HTMLElement {
 
   get _strona() { return this._strony[this._i]; }
   get _el() { return this._strona?.elementy?.find((e) => e.id === this._sel) || null; }
-  _wart(el, pole) { return el[pole] !== undefined ? el[pole] : this._meta.domyslne[el.typ]?.[pole]; }
+  _wart(el, pole) {
+    if (pole === "kierunek" && el.typ === "linia" && !el.kierunek) return el.w >= el.h ? "poziomo" : "pionowo";
+    return el[pole] !== undefined ? el[pole] : this._meta.domyslne[el.typ]?.[pole];
+  }
 
   // ── Szkielet ─────────────────────────────────────────────────────────────
   _szkielet() {
@@ -312,13 +330,83 @@ class SihPanelEditor extends HTMLElement {
         `<div class="kafelek" draggable="true" data-typ="${t}" title="Przeciągnij na ekran albo kliknij"><ha-icon icon="${ik}"></ha-icon>${esc(n)}</div>`).join("")}</div>
       <h2>Encje</h2>
       <input type="search" id="szukaj" placeholder="Szukaj encji…" value="${esc(this._szukaj)}">
+      <select id="obszar" style="margin-top:6px">${[["", "Wszystkie obszary"], ...this._obszary()].map(([k, n]) =>
+        `<option value="${esc(k)}" ${k === this._obszar ? "selected" : ""}>${esc(n)}</option>`).join("")}</select>
+      <div id="masowo"></div>
       <div class="encje" id="encje"></div>`;
     lewa.querySelectorAll(".kafelek").forEach((k) => {
       k.addEventListener("dragstart", (e) => e.dataTransfer.setData("text/plain", JSON.stringify({ typ: k.dataset.typ })));
       k.addEventListener("click", () => this._dodaj({ typ: k.dataset.typ }));
     });
     lewa.querySelector("#szukaj").addEventListener("input", (e) => { this._szukaj = e.target.value; this._rysujEncje(); });
+    lewa.querySelector("#obszar").addEventListener("change", (e) => { this._obszar = e.target.value; this._rysujEncje(); });
     this._rysujEncje();
+  }
+
+  _obszary() {
+    return Object.values(this._hass.areas || {})
+      .map((a) => [a.area_id, a.name]).sort((a, b) => a[1].localeCompare(b[1], "pl"));
+  }
+
+  _obszarEncji(id) {
+    const wpis = this._hass.entities?.[id];
+    if (!wpis) return null;
+    return wpis.area_id || this._hass.devices?.[wpis.device_id]?.area_id || null;
+  }
+
+  _rysujMasowo() {
+    const box = this.shadowRoot.getElementById("masowo");
+    if (!box) return;
+    const n = this._wybrane.size, m = this._masowo;
+    if (!n) { box.innerHTML = `<div class="pomoc">Zaznacz kilka encji, żeby dodać je naraz jako kafelki.</div>`; return; }
+    const opc = (lista, v) => lista.map(([k, t]) => `<option value="${k}" ${String(k) === String(v) ? "selected" : ""}>${t}</option>`).join("");
+    box.innerHTML = `<div class="masowo">
+      <b>Zaznaczone: ${n}</b>
+      <label>Styl <select data-m="styl">${opc([["kafel", "kafel"], ["wiersz", "wiersz"], ["wykres", "wykres"], ["wartosc", "sama wartość"]], m.styl)}</select></label>
+      <label>Kolumny <select data-m="kolumny">${opc([[1, "1"], [2, "2"], [3, "3"], [4, "4"]], m.kolumny)}</select></label>
+      <label>Tło <select data-m="tlo">${opc([["ramka", "ramka"], ["czarne", "czarne"], ["brak", "brak"]], m.tlo)}</select></label>
+      <div class="przyciski"><button id="dodajMasowo" class="glowny">Dodaj jako kafelki</button><button id="odznacz">Odznacz</button></div></div>`;
+    box.querySelectorAll("select[data-m]").forEach((s) => s.addEventListener("change", () => {
+      m[s.dataset.m] = s.dataset.m === "kolumny" ? Number(s.value) : s.value;
+    }));
+    box.querySelector("#dodajMasowo").addEventListener("click", () => this._dodajKafelki());
+    box.querySelector("#odznacz").addEventListener("click", () => { this._wybrane.clear(); this._rysujEncje(); });
+  }
+
+  // Zaznaczone encje jako siatka kafelków pod istniejącymi elementami (jak karta w dashboardzie)
+  _dodajKafelki() {
+    const s = this._strona;
+    if (!s || s.typ === "wbudowana" || !this._wybrane.size) return;
+    const [W, H] = this._meta.rozmiar;
+    const m = this._masowo, kol = m.kolumny, odst = 6, marg = 6;
+    // Dolna stopka (linia i kropki stron) zostaje na dole
+    const stopka = s.elementy.filter((e) => (e.typ === "kropki" || (e.typ === "linia" && e.w > e.h)) && e.y > H * 0.75);
+    const dol = stopka.length ? Math.min(...stopka.map((e) => e.y)) - odst : H - marg;
+    const reszta = s.elementy.filter((e) => !stopka.includes(e));
+    const gora = reszta.length ? Math.max(...reszta.map((e) => e.y + e.h)) + odst : marg;
+    const encje = [...this._wybrane];
+    const wierszy = Math.ceil(encje.length / kol);
+    const wysMin = { kafel: 44, wiersz: 22, wykres: 70, wartosc: 24 }[m.styl];
+    const wysMax = { kafel: 70, wiersz: 30, wykres: 120, wartosc: 40 }[m.styl];
+    let h = Math.floor((dol - gora - odst * (wierszy - 1)) / wierszy);
+    h = Math.max(wysMin, Math.min(wysMax, h));
+    const w = Math.floor((W - 2 * marg - odst * (kol - 1)) / kol);
+    const nowe = encje.map((id, i) => {
+      const dom = id.split(".")[0];
+      const typ = dom === "weather" ? "pogoda" : dom === "todo" ? "zadania" : dom === "calendar" ? "kalendarz" : "encja";
+      const el = { id: losoweId("e"), typ, ...klon(this._meta.domyslne[typ]), encja: id,
+        x: marg + (i % kol) * (w + odst), y: gora + Math.floor(i / kol) * (h + odst), w, h };
+      if (typ === "encja") {
+        Object.assign(el, { styl: m.styl, tlo: m.tlo, promien: 8 });
+        if (m.styl === "kafel") el.rozmiar = h >= 60 ? 28 : 21;
+        if (m.styl === "wykres") el.rozmiar = 16;
+      }
+      return el;
+    });
+    this._zmiana(() => { s.elementy.push(...nowe); this._sel = nowe[0].id; });
+    this._wybrane.clear();
+    this._rysujEncje();
+    if (gora + wierszy * (h + odst) > dol + odst) this._status("Kafelki nie mieszczą się w całości – zmniejsz je albo przenieś na nową stronę", true);
   }
 
   _listaEncji(domena) {
@@ -332,14 +420,20 @@ class SihPanelEditor extends HTMLElement {
     const box = this.shadowRoot.getElementById("encje");
     if (!box) return;
     const f = this._szukaj.trim().toLowerCase();
-    const lista = this._listaEncji().filter((e) => !f || e.id.toLowerCase().includes(f) || e.nazwa.toLowerCase().includes(f));
+    const lista = this._listaEncji().filter((e) => (!f || e.id.toLowerCase().includes(f) || e.nazwa.toLowerCase().includes(f))
+      && (!this._obszar || this._obszarEncji(e.id) === this._obszar));
     box.innerHTML = lista.slice(0, 150).map((e) =>
-      `<div class="poz" draggable="true" data-encja="${esc(e.id)}" title="Przeciągnij na ekran albo kliknij">${esc(e.nazwa)}<small>${esc(e.id)}</small></div>`).join("")
+      `<div class="poz" draggable="true" data-encja="${esc(e.id)}" title="Przeciągnij na ekran albo kliknij"><input type="checkbox" class="wyb" data-encja="${esc(e.id)}" ${this._wybrane.has(e.id) ? "checked" : ""}><span>${esc(e.nazwa)}<small>${esc(e.id)}</small></span></div>`).join("")
       + (lista.length > 150 ? `<div class="info">… i ${lista.length - 150} więcej – zawęź wyszukiwanie</div>` : "");
     box.querySelectorAll(".poz").forEach((p) => {
       p.addEventListener("dragstart", (e) => e.dataTransfer.setData("text/plain", JSON.stringify({ encja: p.dataset.encja })));
-      p.addEventListener("click", () => this._dodaj({ encja: p.dataset.encja }));
+      p.addEventListener("click", (e) => { if (!e.target.classList.contains("wyb")) this._dodaj({ encja: p.dataset.encja }); });
     });
+    box.querySelectorAll("input.wyb").forEach((c) => c.addEventListener("change", () => {
+      if (c.checked) this._wybrane.add(c.dataset.encja); else this._wybrane.delete(c.dataset.encja);
+      this._rysujMasowo();
+    }));
+    this._rysujMasowo();
   }
 
   // ── Zakładki stron i narzędzia strony ────────────────────────────────────
@@ -634,7 +728,7 @@ class SihPanelEditor extends HTMLElement {
       </div>
       <div class="siatka4">${["x", "y", "w", "h"].map((p) =>
         `<label><span>${{ x: "X", y: "Y", w: "Szer.", h: "Wys." }[p]}</span><input type="number" data-poz="${p}" value="${el[p]}"></label>`).join("")}</div>
-      ${pola.filter(([, , , styl]) => !styl || this._wart(el, "styl") === styl)
+      ${pola.filter(([, , , war]) => !war || war(el, this._wart.bind(this)))
         .map(([pole, rodzaj, etyk]) => this._pole(el, pole, rodzaj, etyk)).join("")}`;
     prawa.querySelectorAll("button[data-a]").forEach((b) => b.addEventListener("click", () => {
       ({ dup: () => this._duplikuj(), gora: () => this._kolejnosc(true), dol: () => this._kolejnosc(false), usun: () => this._usunElement() })[b.dataset.a]();
@@ -665,8 +759,18 @@ class SihPanelEditor extends HTMLElement {
       wej = sel(this._meta.rozmiary.map((r) => [r, [12, 16, 21].includes(r) ? `${r} px – pikselowa` : `${r} px`]));
     } else if (rodzaj === "rozmiar_maly") {
       wej = sel([[12, "12 px"], [16, "16 px"]]);
+    } else if (rodzaj === "tekst") {
+      wej = `<input type="text" data-pole="${pole}" data-rodzaj="text" value="${esc(v)}">
+        <div class="pomoc">{podpis} – podpis z ustawień. Szablony jak w Home Assistant, np.
+        <code>{{ states('sensor.temperatura') }} °C</code> albo
+        <code>{{ state_attr('sun.sun', 'next_rising') | as_timestamp | timestamp_custom('%H:%M') }}</code>
+        – liczone co minutę.</div>`;
     } else if (rodzaj === "rozmiar_kal") {
       wej = sel([[12, "12 px"], [16, "16 px"], [21, "21 px"]]);
+    } else if (rodzaj === "tlo") {
+      wej = sel([["brak", "brak"], ["ramka", "ramka (obrys)"], ["czarne", "czarne – białe napisy"]]);
+    } else if (rodzaj === "kierunek") {
+      wej = sel([["poziomo", "pozioma —"], ["pionowo", "pionowa |"]]);
     } else if (rodzaj === "godziny") {
       wej = sel(GODZINY);
     } else if (rodzaj === "widok") {
@@ -733,12 +837,16 @@ class SihPanelEditor extends HTMLElement {
     inp.addEventListener("change", () => {
       const nowa = odczyt();
       if (przed === null) przed = JSON.stringify(this._strony);
+      if (rodzaj === "kierunek" && nowa !== this._wart(el, "kierunek")) {
+        const [w, h] = [el.w, el.h];
+        el.w = h; el.h = w;
+      }
       el[pole] = nowa;
       if (przed !== JSON.stringify(this._strony)) { this._hist.push(przed); this._fut = []; }
       przed = JSON.stringify(this._strony);
       this._ustawDirty(true);
       this._rysujScene();
-      if (["encja", "styl"].includes(rodzaj) || rodzaj === "encja") this._rysujPrawa();
+      if (["encja", "styl", "kierunek", "tlo"].includes(rodzaj)) this._rysujPrawa();
       this._podglad();
     });
   }
@@ -812,4 +920,4 @@ class SihPanelEditor extends HTMLElement {
   }
 }
 
-customElements.define("sih-panel-editor", SihPanelEditor);
+if (!customElements.get("sih-panel-editor")) customElements.define("sih-panel-editor", SihPanelEditor);

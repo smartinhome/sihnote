@@ -158,6 +158,9 @@ z e-papierem piksel w piksel.
 | Lista zadań | pozycje do zrobienia z encji `todo` |
 | Encja – styl „wykres” | jak kafelek HA z wykresem: ikona i nazwa, wartość, a pod nimi wykres historii z recordera (1 h – tydzień) z jasnoszarym wypełnieniem z kropek – obraz zostaje czarno-biały, więc działa szybkie odświeżanie |
 | Encja – alerty | czujniki alarmowe (bezpieczeństwo, dym, gaz, czad, zalanie, problem…) po polsku; **MeteoAlarm** opisany z kodów poziomu i rodzaju (np. „Żółte ostrzeżenie: śnieg i oblodzenie”, „brak ostrzeżeń”), niezależnie od języka kanału. Przy aktywnym alercie element rysuje się białym na czarnym (opcja „Alert: białe na czarnym”) |
+| Encja – kafelek | **Tło kafelka**: ramka (obrys o wybranej grubości) albo czarne tło z białymi napisami, z **zaokrąglonymi rogami** – dla każdego stylu encji (wartość, wiersz, kafel, wykres) |
+| Szablony w tekście | element Tekst przyjmuje szablony Home Assistanta, np. `{{ states('sensor.temperatura') }} °C` – liczone przy każdym rysowaniu |
+| Wiele encji naraz | w edytorze zaznacz encje na liście (filtr po **obszarze** i wyszukiwarka), wybierz styl, liczbę kolumn i tło, kliknij **Dodaj jako kafelki** – powstaje równa siatka pod istniejącymi elementami, jak karta w dashboardzie |
 | Kalendarz | wydarzenia z encji `calendar`: **za ile dni** (najbliższy termin każdego rodzaju, np. „Plastik … za 3 dni” – do wywozu śmieci), **lista** najbliższych wydarzeń z datą albo **siatka miesiąca** (dziś w czarnym polu, dni z wydarzeniami podkreślone). Filtr słów (np. `plastik, papier`) zawęża wydarzenia |
 | Ikona, Linia, Prostokąt | grafika (ikony Material Design po nazwie) |
 | Sygnał Wi-Fi, Kropki stron | stan modułu |

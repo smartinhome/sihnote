@@ -46,6 +46,7 @@ DOMYSLNE: dict[str, dict[str, Any]] = {
         "w": 184, "h": 24, "encja": "", "atrybut": "", "styl": "wiersz", "etykieta": "", "ikona": "",
         "jednostka": True, "precyzja": -1, "rozmiar": 16, "gruby": True, "wyrownanie": "l",
         "godziny": 24, "wypelnienie": True, "negacja_alert": True,
+        "tlo": "brak", "promien": 8, "grubosc": 1,
     },
     "czas": {"w": 220, "h": 76, "format": "{HH}:{MM}", "rozmiar": 64, "gruby": True, "wyrownanie": "s"},
     "pogoda": {"w": 184, "h": 88, "encja": ""},
@@ -94,6 +95,8 @@ ELEMENT = vol.Schema(
         vol.Optional("godziny"): vol.All(_INT, vol.In(GODZINY_WYKRESU)),
         vol.Optional("wypelnienie"): bool,
         vol.Optional("negacja_alert"): bool,
+        vol.Optional("kierunek"): vol.In(["poziomo", "pionowo"]),
+        vol.Optional("tlo"): vol.In(["brak", "ramka", "czarne"]),
         vol.Optional("filtr"): _txt(200),
     },
     extra=vol.REMOVE_EXTRA,
@@ -214,6 +217,15 @@ def wykresy(strona: dict) -> set[tuple[str, int]]:
 
 def klucz_wykresu(encja: str, godziny: int) -> str:
     return f"{encja}|{godziny}"
+
+
+def szablony(strona: dict) -> dict[str, str]:
+    """Teksty elementów z szablonem HA ({{ … }} albo {% … %}): id → szablon."""
+    return {
+        el["id"]: el["tekst"]
+        for el in strona.get("elementy", [])
+        if el.get("typ") == "tekst" and ("{{" in str(el.get("tekst", "")) or "{%" in str(el.get("tekst", "")))
+    }
 
 
 def kalendarze(strona: dict) -> set[str]:

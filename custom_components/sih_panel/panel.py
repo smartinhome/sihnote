@@ -22,6 +22,7 @@ from homeassistant.helpers.event import (
     async_track_time_interval,
 )
 from homeassistant.helpers.storage import Store
+from homeassistant.helpers.template import Template
 from homeassistant.util import dt as dt_util
 
 from .const import (
@@ -467,6 +468,18 @@ class PanelManager:
         )
 
     @callback
+    def _szablony(self, strona: dict) -> dict[str, str]:
+        """Szablony HA w elementach Tekst – liczone przy każdym rysowaniu (co minutę i po zmianach)."""
+        wynik: dict[str, str] = {}
+        for el_id, tekst in uklad.szablony(strona).items():
+            try:
+                wynik[el_id] = str(Template(tekst, self.hass).async_render(parse_result=False))
+            except Exception as err:  # noqa: BLE001 – zły szablon nie może zatrzymać panelu
+                _LOGGER.debug("Szablon %s: %s", el_id, err)
+                wynik[el_id] = "błąd szablonu"
+        return wynik
+
+    @callback
     def _snapshot(self, strona: dict | None = None) -> DanePanelu:
         teraz = dt_util.now()
         strona = strona if strona is not None else self.current_page
@@ -487,6 +500,7 @@ class PanelManager:
             domyslna_pogoda=self.weather,
             domyslne_zadania=self.todo,
             kalendarze={k: list(self._kalendarze.get(k, [])) for k in uklad.kalendarze(strona)},
+            teksty=self._szablony(strona),
             historie={
                 uklad.klucz_wykresu(e, g): list(self._historie.get(uklad.klucz_wykresu(e, g), []))
                 for e, g in uklad.wykresy(strona)
