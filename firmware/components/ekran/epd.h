@@ -22,6 +22,7 @@ typedef struct {
     bool    przebieg_otp;// szybkie odświeżanie fabrycznym przebiegiem z OTP zamiast własnego
     uint8_t klatki;      // własny przebieg: klatki 50 Hz sterowania zmienionych pikseli (0 = 15)
     bool    pelne_gx;    // pełne odświeżenie jak GxEPD2 / waveshare: temperatura 0x1A = 0x6E
+    bool    pelne_1etap; // pełne po staremu: obraz od razu przebiegiem pełnym (false = biel, potem obraz szybkim)
     uint16_t przerwij_ms;// test: przerwij pełne odświeżenie resetem kontrolera po tylu ms (0 = nie)
 } epd_ustawienia_t;
 // Działa od następnego odświeżenia.

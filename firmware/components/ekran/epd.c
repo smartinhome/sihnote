@@ -10,6 +10,7 @@
 #include "freertos/task.h"
 #include <stdlib.h>
 #include <string.h>
+#include <string.h>
 
 static const char *TAG = "EPD";
 static spi_device_handle_t s_spi;
@@ -142,6 +143,8 @@ void epd_ustaw(const epd_ustawienia_t *u) {
     ESP_LOGI(TAG, "Koniec przebiegu (EOPT): %s", u->eopt_otp ? "z OTP" : "0x22 – rozładowanie pikseli");
     if (u->przebieg_otp) ESP_LOGI(TAG, "Szybkie odświeżanie: przebieg fabryczny z OTP");
     else ESP_LOGI(TAG, "Szybkie odświeżanie: własny przebieg, %u klatek", u->klatki ? u->klatki : 15);
+    ESP_LOGI(TAG, "Pełne odświeżenie: %s", u->pelne_1etap ? "obraz od razu przebiegiem pełnym"
+                                                         : "biel przebiegiem pełnym, potem obraz szybkim");
     if (u->pelne_gx) ESP_LOGI(TAG, "Pełne odświeżenie: temperatura 0x6E jak GxEPD2");
     if (u->przerwij_ms) ESP_LOGW(TAG, "TEST: pełne odświeżenie przerywane resetem po %u ms", u->przerwij_ms);
     lut_szybki(u->klatki);
@@ -184,6 +187,20 @@ static void pamiec(uint8_t ram, const uint8_t *obraz, bool obrot) {
     for (int y = 0; y < EKRAN_WYS; y += WIERSZY_NA_RAZ) {
         int n = EKRAN_WYS - y < WIERSZY_NA_RAZ ? EKRAN_WYS - y : WIERSZY_NA_RAZ;
         for (int i = 0; i < n; i++) plotno_wiersz(obraz, y + i, obrot, buf + i * EKRAN_WIERSZ);
+        dane(buf, (size_t)n * EKRAN_WIERSZ);
+    }
+    free(buf);
+}
+
+static void pamiec_biel(uint8_t ram) {
+    uint8_t *buf = heap_caps_malloc(EKRAN_WIERSZ * WIERSZY_NA_RAZ, MALLOC_CAP_DMA);
+    if (!buf) { ESP_LOGE(TAG, "Brak pamięci na bufor SPI"); return; }
+    memset(buf, 0xFF, EKRAN_WIERSZ * WIERSZY_NA_RAZ);
+    KD(0x4E, 0x00);
+    KD(0x4F, 0x00, 0x00);
+    komenda(ram);
+    for (int y = 0; y < EKRAN_WYS; y += WIERSZY_NA_RAZ) {
+        int n = EKRAN_WYS - y < WIERSZY_NA_RAZ ? EKRAN_WYS - y : WIERSZY_NA_RAZ;
         dane(buf, (size_t)n * EKRAN_WIERSZ);
     }
     free(buf);
@@ -262,7 +279,7 @@ static bool odswiez_otp(bool tryb2, const uint8_t *lut, const char *opis) {
     return ok;
 }
 
-static void ustawienia_1bit(bool czesciowe) {
+static void ustawienia_1bit(bool czesciowe, bool roznicowe) {
     start();
     KD(0x01, (EKRAN_WYS - 1) & 0xFF, (EKRAN_WYS - 1) >> 8, 0x00);
     KD(0x11, 0x03);                 // X i Y rosnąco
@@ -271,7 +288,7 @@ static void ustawienia_1bit(bool czesciowe) {
         KD(0x3C, 0x80);             // ramka bez zmian
         // Docisk: zawartość RAM 0x26 odwrócona, kontroler widzi każdy piksel jako
         // zmieniony i steruje także niezmienionym tłem (jak sterownik SSD1683 w ESPHome)
-        if (s_u.roznicowe) KD(0x21, 0x00, 0x00);
+        if (roznicowe) KD(0x21, 0x00, 0x00);
         else               KD(0x21, 0x80, 0x00);
     } else {
         KD(0x3C, 0x05);
@@ -283,14 +300,31 @@ static void ustawienia_1bit(bool czesciowe) {
 uint32_t epd_czas_pelnego(void) { return s_czas_pelnego; }
 
 bool epd_pelne(const uint8_t *nowy, bool obrot) {
-    ustawienia_1bit(false);
+    if (s_u.pelne_1etap) {
+        ustawienia_1bit(false, false);
+        pamiec(0x24, nowy, obrot);
+        pamiec(0x26, nowy, obrot);
+        return odswiez_otp(false, NULL, "pełne");
+    }
+    // Dwa etapy (jak oxymesh, PR #8, i MeshCore): fabryczny przebieg pełny na części
+    // egzemplarzy rysuje obraz szaro i zostawia ziarno na bieli, a przejścia przebiegu
+    // szybkiego są głębokie. 1) pełny przebieg czyści cały ekran do bieli (usuwa ślady),
+    // 2) obraz rysowany przebiegiem szybkim różnicowo od bieli – sterowane są tylko piksele
+    // czarne, tło zostaje białe z etapu 1.
+    ustawienia_1bit(false, false);
+    pamiec_biel(0x24);
+    pamiec_biel(0x26);
+    bool ok = odswiez_otp(false, NULL, "pełne – biel");
+    if (s_u.przerwij_ms) return ok;         // test przerywania dotyczy samego pełnego przebiegu
+    ustawienia_1bit(true, true);
+    pamiec_biel(0x26);
     pamiec(0x24, nowy, obrot);
-    pamiec(0x26, nowy, obrot);
-    return odswiez_otp(false, NULL, "pełne");
+    if (s_u.przebieg_otp) return odswiez_otp(true, NULL, "pełne – obraz (OTP)") && ok;
+    return odswiez_otp(true, s_lut, "pełne – obraz") && ok;
 }
 
 bool epd_czesciowe(const uint8_t *stary, const uint8_t *nowy, bool obrot) {
-    ustawienia_1bit(true);
+    ustawienia_1bit(true, s_u.roznicowe);
     // Różnicowo: RAM 0x26 = obraz na ekranie, sterowane są tylko zmienione piksele.
     // Z dociskiem: 0x26 = nowy obraz odwracany przez 0x21 – patrz ustawienia_1bit.
     pamiec(0x26, s_u.roznicowe ? stary : nowy, obrot);

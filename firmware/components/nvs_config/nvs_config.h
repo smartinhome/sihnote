@@ -25,6 +25,7 @@ typedef struct {
     bool wifi_bez_oszcz;   // radio Wi-Fi bez oszczedzania energii (domyslnie oszczedzanie jak ESPHome)
     uint8_t wifi_moc;      // maks. moc nadajnika w dBm (0 = 20 dBm)
     bool epd_pelne_gx;     // pelne odswiezenie jak GxEPD2: temperatura 0x1A = 0x6E (przebieg z OTP dla 110 st. C)
+    bool epd_pelne_1etap;  // pelne odswiezenie po staremu: obraz od razu przebiegiem pelnym z OTP (domyslnie: biel, potem obraz szybkim)
     uint16_t epd_przerwij_ms; // test: przerwij pelne odswiezenie resetem po tylu ms (0 = nie przerywaj)
 } sih_config_t;
 

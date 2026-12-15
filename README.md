@@ -52,6 +52,7 @@ Na stronie modułu (Ekran → Ustawienia panelu) można zmienić:
 - **przebieg szybkiego odświeżania**: własny bez błysku (domyślnie) albo fabryczny z panelu;
 - **siłę własnego przebiegu**: od 8 do 40 klatek. Więcej daje pełniejszą czerń i biel kosztem czasu;
 - **rozładowanie pikseli** po odświeżeniu: domyślnie włączone;
+- **pełne odświeżenie: biel, potem obraz** (domyślnie włączone): pełny przebieg czyści ekran do bieli, a obraz rysuje się szybkim przebiegiem różnicowo od bieli. Fabryczny pełny przebieg na części egzemplarzy zostawia na bieli drobne ziarno, a przejścia szybkiego są głębokie (jak w [oxymesh PR #8](https://github.com/tduh42/oxymesh/pull/8)). Wyłączenie wraca do rysowania obrazu od razu przebiegiem pełnym
 - **pełne odświeżenie jak GxEPD2**: temperatura `0x1A 0x6E` przed wczytaniem przebiegu, jak w GxEPD2
   i sterowniku waveshare w ESPHome. W nowszych panelach GDEY042T81 daje czystszą biel;
 - **szybkie odświeżanie**: docisk wszystkich pikseli albo tylko zmienione piksele;
