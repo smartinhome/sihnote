@@ -108,7 +108,7 @@ void app_main(void) {
                                      .roznicowe = k->epd_roznicowe, .temp = k->epd_temp,
                                      .sen = k->epd_sen, .eopt_otp = k->epd_eopt_otp,
                                      .przebieg_otp = k->epd_przebieg_otp, .klatki = k->epd_klatki,
-                                     .pelne_gx = k->epd_pelne_gx },
+                                     .pelne_gx = k->epd_pelne_gx, .przerwij_ms = k->epd_przerwij_ms },
                 k->epd_pelne_co, false);
     ekran_init(&piny, nvs_config_ptr()->obrot);
     xTaskCreate(przycisk_task, "przycisk", 3072, NULL, 5, NULL);

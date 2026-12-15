@@ -22,12 +22,15 @@ typedef struct {
     bool    przebieg_otp;// szybkie odświeżanie fabrycznym przebiegiem z OTP zamiast własnego
     uint8_t klatki;      // własny przebieg: klatki 50 Hz sterowania zmienionych pikseli (0 = 15)
     bool    pelne_gx;    // pełne odświeżenie jak GxEPD2 / waveshare: temperatura 0x1A = 0x6E
+    uint16_t przerwij_ms;// test: przerwij pełne odświeżenie resetem kontrolera po tylu ms (0 = nie)
 } epd_ustawienia_t;
 // Działa od następnego odświeżenia.
 void epd_ustaw(const epd_ustawienia_t *u);
 
 // Pełne odświeżenie obrazem 1-bit (mignięcie, czyści ślady poprzednich obrazów)
 bool epd_pelne(const uint8_t *nowy, bool obrot);
+// Czas trwania wyświetlania przy ostatnim pełnym odświeżeniu bez przerywania (ms, 0 = brak pomiaru)
+uint32_t epd_czas_pelnego(void);
 // Szybkie odświeżenie bez mignięcia. stary = obraz na ekranie (tryb różnicowy);
 // w trybie docisku każdy piksel jest sterowany do swojego koloru.
 bool epd_czesciowe(const uint8_t *stary, const uint8_t *nowy, bool obrot);

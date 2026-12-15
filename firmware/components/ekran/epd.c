@@ -54,6 +54,7 @@ static const uint8_t LUT_SZARY[227] = {
 #define VS_CZERN    0x40
 #define VS_BIEL     0x80
 static uint8_t s_lut[LUT_BAJTY];
+static uint32_t s_czas_pelnego;         // ms wyświetlania przy ostatnim pełnym bez przerywania
 
 static void lut_szybki(uint8_t klatki) {
     static const uint8_t zmiana[5]  = { 0, 0, VS_CZERN, VS_BIEL, 0 };
@@ -142,6 +143,7 @@ void epd_ustaw(const epd_ustawienia_t *u) {
     if (u->przebieg_otp) ESP_LOGI(TAG, "Szybkie odświeżanie: przebieg fabryczny z OTP");
     else ESP_LOGI(TAG, "Szybkie odświeżanie: własny przebieg, %u klatek", u->klatki ? u->klatki : 15);
     if (u->pelne_gx) ESP_LOGI(TAG, "Pełne odświeżenie: temperatura 0x6E jak GxEPD2");
+    if (u->przerwij_ms) ESP_LOGW(TAG, "TEST: pełne odświeżenie przerywane resetem po %u ms", u->przerwij_ms);
     lut_szybki(u->klatki);
 }
 
@@ -236,7 +238,24 @@ static bool odswiez_otp(bool tryb2, const uint8_t *lut, const char *opis) {
         dane(lut, LUT_BAJTY);
     }
     sekwencja(tryb2 ? 0xCF : 0xC7);         // napięcia, wyświetl, wyłącz napięcia i zegar
-    ok = czekaj(20000) && ok;
+    int64_t t_wysw = esp_timer_get_time();
+    if (!tryb2 && s_u.przerwij_ms) {
+        // TEST: to samo co wyjęcie wtyczki w trakcie odświeżenia. Reset kontrolera zatrzymuje
+        // przetwornicę i przebieg, piksele zostają takie, jakie są w tej chwili. RST zostaje
+        // w stanie niskim aż do następnego odświeżenia (start() i tak robi reset).
+        while (gpio_get_level(s_p.busy) &&
+               esp_timer_get_time() - t_wysw < (int64_t)s_u.przerwij_ms * 1000)
+            vTaskDelay(1);
+        if (gpio_get_level(s_p.busy)) {
+            gpio_set_level(s_p.rst, 0);
+            ESP_LOGW(TAG, "%s: przerwane resetem po %u ms", opis, s_u.przerwij_ms);
+            return ok;
+        }
+        ESP_LOGW(TAG, "%s: skończyło się przed %u ms – nie było czego przerywać", opis, s_u.przerwij_ms);
+    } else {
+        ok = czekaj(20000) && ok;
+        if (!tryb2 && ok) s_czas_pelnego = (uint32_t)((esp_timer_get_time() - t_wysw) / 1000);
+    }
     koniec();
     ESP_LOGI(TAG, "%s: %s w %lld ms", opis, ok ? "gotowe" : "PRZERWANE",
              (long long)((esp_timer_get_time() - t0) / 1000));
@@ -260,6 +279,8 @@ static void ustawienia_1bit(bool czesciowe) {
     }
     okno();
 }
+
+uint32_t epd_czas_pelnego(void) { return s_czas_pelnego; }
 
 bool epd_pelne(const uint8_t *nowy, bool obrot) {
     ustawienia_1bit(false);
