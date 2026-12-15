@@ -30,7 +30,7 @@ from .render import (
     poziom_wifi,
     stopnie,
 )
-from .uklad import wartosc
+from .uklad import klucz_wykresu, wartosc
 
 # ── Wartości encji po polsku ─────────────────────────────────────────────────
 STANY_PL = {
@@ -150,6 +150,10 @@ def _encja(c: Plotno, el: dict, d: DanePanelu) -> None:
     x0, y0, w, h = el["x"], el["y"], el["w"], el["h"]
     ym = _srodek_y(el)
 
+    if styl == "wykres":
+        _encja_wykres(c, el, d, st, tekst_w, znak, etykieta, f)
+        return
+
     if styl == "kafel":
         f_et = font_tekst(16 if h >= 56 else 12)
         rz_et = 16 if h >= 56 else 12
@@ -180,6 +184,89 @@ def _encja(c: Plotno, el: dict, d: DanePanelu) -> None:
     # styl „wartosc”: sama wartość (z ikoną po lewej)
     x, a = _x({**el, "x": xx, "w": x0 + w - xx}, wyr)
     c.tekst((x, ym), c.przytnij(tekst_w, f, x0 + w - xx), f, anchor=a + "m")
+
+
+def _encja_wykres(c: Plotno, el: dict, d: DanePanelu, st: StanEncji | None, tekst_w: str,
+                  znak: str | None, etykieta: str, f) -> None:
+    """Jak kafelek HA z wykresem: ikona i nazwa, pod nimi wartość, na dole wykres historii."""
+    x0, y0, w, h = el["x"], el["y"], el["w"], el["h"]
+    rz_et = 16 if h >= 64 else 12
+    f_et = font_tekst(rz_et, True)
+    y_et = y0 + rz_et // 2 + 1
+    xx = x0
+    if znak:
+        c.tekst((x0, y_et), znak, font_ikony(rz_et + 6), anchor="lm")
+        xx += rz_et + 10
+    c.tekst((xx, y_et), c.przytnij(etykieta, f_et, x0 + w - xx), f_et, anchor="lm")
+    yv = y0 + rz_et + 4
+    box = c.d.textbbox((xx, yv), tekst_w, font=f, anchor="la")
+    c.tekst((xx, yv), c.przytnij(tekst_w, f, x0 + w - xx), f, anchor="la")
+    _wykres(c, el, d, st, x0, box[3] + 5, x0 + w - 1, y0 + h - 1)
+
+
+def _wykres(c: Plotno, el: dict, d: DanePanelu, st: StanEncji | None, xa: int, ya: int, xb: int, yb: int) -> None:
+    if yb - ya < 10 or xb - xa < 10:
+        return
+    godziny = int(wartosc(el, "godziny"))
+    teraz = d.teraz.timestamp()
+    t0 = teraz - godziny * 3600
+    punkty = [p for p in d.historie.get(klucz_wykresu(wartosc(el, "encja") or "", godziny), []) if p[0] <= teraz]
+    try:
+        if st is not None:
+            punkty.append((teraz, float(st.stan)))
+    except (TypeError, ValueError):
+        pass
+    if not punkty:
+        c.tekst(((xa + xb) // 2, (ya + yb) // 2), "brak historii", font_tekst(12), anchor="mm")
+        return
+    # Wartość w każdej kolumnie pikseli: średnia punktów z jej przedziału czasu, a bez punktów –
+    # ostatnia znana (stan trwa do następnej zmiany)
+    szer = xb - xa + 1
+    kolumny: list[float | None] = []
+    i, ostatnia = 0, None
+    while i < len(punkty) and punkty[i][0] < t0:
+        ostatnia = punkty[i][1]
+        i += 1
+    for k in range(szer):
+        koniec = t0 + (k + 1) * (teraz - t0) / szer
+        suma, n = 0.0, 0
+        while i < len(punkty) and punkty[i][0] <= koniec:
+            suma += punkty[i][1]
+            n += 1
+            ostatnia = punkty[i][1]
+            i += 1
+        kolumny.append(suma / n if n else ostatnia)
+    wart = [v for v in kolumny if v is not None]
+    if not wart:
+        return
+    # Lekkie wygładzenie jak w HA (średnia z 5 kolumn)
+    gladkie: list[float | None] = []
+    for k, v in enumerate(kolumny):
+        okno = [x for x in kolumny[max(0, k - 2):k + 3] if x is not None]
+        gladkie.append(sum(okno) / len(okno) if v is not None and okno else None)
+    lo, hi = min(wart), max(wart)
+    if hi - lo < 1e-9:
+        lo, hi = lo - 1, hi + 1
+    zapas = (hi - lo) * 0.1
+    lo, hi = lo - zapas, hi + zapas
+    wys = yb - ya - 2
+
+    def y_od(v: float) -> int:
+        return int(round(yb - 1 - (v - lo) / (hi - lo) * wys))
+
+    linia = [(xa + k, y_od(v)) for k, v in enumerate(gladkie) if v is not None]
+    if wartosc(el, "wypelnienie"):
+        # Jasnoszare wypełnienie pod linią: rzadkie kropki (1 z 4 pikseli) – zostaje
+        # czarno-białe, więc działa z szybkim odświeżaniem
+        px = c.img.load()
+        for x, y in linia:
+            for yy in range(y + 3, yb + 1):
+                if x % 2 == 0 and yy % 2 == 0:
+                    px[x, yy] = BLACK
+    if len(linia) > 1:
+        c.d.line(linia, fill=BLACK, width=2, joint="curve")
+    else:
+        c.d.point(linia, fill=BLACK)
 
 
 def formatuj_czas(fmt: str, d: DanePanelu) -> str:

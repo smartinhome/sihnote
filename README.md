@@ -156,6 +156,7 @@ z e-papierem piksel w piksel.
 | Zegar / data | format z polami `{HH} {MM} {D} {DD} {MC} {RRRR} {dzien} {miesiaca} {miesiac}` |
 | Pogoda | stan „…, potem …” i zakres temperatur na dziś |
 | Lista zadań | pozycje do zrobienia z encji `todo` |
+| Encja – styl „wykres” | jak kafelek HA z wykresem: ikona i nazwa, wartość, a pod nimi wykres historii z recordera (1 h – tydzień) z jasnoszarym wypełnieniem z kropek – obraz zostaje czarno-biały, więc działa szybkie odświeżanie |
 | Kalendarz | wydarzenia z encji `calendar`: **za ile dni** (najbliższy termin każdego rodzaju, np. „Plastik … za 3 dni” – do wywozu śmieci), **lista** najbliższych wydarzeń z datą albo **siatka miesiąca** (dziś w czarnym polu, dni z wydarzeniami podkreślone). Filtr słów (np. `plastik, papier`) zawęża wydarzenia |
 | Ikona, Linia, Prostokąt | grafika (ikony Material Design po nazwie) |
 | Sygnał Wi-Fi, Kropki stron | stan modułu |

@@ -3,6 +3,7 @@
   "name": "SIH Note",
   "after_dependencies": [
     "calendar",
+    "recorder",
     "todo",
     "weather"
   ],
@@ -22,7 +23,7 @@
   "requirements": [
     "Pillow"
   ],
-  "version": "0.5.0",
+  "version": "0.6.0",
   "zeroconf": [
     "_sihnote._tcp.local."
   ]

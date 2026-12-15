@@ -63,6 +63,19 @@ def _wywozy() -> list:
 
 
 KALENDARZE = {"calendar.wywoz_smieci": _wywozy()}
+
+
+def _historia(encja: str, godziny: int) -> list:
+    import math
+    teraz = datetime.now().timestamp()
+    baza = float(STANY[encja].stan) if encja in STANY else 20.0
+    n = 200
+    return [(teraz - godziny * 3600 + k * godziny * 3600 / n,
+             baza + 2.5 * math.sin(k / 18) + (8 if 150 < k < 165 else 0)) for k in range(n)]
+
+
+def historie(strona: dict) -> dict:
+    return {uklad.klucz_wykresu(e, g): _historia(e, g) for e, g in uklad.wykresy(strona)}
 POGODA = render.Pogoda(stan="cloudy", potem="rainy", temp=2.4, dzis_max=3, dzis_min=-1)
 
 stan = {"strony": uklad.waliduj([uklad.szablon_pulpit("Mielec"), uklad.strona_wbudowana("test")]), "biezaca": 0}
@@ -79,7 +92,7 @@ def dane(strona: dict) -> render.DanePanelu:
         strona=akt.index(strona["id"]) if strona["id"] in akt else 0, stron=len(akt),
         stany=STANY, pogody={"weather.forecast_dom": POGODA}, listy={"todo.lista_zakupow": ZADANIA},
         domyslna_pogoda="weather.forecast_dom", domyslne_zadania="todo.lista_zakupow",
-        kalendarze=KALENDARZE,
+        kalendarze=KALENDARZE, historie=historie(strona),
     )
 
 

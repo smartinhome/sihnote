@@ -80,6 +80,8 @@ class DanePanelu:
     domyslna_pogoda: str | None = None
     domyslne_zadania: str | None = None
     kalendarze: dict[str, list[Wydarzenie]] = field(default_factory=dict)
+    # Historia do wykresów: „encja|godziny” → [(czas unix, wartość)] rosnąco
+    historie: dict[str, list[tuple[float, float]]] = field(default_factory=dict)
 
 
 # ── Słowniki ─────────────────────────────────────────────────────────────────

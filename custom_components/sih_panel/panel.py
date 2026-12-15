@@ -85,6 +85,7 @@ class PanelManager:
         self._todo_unsub: CALLBACK_TYPE | None = None
         self._kalendarze: dict[str, list[Wydarzenie]] = {}                # encja calendar → wydarzenia
         self._kal_unsub: CALLBACK_TYPE | None = None
+        self._historie: dict[str, list[tuple[float, float]]] = {}       # „encja|godziny” → punkty
         self._encje_unsub: CALLBACK_TYPE | None = None   # stany encji z bieżącej strony
         self._zmiana_cancel: CALLBACK_TYPE | None = None
         self._ostatnia_zmiana = 0.0                       # time.monotonic() ostatniej wysyłki po zmianie
@@ -110,6 +111,7 @@ class PanelManager:
         self._unsub.append(async_track_time_interval(hass, self._refresh_forecast, timedelta(minutes=30)))
         self._unsub.append(async_track_time_interval(hass, self._refresh_todo, timedelta(minutes=10)))
         self._unsub.append(async_track_time_interval(hass, self._refresh_calendars, timedelta(minutes=30)))
+        self._unsub.append(async_track_time_interval(hass, self._refresh_histories, timedelta(minutes=5)))
         # Po północy nowy zakres dni (siatka miesiąca, „za ile dni”)
         self._unsub.append(async_track_time_change(hass, self._po_polnocy, hour=0, minute=0, second=5))
         self._subscribe_todo()
@@ -118,6 +120,7 @@ class PanelManager:
         await self._refresh_forecast()
         await self._refresh_todo()
         await self._refresh_calendars()
+        await self._refresh_histories()
         await self.async_render()
         if self.klient:
             # Po połączeniu (_on_polaczenie) od razu wysyłamy obraz
@@ -235,6 +238,15 @@ class PanelManager:
             await self._refresh_list(t)
         for k in self._calendars(strony) - self._kalendarze.keys():
             await self._refresh_calendar(k)
+        for encja, godz in self._charts(strony):
+            if uklad.klucz_wykresu(encja, godz) not in self._historie:
+                await self._refresh_history(encja, godz)
+
+    def _charts(self, strony: list[dict]) -> set[tuple[str, int]]:
+        wynik: set[tuple[str, int]] = set()
+        for s in strony:
+            wynik |= uklad.wykresy(s)
+        return wynik
 
     def _calendars(self, strony: list[dict]) -> set[str]:
         wynik: set[str] = set()
@@ -353,6 +365,44 @@ class PanelManager:
                 wynik.append(Wydarzenie(tytul, t0.date(), max(k, t0.date()) + timedelta(days=1), f"{t0:%H:%M}"))
         self._kalendarze[encja] = wynik
 
+    async def _refresh_history(self, encja: str, godziny: int) -> None:
+        """Historia liczbowa encji z recordera, zredukowana do ~400 punktów."""
+        try:
+            from homeassistant.components.recorder import get_instance, history
+        except ImportError:
+            return
+        teraz = dt_util.utcnow()
+        start = teraz - timedelta(hours=godziny)
+        try:
+            stany = await get_instance(self.hass).async_add_executor_job(
+                lambda: history.state_changes_during_period(
+                    self.hass, start, teraz, encja, no_attributes=True, include_start_time_state=True,
+                )
+            )
+        except Exception as err:  # noqa: BLE001 – brak recordera / encji nie może zatrzymać panelu
+            _LOGGER.debug("Historia %s niedostępna: %s", encja, err)
+            return
+        punkty: list[tuple[float, float]] = []
+        for s in stany.get(encja, []):
+            try:
+                v = float(s.state)
+            except (TypeError, ValueError):
+                continue
+            punkty.append((max(s.last_changed.timestamp(), start.timestamp()), v))
+        # Redukcja: średnie w 400 przedziałach czasu (wykres ma najwyżej 400 kolumn)
+        if len(punkty) > 400:
+            krok = godziny * 3600 / 400
+            t0 = start.timestamp()
+            kosze: dict[int, list[float]] = {}
+            for t, v in punkty:
+                kosze.setdefault(int((t - t0) // krok), []).append(v)
+            punkty = [(t0 + (k + 0.5) * krok, sum(vs) / len(vs)) for k, vs in sorted(kosze.items())]
+        self._historie[uklad.klucz_wykresu(encja, godziny)] = punkty
+
+    async def _refresh_histories(self, _now: datetime | None = None) -> None:
+        for encja, godz in self._charts(self.strony):
+            await self._refresh_history(encja, godz)
+
     async def _refresh_calendars(self, _now: datetime | None = None) -> None:
         for encja in self._calendars(self.strony):
             await self._refresh_calendar(encja)
@@ -437,6 +487,10 @@ class PanelManager:
             domyslna_pogoda=self.weather,
             domyslne_zadania=self.todo,
             kalendarze={k: list(self._kalendarze.get(k, [])) for k in uklad.kalendarze(strona)},
+            historie={
+                uklad.klucz_wykresu(e, g): list(self._historie.get(uklad.klucz_wykresu(e, g), []))
+                for e, g in uklad.wykresy(strona)
+            },
         )
 
     # ── Render i wysyłka ────────────────────────────────────────────────────

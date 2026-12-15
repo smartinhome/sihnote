@@ -24,7 +24,8 @@ from .render import HEIGHT, WIDTH
 
 TYPY = ("tekst", "encja", "czas", "pogoda", "zadania", "kalendarz", "ikona", "linia", "prostokat", "wifi", "kropki")
 WIDOKI_KALENDARZA = ("dni", "lista", "miesiac")
-STYLE_ENCJI = ("wartosc", "wiersz", "kafel")
+STYLE_ENCJI = ("wartosc", "wiersz", "kafel", "wykres")
+GODZINY_WYKRESU = (1, 3, 6, 12, 24, 48, 72, 168)
 WBUDOWANE = {"test": "Strona testowa: grafika w 4 odcieniach"}
 ROZMIARY = (12, 16, 21, 28, 36, 48, 64, 80, 96, 124)
 FORMATY_CZASU = (
@@ -44,6 +45,7 @@ DOMYSLNE: dict[str, dict[str, Any]] = {
     "encja": {
         "w": 184, "h": 24, "encja": "", "atrybut": "", "styl": "wiersz", "etykieta": "", "ikona": "",
         "jednostka": True, "precyzja": -1, "rozmiar": 16, "gruby": True, "wyrownanie": "l",
+        "godziny": 24, "wypelnienie": True,
     },
     "czas": {"w": 220, "h": 76, "format": "{HH}:{MM}", "rozmiar": 64, "gruby": True, "wyrownanie": "s"},
     "pogoda": {"w": 184, "h": 88, "encja": ""},
@@ -89,6 +91,8 @@ ELEMENT = vol.Schema(
         vol.Optional("wypelniony"): bool,
         vol.Optional("promien"): vol.All(_INT, vol.Range(min=0, max=150)),
         vol.Optional("widok"): vol.In(WIDOKI_KALENDARZA),
+        vol.Optional("godziny"): vol.All(_INT, vol.In(GODZINY_WYKRESU)),
+        vol.Optional("wypelnienie"): bool,
         vol.Optional("filtr"): _txt(200),
     },
     extra=vol.REMOVE_EXTRA,
@@ -196,6 +200,19 @@ def zrodla(strona: dict) -> tuple[set[str], set[str], set[str]]:
         elif typ == "zadania":
             listy.add(el.get("encja") or "")
     return encje, pogody, listy
+
+
+def wykresy(strona: dict) -> set[tuple[str, int]]:
+    """(encja, godziny) dla encji w stylu „wykres” – historia do pobrania z HA."""
+    return {
+        (el["encja"], int(wartosc(el, "godziny")))
+        for el in strona.get("elementy", [])
+        if el.get("typ") == "encja" and el.get("styl") == "wykres" and el.get("encja")
+    }
+
+
+def klucz_wykresu(encja: str, godziny: int) -> str:
+    return f"{encja}|{godziny}"
 
 
 def kalendarze(strona: dict) -> set[str]:

@@ -39,6 +39,8 @@ const POLA = {
     ["rozmiar", "rozmiar", "Rozmiar wartości"],
     ["gruby", "bool", "Pogrubiona wartość"],
     ["wyrownanie", "wyr", "Wyrównanie wartości"],
+    ["godziny", "godziny", "Wykres: zakres historii", "wykres"],
+    ["wypelnienie", "bool", "Wykres: jasnoszare wypełnienie pod linią", "wykres"],
   ],
   czas: [
     ["format", "format", "Format"],
@@ -72,7 +74,8 @@ const POLA = {
 };
 
 const WYROWNANIE = [["l", "do lewej"], ["s", "do środka"], ["p", "do prawej"]];
-const STYLE = [["wiersz", "Wiersz: nazwa … wartość"], ["kafel", "Kafel: nazwa nad dużą wartością"], ["wartosc", "Sama wartość"]];
+const STYLE = [["wiersz", "Wiersz: nazwa … wartość"], ["kafel", "Kafel: nazwa nad dużą wartością"], ["wykres", "Wykres: nazwa, wartość i wykres historii (jak kafelek HA)"], ["wartosc", "Sama wartość"]];
+const GODZINY = [[1, "1 godzina"], [3, "3 godziny"], [6, "6 godzin"], [12, "12 godzin"], [24, "24 godziny"], [48, "2 dni"], [72, "3 dni"], [168, "tydzień"]];
 const WIDOKI = [["dni", "Za ile dni (np. wywóz śmieci)"], ["lista", "Najbliższe wydarzenia z datą"], ["miesiac", "Siatka miesiąca"]];
 const PRECYZJA = [[-1, "automatycznie"], [0, "0"], [1, "1"], [2, "2"], [3, "3"]];
 const POMOC_CZASU = "{HH} godz · {MM} min · {D}/{DD} dzień · {MC} miesiąc · {RRRR} rok · {dzien} nazwa dnia · {miesiaca} / {miesiac} nazwa miesiąca";
@@ -630,7 +633,8 @@ class SihPanelEditor extends HTMLElement {
       </div>
       <div class="siatka4">${["x", "y", "w", "h"].map((p) =>
         `<label><span>${{ x: "X", y: "Y", w: "Szer.", h: "Wys." }[p]}</span><input type="number" data-poz="${p}" value="${el[p]}"></label>`).join("")}</div>
-      ${pola.map(([pole, rodzaj, etyk]) => this._pole(el, pole, rodzaj, etyk)).join("")}`;
+      ${pola.filter(([, , , styl]) => !styl || this._wart(el, "styl") === styl)
+        .map(([pole, rodzaj, etyk]) => this._pole(el, pole, rodzaj, etyk)).join("")}`;
     prawa.querySelectorAll("button[data-a]").forEach((b) => b.addEventListener("click", () => {
       ({ dup: () => this._duplikuj(), gora: () => this._kolejnosc(true), dol: () => this._kolejnosc(false), usun: () => this._usunElement() })[b.dataset.a]();
     }));
@@ -662,6 +666,8 @@ class SihPanelEditor extends HTMLElement {
       wej = sel([[12, "12 px"], [16, "16 px"]]);
     } else if (rodzaj === "rozmiar_kal") {
       wej = sel([[12, "12 px"], [16, "16 px"], [21, "21 px"]]);
+    } else if (rodzaj === "godziny") {
+      wej = sel(GODZINY);
     } else if (rodzaj === "widok") {
       wej = sel(WIDOKI);
     } else if (rodzaj === "wyr") {
@@ -703,7 +709,7 @@ class SihPanelEditor extends HTMLElement {
       if (rodzaj === "int") return Math.round(Number(inp.value) || 0);
       if (inp.tagName === "SELECT") {
         const v = inp.value;
-        return ["rozmiar", "rozmiar_maly", "rozmiar_kal", "precyzja"].includes(rodzaj) ? Number(v) : v;
+        return ["rozmiar", "rozmiar_maly", "rozmiar_kal", "precyzja", "godziny"].includes(rodzaj) ? Number(v) : v;
       }
       return inp.value;
     };
