@@ -39,6 +39,7 @@ const POLA = {
     ["rozmiar", "rozmiar", "Rozmiar wartości"],
     ["gruby", "bool", "Pogrubiona wartość"],
     ["wyrownanie", "wyr", "Wyrównanie wartości"],
+    ["negacja_alert", "bool", "Alert (meteoalarm, dym, zalanie…): białe na czarnym"],
     ["godziny", "godziny", "Wykres: zakres historii", "wykres"],
     ["wypelnienie", "bool", "Wykres: jasnoszare wypełnienie pod linią", "wykres"],
   ],

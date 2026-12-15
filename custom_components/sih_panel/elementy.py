@@ -9,6 +9,8 @@ from __future__ import annotations
 from collections.abc import Callable
 from datetime import date, timedelta
 
+from PIL import ImageChops
+
 from . import ikony
 from .render import (
     BLACK,
@@ -49,7 +51,44 @@ BINARNE_PL = {  # klasa: (włączony, wyłączony)
     "moisture": ("mokro", "sucho"), "smoke": ("dym!", "ok"), "gas": ("gaz!", "ok"),
     "battery": ("niski", "ok"), "connectivity": ("połączony", "rozłączony"), "lock": ("otwarte", "zamknięte"),
     "plug": ("podłączony", "odłączony"), "problem": ("problem", "ok"), "power": ("zasilanie", "brak"),
+    "safety": ("niebezpiecznie", "bezpiecznie"), "carbon_monoxide": ("czad!", "ok"),
+    "heat": ("gorąco", "normalnie"), "cold": ("zimno", "normalnie"), "tamper": ("sabotaż", "ok"),
+    "vibration": ("drgania", "spokój"), "sound": ("dźwięk", "cisza"), "light": ("jasno", "ciemno"),
+    "running": ("pracuje", "stoi"), "update": ("aktualizacja", "aktualne"),
+    "battery_charging": ("ładuje", "nie ładuje"),
 }
+# Klasy, dla których „on” to alarm – element może się wtedy odwrócić (białe na czarnym)
+KLASY_ALARMOWE = {"safety", "smoke", "gas", "carbon_monoxide", "moisture", "problem", "tamper", "heat", "cold"}
+
+# ── MeteoAlarm (IMGW) – opis z kodów, które nie zależą od języka kanału ─────
+METEO_RODZAJ = {
+    "1": "silny wiatr", "2": "śnieg i oblodzenie", "3": "burze", "4": "mgła", "5": "upał",
+    "6": "mróz", "7": "zjawiska na wybrzeżu", "8": "zagrożenie pożarowe", "9": "lawiny",
+    "10": "intensywny deszcz", "12": "powódź", "13": "deszcz i powódź",
+}
+METEO_POZIOM = {"yellow": "Żółte", "orange": "Pomarańczowe", "red": "Czerwone", "green": "Zielone"}
+METEO_KOLOR = {"yellow": "żółty", "orange": "pomarańczowy", "red": "czerwony", "green": "zielony"}
+METEO_SLOWA = {  # pozostałe atrybuty z kanału po angielsku
+    "Minor": "niewielkie", "Moderate": "umiarkowane", "Severe": "groźne", "Extreme": "ekstremalne",
+    "Immediate": "natychmiast", "Expected": "spodziewane", "Future": "w przyszłości", "Past": "minęło",
+    "Observed": "zaobserwowane", "Likely": "prawdopodobne", "Possible": "możliwe", "Unlikely": "mało prawdopodobne",
+    "Alert": "ostrzeżenie", "Update": "aktualizacja", "Cancel": "odwołanie", "Unknown": "nieznane",
+}
+
+
+def ostrzezenie_pl(atr: dict) -> str | None:
+    """„Żółte ostrzeżenie: śnieg i oblodzenie” z awareness_level / awareness_type MeteoAlarm."""
+    if "awareness_type" not in atr:
+        return None
+    poziom = str(atr.get("awareness_level") or "").split(";")
+    rodzaj = str(atr.get("awareness_type") or "").split(";")[0].strip()
+    kolor = poziom[1].strip().lower() if len(poziom) > 1 else ""
+    opis = METEO_RODZAJ.get(rodzaj) or str(atr.get("event") or "")
+    return f"{METEO_POZIOM.get(kolor, '')} ostrzeżenie: {opis}".strip().capitalize()
+
+
+def alert_aktywny(st: StanEncji | None) -> bool:
+    return bool(st and st.domena == "binary_sensor" and st.stan == "on" and st.klasa in KLASY_ALARMOWE)
 BEZ_SPACJI = ("°", "%")
 
 
@@ -70,14 +109,26 @@ def wartosc_encji(st: StanEncji | None, el: dict) -> tuple[str, str]:
     atrybut = wartosc(el, "atrybut")
     precyzja = wartosc(el, "precyzja")
     precyzja = None if precyzja is None or precyzja < 0 else precyzja
+    meteo = ostrzezenie_pl(st.atrybuty)
     if atrybut:
         v = st.atrybuty.get(atrybut)
+        if meteo and atrybut in ("event", "headline"):
+            return meteo, ""
+        if meteo and atrybut == "awareness_type":
+            return METEO_RODZAJ.get(str(v).split(";")[0].strip(), str(v)), ""
+        if meteo and atrybut == "awareness_level":
+            kolor = (str(v).split(";") + ["", ""])[1].strip().lower()
+            return METEO_KOLOR.get(kolor, str(v)), ""
         if v is None:
             return "—", ""
         if isinstance(v, (int, float)) and not isinstance(v, bool):
             return _liczba(float(v), precyzja), ""
+        if meteo and str(v) in METEO_SLOWA:
+            return METEO_SLOWA[str(v)], ""
         return str(v), ""
     stan = st.stan
+    if meteo is not None and stan in ("on", "off"):
+        return (meteo if stan == "on" else "brak ostrzeżeń"), ""
     if st.domena == "binary_sensor" and stan in ("on", "off"):
         para = BINARNE_PL.get(st.klasa or "", ("wł.", "wył."))
         return para[0 if stan == "on" else 1], ""
@@ -140,6 +191,16 @@ def _tekst(c: Plotno, el: dict, d: DanePanelu) -> None:
 
 
 def _encja(c: Plotno, el: dict, d: DanePanelu) -> None:
+    _encja_rysuj(c, el, d)
+    st = d.stany.get(wartosc(el, "encja") or "")
+    if wartosc(el, "negacja_alert") and (alert_aktywny(st) or (st and ostrzezenie_pl(st.atrybuty) and st.stan == "on")):
+        # Alert: cały element białe na czarnym, żeby był widoczny z daleka
+        box = (max(0, el["x"]), max(0, el["y"]), el["x"] + el["w"], el["y"] + el["h"])
+        kawalek = c.img.crop(box)
+        c.img.paste(ImageChops.invert(kawalek.convert("L")).convert(c.img.mode), box[:2])
+
+
+def _encja_rysuj(c: Plotno, el: dict, d: DanePanelu) -> None:
     st = d.stany.get(wartosc(el, "encja") or "")
     v, j = wartosc_encji(st, el)
     tekst_w = _z_jednostka(v, j)

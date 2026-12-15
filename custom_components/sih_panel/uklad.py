@@ -45,7 +45,7 @@ DOMYSLNE: dict[str, dict[str, Any]] = {
     "encja": {
         "w": 184, "h": 24, "encja": "", "atrybut": "", "styl": "wiersz", "etykieta": "", "ikona": "",
         "jednostka": True, "precyzja": -1, "rozmiar": 16, "gruby": True, "wyrownanie": "l",
-        "godziny": 24, "wypelnienie": True,
+        "godziny": 24, "wypelnienie": True, "negacja_alert": True,
     },
     "czas": {"w": 220, "h": 76, "format": "{HH}:{MM}", "rozmiar": 64, "gruby": True, "wyrownanie": "s"},
     "pogoda": {"w": 184, "h": 88, "encja": ""},
@@ -93,6 +93,7 @@ ELEMENT = vol.Schema(
         vol.Optional("widok"): vol.In(WIDOKI_KALENDARZA),
         vol.Optional("godziny"): vol.All(_INT, vol.In(GODZINY_WYKRESU)),
         vol.Optional("wypelnienie"): bool,
+        vol.Optional("negacja_alert"): bool,
         vol.Optional("filtr"): _txt(200),
     },
     extra=vol.REMOVE_EXTRA,

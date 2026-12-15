@@ -85,6 +85,12 @@ _BINARNE = {  # klasa: (ikona włączony, ikona wyłączony)
     "lock": ("lock-open-variant", "lock"),
     "plug": ("power-plug", "power-plug-off"),
     "problem": ("alert-circle", "check-circle"),
+    "safety": ("alert-circle", "check-circle"),
+    "gas": ("alert-circle", "check-circle"),
+    "carbon_monoxide": ("smoke-detector-alert", "smoke-detector"),
+    "heat": ("thermometer-alert", "thermometer"),
+    "cold": ("snowflake-alert", "thermometer"),
+    "tamper": ("alert-circle", "check-circle"),
 }
 _DOMENY = {  # domena: (ikona włączony, ikona wyłączony)
     "light": ("lightbulb-on", "lightbulb-outline"),

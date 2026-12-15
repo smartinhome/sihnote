@@ -45,6 +45,10 @@ STANY: dict[str, S] = {
     "weather.forecast_dom": S("cloudy", "Prognoza dom", domena="weather", atrybuty={"temperature": 2.4, "humidity": 87}),
     "todo.lista_zakupow": S("3", "Lista zakupów", domena="todo"),
     "calendar.wywoz_smieci": S("off", "Wywóz śmieci", domena="calendar"),
+    "binary_sensor.meteoalarm": S("on", "meteoalarm", klasa="safety", domena="binary_sensor", atrybuty={
+        "event": "Yellow snow-ice warning", "severity": "Moderate", "urgency": "Expected",
+        "awareness_level": "2; yellow; Moderate", "awareness_type": "2; snow-ice",
+        "headline": "Yellow Freezing precipitation warning for Poland - Podkarpackie Province Mielecki County"}),
 }
 ZADANIA = ["Mleko", "Chleb", "Wynieść śmieci"]
 
