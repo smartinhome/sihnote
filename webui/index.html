@@ -207,6 +207,7 @@ svg{flex-shrink:0}
         <details class="zaaw"><summary>Ustawienia panelu (zaawansowane)</summary>
           <div class="field"><label for="e-prz">Przebieg szybkiego odświeżania<small>własny działa jak w SIHOS17: zmienia tylko to, co trzeba, bez błysku bieli; fabryczny pochodzi z pamięci panelu</small></label><select class="input" id="e-prz" onchange="panel()"><option value="0">własny – bez błysku</option><option value="1">fabryczny z panelu (błysk bieli)</option></select></div>
           <div class="field"><label for="e-kl">Siła własnego przebiegu<small>dłużej = czerń i biel pełniejsze, ale odświeżenie wolniejsze</small></label><select class="input" id="e-kl" onchange="panel()"><option value="8">8 klatek (0,16 s)</option><option value="10">10 klatek (0,2 s)</option><option value="12">12 klatek (0,24 s)</option><option value="15">15 klatek (0,3 s)</option><option value="20">20 klatek (0,4 s)</option><option value="25">25 klatek (0,5 s)</option><option value="30">30 klatek (0,6 s)</option><option value="40">40 klatek (0,8 s)</option></select></div>
+          <label class="chk"><input type="checkbox" id="e-gx" onchange="panel()"><span>Pełne odświeżenie jak GxEPD2 (temperatura 0x6E)<small>przebieg używany przez bibliotekę GxEPD2 i sterownik waveshare w ESPHome; w nowszych panelach 4,2″ daje czystszą biel</small></span></label>
           <label class="chk"><input type="checkbox" id="e-roz" onchange="panel()"><span>Rozładuj piksele po odświeżeniu (zalecane)<small>tak jak w SIHOS17 i w dokumentacji SSD1683; bez tego napięcie zostaje na pikselach i obraz po chwili szarzeje</small></span></label>
           <label class="chk"><input type="checkbox" id="w-ps" onchange="panel()"><span>Oszczędzanie energii Wi-Fi (zalecane)<small>radio pracujące bez przerwy tuż przy ekranie wywołuje drobne punkty na białym tle; tak jak w ESPHome</small></span></label>
           <div class="field"><label for="w-moc">Moc nadajnika Wi-Fi<small>mniejsza moc to mniej zakłóceń ekranu; zmniejszaj, dopóki sygnał jest dobry</small></label><select class="input" id="w-moc" onchange="panel()"><option value="20">20 dBm (pełna)</option><option value="17">17 dBm</option><option value="15">15 dBm</option><option value="13">13 dBm</option><option value="11">11 dBm</option><option value="8">8 dBm</option><option value="5">5 dBm</option></select></div>
@@ -368,6 +369,7 @@ async function loadStatus(){
   $('e-prod').checked = !!e.producent;
   $('e-sen').checked = !!e.sen;
   $('e-roz').checked = e.rozladowanie !== false;
+  $('e-gx').checked = !!e.pelne_gx;
   $('w-ps').checked = w.oszczedzanie !== false;
   if (document.activeElement !== $('w-moc')) $('w-moc').value = String(w.moc || 20);
   var ak = document.activeElement;
@@ -413,7 +415,7 @@ async function obrot(){
   catch(e) { msg('emsg', 'err', 'Nie udało się: ' + esc(e.message)); }
 }
 async function panel(){
-  try { await post('/api/ekran', { vcom:+$('e-vcom').value, producent:$('e-prod').checked, roznicowe:$('e-tryb').value === '1', temp:+$('e-temp').value, pelne_co:+$('e-pco').value, sen:$('e-sen').checked, rozladowanie:$('e-roz').checked, przebieg_otp:$('e-prz').value === '1', klatki:+$('e-kl').value, wifi_oszczedzanie:$('w-ps').checked, wifi_moc:+$('w-moc').value }); msg('emsg', 'ok', 'Zapisano – pełne odświeżenie za chwilę.'); }
+  try { await post('/api/ekran', { vcom:+$('e-vcom').value, producent:$('e-prod').checked, roznicowe:$('e-tryb').value === '1', temp:+$('e-temp').value, pelne_co:+$('e-pco').value, sen:$('e-sen').checked, rozladowanie:$('e-roz').checked, przebieg_otp:$('e-prz').value === '1', klatki:+$('e-kl').value, wifi_oszczedzanie:$('w-ps').checked, wifi_moc:+$('w-moc').value, pelne_gx:$('e-gx').checked }); msg('emsg', 'ok', 'Zapisano – pełne odświeżenie za chwilę.'); }
   catch(e) { msg('emsg', 'err', 'Nie udało się: ' + esc(e.message)); }
 }
 async function odswiez(){

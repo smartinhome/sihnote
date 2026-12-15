@@ -141,6 +141,7 @@ void epd_ustaw(const epd_ustawienia_t *u) {
     ESP_LOGI(TAG, "Koniec przebiegu (EOPT): %s", u->eopt_otp ? "z OTP" : "0x22 – rozładowanie pikseli");
     if (u->przebieg_otp) ESP_LOGI(TAG, "Szybkie odświeżanie: przebieg fabryczny z OTP");
     else ESP_LOGI(TAG, "Szybkie odświeżanie: własny przebieg, %u klatek", u->klatki ? u->klatki : 15);
+    if (u->pelne_gx) ESP_LOGI(TAG, "Pełne odświeżenie: temperatura 0x6E jak GxEPD2");
     lut_szybki(u->klatki);
 }
 
@@ -210,9 +211,12 @@ static bool odswiez_otp(bool tryb2, const uint8_t *lut, const char *opis) {
     int64_t t0 = esp_timer_get_time();
     sekwencja(tryb2 ? 0xB9 : 0xB1);         // zegar, temperatura z czujnika, przebieg, wyłącz zegar
     bool ok = czekaj(2000);
-    if (s_u.temp) {
+    // Pełne jak GxEPD2 i sterownik waveshare w ESPHome: 0x1A 0x6E wybiera z OTP przebieg,
+    // który w nowszych panelach GDEY042T81 daje czystą biel (forum Arduino, ZinggJM, 2024)
+    uint8_t temp = (!tryb2 && s_u.pelne_gx) ? 0x6E : s_u.temp;
+    if (temp) {
         // Stała temperatura: przebieg dobrany do niej (niższa = dłuższy, mocniejszy)
-        uint8_t t[2] = { s_u.temp, 0x00 };
+        uint8_t t[2] = { temp, 0x00 };
         komenda(0x1A);
         dane(t, 2);
         sekwencja(tryb2 ? 0x99 : 0x91);     // przebieg bez odczytu czujnika

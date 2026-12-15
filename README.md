@@ -52,6 +52,8 @@ Na stronie modułu (Ekran → Ustawienia panelu) można zmienić:
 - **przebieg szybkiego odświeżania**: własny bez błysku (domyślnie) albo fabryczny z panelu;
 - **siłę własnego przebiegu**: od 8 do 40 klatek. Więcej daje pełniejszą czerń i biel kosztem czasu;
 - **rozładowanie pikseli** po odświeżeniu: domyślnie włączone;
+- **pełne odświeżenie jak GxEPD2**: temperatura `0x1A 0x6E` przed wczytaniem przebiegu, jak w GxEPD2
+  i sterowniku waveshare w ESPHome. W nowszych panelach GDEY042T81 daje czystszą biel;
 - **szybkie odświeżanie**: docisk wszystkich pikseli albo tylko zmienione piksele;
 - **temperaturę przebiegu**: dotyczy tylko przebiegu fabrycznego;
 - **częstość pełnego odświeżenia**: od co 5 do co 60 szybkich;

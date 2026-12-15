@@ -24,6 +24,7 @@ typedef struct {
     uint8_t epd_klatki;    // dlugosc wlasnego przebiegu w klatkach 50 Hz (0 = domyslnie 15)
     bool wifi_bez_oszcz;   // radio Wi-Fi bez oszczedzania energii (domyslnie oszczedzanie jak ESPHome)
     uint8_t wifi_moc;      // maks. moc nadajnika w dBm (0 = 20 dBm)
+    bool epd_pelne_gx;     // pelne odswiezenie jak GxEPD2: temperatura 0x1A = 0x6E (przebieg z OTP dla 110 st. C)
 } sih_config_t;
 
 void                nvs_config_init(void);

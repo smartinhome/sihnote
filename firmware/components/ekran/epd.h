@@ -21,6 +21,7 @@ typedef struct {
     bool    eopt_otp;    // nie nadpisuj EOPT (0x3F) – zostaje wartość z przebiegu w OTP
     bool    przebieg_otp;// szybkie odświeżanie fabrycznym przebiegiem z OTP zamiast własnego
     uint8_t klatki;      // własny przebieg: klatki 50 Hz sterowania zmienionych pikseli (0 = 15)
+    bool    pelne_gx;    // pełne odświeżenie jak GxEPD2 / waveshare: temperatura 0x1A = 0x6E
 } epd_ustawienia_t;
 // Działa od następnego odświeżenia.
 void epd_ustaw(const epd_ustawienia_t *u);

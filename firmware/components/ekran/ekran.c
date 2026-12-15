@@ -245,10 +245,11 @@ int ekran_json(char *buf, size_t cap) {
     int64_t temu = s_ostatnie_us ? (esp_timer_get_time() - s_ostatnie_us) / 1000000 : -1;
     return snprintf(buf, cap,
         "\"ekran\":{\"pelnych\":%d,\"szybkich\":%d,\"ostatnie\":%lld,\"szary\":%s,\"ha\":%s,\"obrot\":%s,"
-        "\"vcom\":%u,\"producent\":%s,\"roznicowe\":%s,\"temp\":%u,\"pelne_co\":%d,\"sen\":%s,\"rozladowanie\":%s,\"przebieg_otp\":%s,\"klatki\":%u}",
+        "\"vcom\":%u,\"producent\":%s,\"roznicowe\":%s,\"temp\":%u,\"pelne_co\":%d,\"sen\":%s,\"rozladowanie\":%s,\"przebieg_otp\":%s,\"klatki\":%u,\"pelne_gx\":%s}",
         s_pelnych, s_szybkich, (long long)temu, s_szary ? "true" : "false",
         s_obraz_ha ? "true" : "false", s_obrot ? "true" : "false",
         (unsigned)s_u.vcom, s_u.producent ? "true" : "false", s_u.roznicowe ? "true" : "false",
         (unsigned)s_u.temp, s_pelne_co, s_u.sen ? "true" : "false", s_u.eopt_otp ? "false" : "true",
-        s_u.przebieg_otp ? "true" : "false", (unsigned)(s_u.klatki ? s_u.klatki : 15));
+        s_u.przebieg_otp ? "true" : "false", (unsigned)(s_u.klatki ? s_u.klatki : 15),
+        s_u.pelne_gx ? "true" : "false");
 }
