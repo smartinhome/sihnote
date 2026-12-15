@@ -39,7 +39,7 @@ from .const import (
 from . import uklad
 from .klient import BladModulu, KlientNote, ZlyKlucz
 from .pages import renderuj
-from .render import DanePanelu, Pogoda, StanEncji
+from .render import DanePanelu, Pogoda, StanEncji, Wydarzenie
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -83,6 +83,8 @@ class PanelManager:
         self._prognozy: dict[str, tuple[list[dict], list[dict]]] = {}  # encja → (dzienna, godzinowa)
         self._listy: dict[str, list[str]] = {}                          # encja todo → zadania
         self._todo_unsub: CALLBACK_TYPE | None = None
+        self._kalendarze: dict[str, list[Wydarzenie]] = {}                # encja calendar → wydarzenia
+        self._kal_unsub: CALLBACK_TYPE | None = None
         self._encje_unsub: CALLBACK_TYPE | None = None   # stany encji z bieżącej strony
         self._zmiana_cancel: CALLBACK_TYPE | None = None
         self._ostatnia_zmiana = 0.0                       # time.monotonic() ostatniej wysyłki po zmianie
@@ -107,11 +109,15 @@ class PanelManager:
         self._unsub.append(async_track_time_change(hass, self._on_minute, second=0))
         self._unsub.append(async_track_time_interval(hass, self._refresh_forecast, timedelta(minutes=30)))
         self._unsub.append(async_track_time_interval(hass, self._refresh_todo, timedelta(minutes=10)))
+        self._unsub.append(async_track_time_interval(hass, self._refresh_calendars, timedelta(minutes=30)))
+        # Po północy nowy zakres dni (siatka miesiąca, „za ile dni”)
+        self._unsub.append(async_track_time_change(hass, self._po_polnocy, hour=0, minute=0, second=5))
         self._subscribe_todo()
         self._subscribe_entities()
 
         await self._refresh_forecast()
         await self._refresh_todo()
+        await self._refresh_calendars()
         await self.async_render()
         if self.klient:
             # Po połączeniu (_on_polaczenie) od razu wysyłamy obraz
@@ -150,6 +156,9 @@ class PanelManager:
         if self._todo_unsub:
             self._todo_unsub()
             self._todo_unsub = None
+        if self._kal_unsub:
+            self._kal_unsub()
+            self._kal_unsub = None
         if self._encje_unsub:
             self._encje_unsub()
             self._encje_unsub = None
@@ -224,6 +233,14 @@ class PanelManager:
             await self._refresh_weather(w)
         for t in listy - self._listy.keys():
             await self._refresh_list(t)
+        for k in self._calendars(strony) - self._kalendarze.keys():
+            await self._refresh_calendar(k)
+
+    def _calendars(self, strony: list[dict]) -> set[str]:
+        wynik: set[str] = set()
+        for s in strony:
+            wynik |= uklad.kalendarze(s)
+        return wynik
 
     @callback
     def _subscribe_todo(self) -> None:
@@ -233,6 +250,11 @@ class PanelManager:
         _, _, listy = self._sources(self.strony)
         if listy:
             self._todo_unsub = async_track_state_change_event(self.hass, sorted(listy), self._on_todo_changed)
+        if self._kal_unsub:
+            self._kal_unsub()
+            self._kal_unsub = None
+        if kal := self._calendars(self.strony):
+            self._kal_unsub = async_track_state_change_event(self.hass, sorted(kal), self._on_calendar_changed)
 
     @callback
     def _subscribe_entities(self) -> None:
@@ -294,6 +316,50 @@ class PanelManager:
             return
         items = (resp or {}).get(encja, {}).get("items", []) or []
         self._listy[encja] = [i.get("summary", "") for i in items if i.get("summary")]
+
+    async def _refresh_calendar(self, encja: str) -> None:
+        """Wydarzenia od początku bieżącego miesiąca na ~2 miesiące naprzód."""
+        teraz = dt_util.now()
+        od = teraz.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+        do = teraz.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=70)
+        try:
+            resp = await self.hass.services.async_call(
+                "calendar", "get_events",
+                {"start_date_time": od.isoformat(), "end_date_time": do.isoformat()},
+                target={"entity_id": encja}, blocking=True, return_response=True,
+            )
+        except (HomeAssistantError, ValueError) as err:
+            _LOGGER.debug("Kalendarz %s niedostępny: %s", encja, err)
+            return
+        wynik: list[Wydarzenie] = []
+        for e in (resp or {}).get(encja, {}).get("events", []) or []:
+            start, koniec = str(e.get("start", "")), str(e.get("end", ""))
+            tytul = str(e.get("summary") or "").strip()
+            if not tytul:
+                continue
+            if len(start) == 10:                     # cały dzień: daty, koniec wyłącznie
+                d0 = dt_util.parse_date(start)
+                d1 = dt_util.parse_date(koniec) if len(koniec) == 10 else None
+                if d0 is None:
+                    continue
+                wynik.append(Wydarzenie(tytul, d0, d1 if d1 and d1 > d0 else d0 + timedelta(days=1)))
+            else:
+                t0 = dt_util.parse_datetime(start)
+                t1 = dt_util.parse_datetime(koniec) if koniec else None
+                if t0 is None:
+                    continue
+                t0 = dt_util.as_local(t0)
+                k = dt_util.as_local(t1).date() if t1 else t0.date()
+                wynik.append(Wydarzenie(tytul, t0.date(), max(k, t0.date()) + timedelta(days=1), f"{t0:%H:%M}"))
+        self._kalendarze[encja] = wynik
+
+    async def _refresh_calendars(self, _now: datetime | None = None) -> None:
+        for encja in self._calendars(self.strony):
+            await self._refresh_calendar(encja)
+
+    async def _po_polnocy(self, _now: datetime) -> None:
+        await self._refresh_calendars()
+        await self.async_push()
 
     async def _refresh_todo(self, _now: datetime | None = None) -> None:
         _, _, listy = self._sources(self.strony)
@@ -370,6 +436,7 @@ class PanelManager:
             listy={t: list(self._listy.get(t, [])) for t in listy},
             domyslna_pogoda=self.weather,
             domyslne_zadania=self.todo,
+            kalendarze={k: list(self._kalendarze.get(k, [])) for k in uklad.kalendarze(strona)},
         )
 
     # ── Render i wysyłka ────────────────────────────────────────────────────
@@ -524,6 +591,10 @@ class PanelManager:
 
     # ── Zdarzenia ───────────────────────────────────────────────────────────
     async def _on_minute(self, _now: datetime) -> None:
+        await self.async_push()
+
+    async def _on_calendar_changed(self, event: Event[EventStateChangedData]) -> None:
+        await self._refresh_calendar(event.data["entity_id"])
         await self.async_push()
 
     async def _on_todo_changed(self, event: Event[EventStateChangedData]) -> None:

@@ -12,7 +12,7 @@ Strona szara (4 odcienie) to dwa takie plany po kolei: bit 0 poziomu (pamięć
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import date, datetime
 from functools import lru_cache
 import io
 from pathlib import Path
@@ -55,6 +55,16 @@ class StanEncji:
 
 
 @dataclass
+class Wydarzenie:
+    """Wydarzenie z kalendarza HA (daty lokalne; koniec wyłącznie, jak w HA)."""
+
+    tytul: str
+    start: date
+    koniec: date
+    godzina: str | None = None      # „18:00” dla wydarzeń o godzinie, None = cały dzień
+
+
+@dataclass
 class DanePanelu:
     teraz: datetime
     pogoda: Pogoda = field(default_factory=Pogoda)
@@ -69,6 +79,7 @@ class DanePanelu:
     listy: dict[str, list[str]] = field(default_factory=dict)
     domyslna_pogoda: str | None = None
     domyslne_zadania: str | None = None
+    kalendarze: dict[str, list[Wydarzenie]] = field(default_factory=dict)
 
 
 # ── Słowniki ─────────────────────────────────────────────────────────────────

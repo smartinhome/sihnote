@@ -16,7 +16,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 T0 = time.time()
 AP = "--ap" in sys.argv
-STAN = {"sparowany": not AP and "--wolny" not in sys.argv, "obrot": True, "vcom": 0, "producent": False, "roznicowe": False, "temp": 0, "pelne_co": 30, "sen": False, "rozladowanie": True, "przebieg_otp": False, "klatki": 15, "wifi_oszczedzanie": True, "wifi_moc": 20, "pelne_gx": False, "przerwij_ms": 0, "pelne_ms": 3420, "pelne_biel": True, "pelnych": 3, "szybkich": 41,
+STAN = {"sparowany": not AP and "--wolny" not in sys.argv, "obrot": True, "vcom": 0, "producent": False, "roznicowe": False, "temp": 0, "pelne_co": 30, "sen": False, "rozladowanie": True, "przebieg_otp": False, "klatki": 15, "wifi_oszczedzanie": True, "wifi_moc": 20, "pelne_gx": False, "przerwij_ms": 0, "pelne_ms": 3420, "pelne_biel": True, "temp_czujnik": 27, "temp_przebieg": 42, "pelnych": 3, "szybkich": 41,
         "ostatnie": time.time() - 40, "obraz": time.time() - 40, "upd_auto": True}
 NETS = [
     {"ssid": "Dom", "rssi": -48, "auth": 3, "ch": 6},
@@ -41,7 +41,7 @@ def status() -> dict:
                   "vcom": STAN["vcom"], "producent": STAN["producent"],
                   "roznicowe": STAN["roznicowe"], "temp": STAN["temp"], "pelne_co": STAN["pelne_co"], "sen": STAN["sen"],
                   "rozladowanie": STAN["rozladowanie"], "przebieg_otp": STAN["przebieg_otp"], "klatki": STAN["klatki"], "pelne_gx": STAN["pelne_gx"],
-                  "przerwij_ms": STAN["przerwij_ms"], "pelne_biel": STAN["pelne_biel"], "pelne_ms": STAN["pelne_ms"]},
+                  "przerwij_ms": STAN["przerwij_ms"], "pelne_biel": STAN["pelne_biel"], "temp_czujnik": STAN["temp_czujnik"], "temp_przebieg": STAN["temp_przebieg"], "pelne_ms": STAN["pelne_ms"]},
     }
 
 

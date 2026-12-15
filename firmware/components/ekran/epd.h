@@ -32,6 +32,9 @@ void epd_ustaw(const epd_ustawienia_t *u);
 bool epd_pelne(const uint8_t *nowy, bool obrot);
 // Czas trwania wyświetlania przy ostatnim pełnym odświeżeniu bez przerywania (ms, 0 = brak pomiaru)
 uint32_t epd_czas_pelnego(void);
+// Ostatni odczyt czujnika panelu i temperatura, dla której wybrano przebieg (°C, -128 = brak)
+int epd_temp_czujnik(void);
+int epd_temp_przebieg(void);
 // Szybkie odświeżenie bez mignięcia. stary = obraz na ekranie (tryb różnicowy);
 // w trybie docisku każdy piksel jest sterowany do swojego koloru.
 bool epd_czesciowe(const uint8_t *stary, const uint8_t *nowy, bool obrot);

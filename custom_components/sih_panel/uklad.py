@@ -22,7 +22,8 @@ import voluptuous as vol
 
 from .render import HEIGHT, WIDTH
 
-TYPY = ("tekst", "encja", "czas", "pogoda", "zadania", "ikona", "linia", "prostokat", "wifi", "kropki")
+TYPY = ("tekst", "encja", "czas", "pogoda", "zadania", "kalendarz", "ikona", "linia", "prostokat", "wifi", "kropki")
+WIDOKI_KALENDARZA = ("dni", "lista", "miesiac")
 STYLE_ENCJI = ("wartosc", "wiersz", "kafel")
 WBUDOWANE = {"test": "Strona testowa: grafika w 4 odcieniach"}
 ROZMIARY = (12, 16, 21, 28, 36, 48, 64, 80, 96, 124)
@@ -47,6 +48,7 @@ DOMYSLNE: dict[str, dict[str, Any]] = {
     "czas": {"w": 220, "h": 76, "format": "{HH}:{MM}", "rozmiar": 64, "gruby": True, "wyrownanie": "s"},
     "pogoda": {"w": 184, "h": 88, "encja": ""},
     "zadania": {"w": 170, "h": 84, "encja": "", "rozmiar": 16},
+    "kalendarz": {"w": 184, "h": 84, "encja": "", "widok": "dni", "filtr": "", "rozmiar": 16},
     "ikona": {"w": 32, "h": 32, "ikona": "mdi:home", "wyrownanie": "s"},
     "linia": {"w": 120, "h": 1, "grubosc": 1},
     "prostokat": {"w": 100, "h": 60, "grubosc": 1, "wypelniony": False, "promien": 0},
@@ -86,6 +88,8 @@ ELEMENT = vol.Schema(
         vol.Optional("grubosc"): vol.All(_INT, vol.Range(min=1, max=20)),
         vol.Optional("wypelniony"): bool,
         vol.Optional("promien"): vol.All(_INT, vol.Range(min=0, max=150)),
+        vol.Optional("widok"): vol.In(WIDOKI_KALENDARZA),
+        vol.Optional("filtr"): _txt(200),
     },
     extra=vol.REMOVE_EXTRA,
 )
@@ -192,3 +196,8 @@ def zrodla(strona: dict) -> tuple[set[str], set[str], set[str]]:
         elif typ == "zadania":
             listy.add(el.get("encja") or "")
     return encje, pogody, listy
+
+
+def kalendarze(strona: dict) -> set[str]:
+    """Kalendarze, których strona potrzebuje."""
+    return {el["encja"] for el in strona.get("elementy", []) if el.get("typ") == "kalendarz" and el.get("encja")}

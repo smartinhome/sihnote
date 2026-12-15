@@ -11,6 +11,7 @@ const TYPY = {
   czas: ["Zegar / data", "mdi:clock-outline"],
   pogoda: ["Pogoda", "mdi:weather-partly-cloudy"],
   zadania: ["Lista zadań", "mdi:format-list-bulleted"],
+  kalendarz: ["Kalendarz", "mdi:calendar-month-outline"],
   ikona: ["Ikona", "mdi:emoticon-outline"],
   linia: ["Linia", "mdi:minus"],
   prostokat: ["Prostokąt", "mdi:rectangle-outline"],
@@ -50,6 +51,12 @@ const POLA = {
     ["encja", "encja:todo", "Lista (puste = z ustawień integracji)"],
     ["rozmiar", "rozmiar_maly", "Rozmiar"],
   ],
+  kalendarz: [
+    ["encja", "encja:calendar", "Kalendarz"],
+    ["widok", "widok", "Widok"],
+    ["filtr", "text", "Tylko wydarzenia zawierające (np. plastik, papier; puste = wszystkie)"],
+    ["rozmiar", "rozmiar_kal", "Rozmiar"],
+  ],
   ikona: [
     ["ikona", "ikona", "Ikona"],
     ["wyrownanie", "wyr", "Wyrównanie"],
@@ -66,6 +73,7 @@ const POLA = {
 
 const WYROWNANIE = [["l", "do lewej"], ["s", "do środka"], ["p", "do prawej"]];
 const STYLE = [["wiersz", "Wiersz: nazwa … wartość"], ["kafel", "Kafel: nazwa nad dużą wartością"], ["wartosc", "Sama wartość"]];
+const WIDOKI = [["dni", "Za ile dni (np. wywóz śmieci)"], ["lista", "Najbliższe wydarzenia z datą"], ["miesiac", "Siatka miesiąca"]];
 const PRECYZJA = [[-1, "automatycznie"], [0, "0"], [1, "1"], [2, "2"], [3, "3"]];
 const POMOC_CZASU = "{HH} godz · {MM} min · {D}/{DD} dzień · {MC} miesiąc · {RRRR} rok · {dzien} nazwa dnia · {miesiaca} / {miesiac} nazwa miesiąca";
 
@@ -509,7 +517,7 @@ class SihPanelEditor extends HTMLElement {
     const pola = {};
     if (dane.encja) {
       const dom = dane.encja.split(".")[0];
-      typ = dom === "weather" ? "pogoda" : dom === "todo" ? "zadania" : "encja";
+      typ = dom === "weather" ? "pogoda" : dom === "todo" ? "zadania" : dom === "calendar" ? "kalendarz" : "encja";
       pola.encja = dane.encja;
     }
     const dom = this._meta.domyslne[typ];
@@ -652,6 +660,10 @@ class SihPanelEditor extends HTMLElement {
       wej = sel(this._meta.rozmiary.map((r) => [r, [12, 16, 21].includes(r) ? `${r} px – pikselowa` : `${r} px`]));
     } else if (rodzaj === "rozmiar_maly") {
       wej = sel([[12, "12 px"], [16, "16 px"]]);
+    } else if (rodzaj === "rozmiar_kal") {
+      wej = sel([[12, "12 px"], [16, "16 px"], [21, "21 px"]]);
+    } else if (rodzaj === "widok") {
+      wej = sel(WIDOKI);
     } else if (rodzaj === "wyr") {
       wej = sel(WYROWNANIE);
     } else if (rodzaj === "styl") {
@@ -691,7 +703,7 @@ class SihPanelEditor extends HTMLElement {
       if (rodzaj === "int") return Math.round(Number(inp.value) || 0);
       if (inp.tagName === "SELECT") {
         const v = inp.value;
-        return ["rozmiar", "rozmiar_maly", "precyzja"].includes(rodzaj) ? Number(v) : v;
+        return ["rozmiar", "rozmiar_maly", "rozmiar_kal", "precyzja"].includes(rodzaj) ? Number(v) : v;
       }
       return inp.value;
     };

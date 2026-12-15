@@ -44,8 +44,25 @@ STANY: dict[str, S] = {
     "person.maciek": S("home", "Maciek", domena="person"),
     "weather.forecast_dom": S("cloudy", "Prognoza dom", domena="weather", atrybuty={"temperature": 2.4, "humidity": 87}),
     "todo.lista_zakupow": S("3", "Lista zakupów", domena="todo"),
+    "calendar.wywoz_smieci": S("off", "Wywóz śmieci", domena="calendar"),
 }
 ZADANIA = ["Mleko", "Chleb", "Wynieść śmieci"]
+
+
+def _wywozy() -> list:
+    from datetime import date, timedelta
+    d0 = date.today()
+    W = render.Wydarzenie
+    wyn = []
+    for przes, tytul in ((-6, "Bio"), (1, "Plastik"), (3, "Papier"), (6, "Zmieszane"), (8, "Bio"),
+                         (15, "Plastik"), (17, "Szkło"), (20, "Zmieszane"), (29, "Plastik")):
+        dz = d0 + timedelta(days=przes)
+        wyn.append(W(tytul, dz, dz + timedelta(days=1)))
+    wyn.append(W("Zebranie wspólnoty", d0 + timedelta(days=2), d0 + timedelta(days=3), "18:00"))
+    return wyn
+
+
+KALENDARZE = {"calendar.wywoz_smieci": _wywozy()}
 POGODA = render.Pogoda(stan="cloudy", potem="rainy", temp=2.4, dzis_max=3, dzis_min=-1)
 
 stan = {"strony": uklad.waliduj([uklad.szablon_pulpit("Mielec"), uklad.strona_wbudowana("test")]), "biezaca": 0}
@@ -62,6 +79,7 @@ def dane(strona: dict) -> render.DanePanelu:
         strona=akt.index(strona["id"]) if strona["id"] in akt else 0, stron=len(akt),
         stany=STANY, pogody={"weather.forecast_dom": POGODA}, listy={"todo.lista_zakupow": ZADANIA},
         domyslna_pogoda="weather.forecast_dom", domyslne_zadania="todo.lista_zakupow",
+        kalendarze=KALENDARZE,
     )
 
 

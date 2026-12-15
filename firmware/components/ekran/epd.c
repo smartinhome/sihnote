@@ -5,6 +5,7 @@
 #include "driver/spi_master.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "esp_rom_sys.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -55,7 +56,10 @@ static const uint8_t LUT_SZARY[227] = {
 #define VS_CZERN    0x40
 #define VS_BIEL     0x80
 static uint8_t s_lut[LUT_BAJTY];
-static uint32_t s_czas_pelnego;         // ms wyświetlania przy ostatnim pełnym bez przerywania
+static uint32_t s_czas_pelnego;
+static int8_t s_temp_czujnik = -128;    // ostatni odczyt czujnika panelu (°C), -128 = brak
+static int8_t s_temp_przebieg = -128;   // temperatura, dla której wybrano ostatni przebieg
+#define TEMP_PRZESUNIECIE 15            // przy temperaturze z czujnika: przebieg jak dla +15 °C         // ms wyświetlania przy ostatnim pełnym bez przerywania
 
 static void lut_szybki(uint8_t klatki) {
     static const uint8_t zmiana[5]  = { 0, 0, VS_CZERN, VS_BIEL, 0 };
@@ -116,13 +120,7 @@ static bool czekaj(uint32_t ms) {
     return true;
 }
 
-void epd_init(const epd_piny_t *piny) {
-    s_p = *piny;
-    gpio_config_t out = { .pin_bit_mask = (1ULL << s_p.dc) | (1ULL << s_p.rst), .mode = GPIO_MODE_OUTPUT };
-    gpio_config(&out);
-    gpio_config_t in = { .pin_bit_mask = 1ULL << s_p.busy, .mode = GPIO_MODE_INPUT };
-    gpio_config(&in);
-    gpio_set_level(s_p.rst, 1);
+static void spi_start(void) {
     spi_bus_config_t bus = {
         .mosi_io_num = s_p.mosi, .miso_io_num = -1, .sclk_io_num = s_p.clk,
         .quadwp_io_num = -1, .quadhd_io_num = -1, .max_transfer_sz = 4096,
@@ -132,6 +130,60 @@ void epd_init(const epd_piny_t *piny) {
         .clock_speed_hz = 10 * 1000 * 1000, .mode = 0, .spics_io_num = s_p.cs, .queue_size = 1,
     };
     ESP_ERROR_CHECK(spi_bus_add_device(SPI2_HOST, &dev, &s_spi));
+}
+
+void epd_init(const epd_piny_t *piny) {
+    s_p = *piny;
+    gpio_config_t out = { .pin_bit_mask = (1ULL << s_p.dc) | (1ULL << s_p.rst), .mode = GPIO_MODE_OUTPUT };
+    gpio_config(&out);
+    gpio_config_t in = { .pin_bit_mask = 1ULL << s_p.busy, .mode = GPIO_MODE_INPUT };
+    gpio_config(&in);
+    gpio_set_level(s_p.rst, 1);
+    spi_start();
+}
+
+// Odczyt rejestru temperatury (0x1B). Kontroler oddaje dane tą samą linią SDA (u nas MOSI),
+// a odczyt wymaga zegara do 2,5 MHz i CS niskiego przez komendę i dane – dlatego SPI na chwilę
+// zwalniamy i odczyt robimy programowo, potem SPI wraca. Zwraca °C albo -128 przy błędzie.
+static int8_t temp_odczyt(void) {
+    spi_bus_remove_device(s_spi);
+    spi_bus_free(SPI2_HOST);
+    gpio_config_t wy = { .pin_bit_mask = (1ULL << s_p.cs) | (1ULL << s_p.clk) | (1ULL << s_p.mosi),
+                         .mode = GPIO_MODE_OUTPUT };
+    gpio_config(&wy);
+    gpio_set_level(s_p.clk, 0);
+    gpio_set_level(s_p.cs, 1);
+    esp_rom_delay_us(2);
+    gpio_set_level(s_p.dc, 0);
+    gpio_set_level(s_p.cs, 0);
+    esp_rom_delay_us(2);
+    for (int i = 7; i >= 0; i--) {                  // komenda 0x1B, tryb 0: zatrzask na zboczu rosnącym
+        gpio_set_level(s_p.mosi, (0x1B >> i) & 1);
+        esp_rom_delay_us(2);
+        gpio_set_level(s_p.clk, 1);
+        esp_rom_delay_us(2);
+        gpio_set_level(s_p.clk, 0);
+    }
+    gpio_config_t we = { .pin_bit_mask = 1ULL << s_p.mosi, .mode = GPIO_MODE_INPUT };
+    gpio_config(&we);
+    gpio_set_level(s_p.dc, 1);
+    esp_rom_delay_us(2);
+    uint16_t v = 0;
+    for (int i = 0; i < 16; i++) {                  // dane wystawiane na zboczu opadającym
+        gpio_set_level(s_p.clk, 1);
+        esp_rom_delay_us(2);
+        v = (uint16_t)((v << 1) | (gpio_get_level(s_p.mosi) & 1));
+        gpio_set_level(s_p.clk, 0);
+        esp_rom_delay_us(2);
+    }
+    gpio_set_level(s_p.cs, 1);
+    spi_start();
+    int t = (int8_t)(v >> 8);                       // A[11:4] = pełne stopnie, ze znakiem
+    if (t < -20 || t > 70) {
+        ESP_LOGW(TAG, "Czujnik panelu: niewiarygodny odczyt 0x%04X", v);
+        return -128;
+    }
+    return (int8_t)t;
 }
 
 void epd_ustaw(const epd_ustawienia_t *u) {
@@ -233,6 +285,18 @@ static bool odswiez_otp(bool tryb2, const uint8_t *lut, const char *opis) {
     // Pełne jak GxEPD2 i sterownik waveshare w ESPHome: 0x1A 0x6E wybiera z OTP przebieg,
     // który w nowszych panelach GDEY042T81 daje czystą biel (forum Arduino, ZinggJM, 2024)
     uint8_t temp = (!tryb2 && s_u.pelne_gx) ? 0x6E : s_u.temp;
+    if (!temp) {
+        // Temperatura z czujnika: przebieg jak dla temperatury wyższej o TEMP_PRZESUNIECIE –
+        // krótszy i łagodniejszy, mniej szumów na bieli, a nadal podąża za otoczeniem
+        s_temp_czujnik = temp_odczyt();
+        if (s_temp_czujnik != -128) {
+            int t = s_temp_czujnik + TEMP_PRZESUNIECIE;
+            if (t < 1) t = 1;
+            if (t > 60) t = 60;
+            temp = (uint8_t)t;
+        }
+    }
+    s_temp_przebieg = temp ? (int8_t)(temp > 127 ? 127 : temp) : s_temp_czujnik;
     if (temp) {
         // Stała temperatura: przebieg dobrany do niej (niższa = dłuższy, mocniejszy)
         uint8_t t[2] = { temp, 0x00 };
@@ -298,6 +362,8 @@ static void ustawienia_1bit(bool czesciowe, bool roznicowe) {
 }
 
 uint32_t epd_czas_pelnego(void) { return s_czas_pelnego; }
+int epd_temp_czujnik(void) { return s_temp_czujnik; }
+int epd_temp_przebieg(void) { return s_temp_przebieg; }
 
 bool epd_pelne(const uint8_t *nowy, bool obrot) {
     if (s_u.pelne_1etap) {

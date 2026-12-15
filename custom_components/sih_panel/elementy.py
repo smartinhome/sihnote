@@ -7,6 +7,7 @@ więc ten sam kod rysuje panel, podgląd w HA i lokalny podgląd edytora.
 from __future__ import annotations
 
 from collections.abc import Callable
+from datetime import date, timedelta
 
 from . import ikony
 from .render import (
@@ -21,6 +22,7 @@ from .render import (
     Plotno,
     Pogoda,
     StanEncji,
+    Wydarzenie,
     font_dla,
     font_ikony,
     font_tekst,
@@ -228,6 +230,120 @@ def _zadania(c: Plotno, el: dict, d: DanePanelu) -> None:
         c.tekst((el["x"], el["y"] + 4 + i * krok), c.przytnij(f"· {z}", f, el["w"]), f)
 
 
+# ── Kalendarz ────────────────────────────────────────────────────────────────
+DNI_KR = ["pn", "wt", "śr", "cz", "pt", "sb", "nd"]
+DNI_SIATKA = ["Pn", "Wt", "Śr", "Cz", "Pt", "So", "Nd"]
+
+
+def za_ile(dni: int) -> str:
+    if dni <= 0:
+        return "dziś"
+    if dni == 1:
+        return "jutro"
+    return f"za {dni} dni"
+
+
+def _wydarzenia(el: dict, d: DanePanelu) -> list[Wydarzenie]:
+    """Wydarzenia kalendarza od dziś (trwające też), po filtrze słów, w kolejności dat."""
+    dzis = d.teraz.date()
+    slowa = [s.strip().lower() for s in (wartosc(el, "filtr") or "").split(",") if s.strip()]
+    wynik = []
+    for w in d.kalendarze.get(wartosc(el, "encja") or "", []):
+        if w.koniec <= dzis and not (w.godzina and w.start == dzis):
+            continue
+        if slowa and not any(s in w.tytul.lower() for s in slowa):
+            continue
+        wynik.append(w)
+    return sorted(wynik, key=lambda w: (w.start, w.godzina or ""))
+
+
+def _kalendarz(c: Plotno, el: dict, d: DanePanelu) -> None:
+    widok = wartosc(el, "widok")
+    if widok == "miesiac":
+        _kalendarz_miesiac(c, el, d)
+        return
+    rozm = wartosc(el, "rozmiar")
+    rozm = 12 if rozm <= 12 else 16 if rozm <= 16 else 21
+    f, fg = font_tekst(rozm), font_tekst(rozm, True)
+    krok = rozm + 4
+    ile = max(1, el["h"] // krok)
+    x0, y0, w = el["x"], el["y"], el["w"]
+    if not wartosc(el, "encja"):
+        c.tekst((x0, y0 + 2), c.przytnij("wybierz kalendarz", f, w), f)
+        return
+    dzis = d.teraz.date()
+    wydarzenia = _wydarzenia(el, d)
+    if widok == "dni":
+        # Najbliższy termin każdego rodzaju (np. „Plastik … za 3 dni”)
+        pierwsze: dict[str, Wydarzenie] = {}
+        for z in wydarzenia:
+            pierwsze.setdefault(z.tytul.strip().lower(), z)
+        wiersze = [(z.tytul, za_ile((z.start - dzis).days)) for z in pierwsze.values()]
+    else:
+        wiersze = []
+        for z in wydarzenia:
+            dni = (z.start - dzis).days
+            kiedy = "dziś" if dni <= 0 else "jutro" if dni == 1 else f"{DNI_KR[z.start.weekday()]} {z.start.day}.{z.start.month:02d}"
+            wiersze.append((z.tytul if not z.godzina else f"{z.godzina} {z.tytul}", kiedy))
+    if not wiersze:
+        c.tekst((x0, y0 + 2), c.przytnij("brak terminów", f, w), f)
+        return
+    for i, (tytul, kiedy) in enumerate(wiersze[:ile]):
+        y = y0 + 2 + i * krok
+        if widok == "dni":
+            prawa = c.szer(kiedy, fg)
+            c.tekst((x0 + w, y), kiedy, fg, anchor="ra")
+            c.tekst((x0, y), c.przytnij(tytul, f, w - prawa - 8), f)
+        else:
+            kol = c.szer("śr 30.12", fg) + 8
+            c.tekst((x0, y), kiedy, fg)
+            c.tekst((x0 + kol, y), c.przytnij(tytul, f, w - kol), f)
+
+
+def _kalendarz_miesiac(c: Plotno, el: dict, d: DanePanelu) -> None:
+    x0, y0, w, h = el["x"], el["y"], el["w"], el["h"]
+    dzis = d.teraz.date()
+    pierwszy = dzis.replace(day=1)
+    nastepny = (pierwszy + timedelta(days=32)).replace(day=1)
+    przes = pierwszy.weekday()
+    tygodni = (przes + (nastepny - pierwszy).days + 6) // 7
+    rozm = 12 if wartosc(el, "rozmiar") <= 12 else 16
+    f, fg = font_tekst(rozm), font_tekst(rozm, True)
+    naglowek = rozm + 6
+    kol = w // 7
+    wiersz = max(rozm + 2, (h - 2 * naglowek) // tygodni)
+    c.tekst((x0 + w // 2, y0), f"{MIESIACE_M[dzis.month - 1]} {dzis.year}", fg, anchor="ma")
+    for i, n in enumerate(DNI_SIATKA):
+        c.tekst((x0 + i * kol + kol // 2, y0 + naglowek), n, f, anchor="ma")
+    dni_z = set()
+    for z in _wydarzenia(el, d) + [
+        w for w in d.kalendarze.get(wartosc(el, "encja") or "", []) if w.start < dzis
+    ]:
+        slowa = [s.strip().lower() for s in (wartosc(el, "filtr") or "").split(",") if s.strip()]
+        if slowa and not any(s in z.tytul.lower() for s in slowa):
+            continue
+        dz = z.start
+        while dz < max(z.koniec, z.start + timedelta(days=1)):
+            dni_z.add(dz)
+            dz += timedelta(days=1)
+    yy = y0 + 2 * naglowek
+    for n in range((nastepny - pierwszy).days):
+        dzien = pierwszy + timedelta(days=n)
+        poz = przes + n
+        cx = x0 + (poz % 7) * kol + kol // 2
+        cy = yy + (poz // 7) * wiersz
+        if dzien == dzis:
+            c.d.rectangle((cx - kol // 2 + 1, cy - 1, cx + kol // 2 - 2, cy + wiersz - 3), fill=BLACK)
+            c.tekst((cx, cy), str(dzien.day), fg, anchor="ma", fill=WHITE)
+        else:
+            c.tekst((cx, cy), str(dzien.day), fg if dzien in dni_z else f, anchor="ma")
+        if dzien in dni_z:
+            # Dzień z wydarzeniem: kreska pod numerem (na dziś – biała)
+            ky = cy + rozm + 1
+            if ky < cy + wiersz - 2:
+                c.d.line((cx - 5, ky, cx + 5, ky), fill=WHITE if dzien == dzis else BLACK, width=2)
+
+
 def _ikona(c: Plotno, el: dict, d: DanePanelu) -> None:
     znak = ikony.znak(wartosc(el, "ikona")) or ikony.znak("mdi:help-circle-outline")
     if not znak:
@@ -268,7 +384,7 @@ def _kropki(c: Plotno, el: dict, d: DanePanelu) -> None:
 
 
 RYSUJ: dict[str, Callable[[Plotno, dict, DanePanelu], None]] = {
-    "tekst": _tekst, "encja": _encja, "czas": _czas, "pogoda": _pogoda, "zadania": _zadania,
+    "tekst": _tekst, "encja": _encja, "czas": _czas, "pogoda": _pogoda, "zadania": _zadania, "kalendarz": _kalendarz,
     "ikona": _ikona, "linia": _linia, "prostokat": _prostokat, "wifi": _wifi, "kropki": _kropki,
 }
 

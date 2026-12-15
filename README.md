@@ -52,6 +52,7 @@ Na stronie modułu (Ekran → Ustawienia panelu) można zmienić:
 - **przebieg szybkiego odświeżania**: własny bez błysku (domyślnie) albo fabryczny z panelu;
 - **siłę własnego przebiegu**: od 8 do 40 klatek. Więcej daje pełniejszą czerń i biel kosztem czasu;
 - **rozładowanie pikseli** po odświeżeniu: domyślnie włączone;
+- **temperatura przebiegu**: „z czujnika panelu +15 °C” odczytuje czujnik kontrolera (rejestr 0x1B) i wybiera przebieg jak dla temperatury o 15 °C wyższej – krótszy i łagodniejszy, mniej szumów na bieli, a nadal podąża za temperaturą otoczenia. Stała wartość (5–50 °C) wyłącza czujnik. Panel WWW pokazuje ostatni odczyt czujnika i temperaturę przebiegu
 - **pełne odświeżenie: biel, potem obraz** (domyślnie włączone): pełny przebieg czyści ekran do bieli, a obraz rysuje się szybkim przebiegiem, tak samo jak przy zwykłym szybkim odświeżaniu. Fabryczny pełny przebieg na części egzemplarzy zostawia na bieli drobne ziarno, a przejścia szybkiego są głębokie (jak w [oxymesh PR #8](https://github.com/tduh42/oxymesh/pull/8)). Wyłączenie wraca do rysowania obrazu od razu przebiegiem pełnym
 - **pełne odświeżenie jak GxEPD2**: temperatura `0x1A 0x6E` przed wczytaniem przebiegu, jak w GxEPD2
   i sterowniku waveshare w ESPHome. W nowszych panelach GDEY042T81 daje czystszą biel;
@@ -155,6 +156,7 @@ z e-papierem piksel w piksel.
 | Zegar / data | format z polami `{HH} {MM} {D} {DD} {MC} {RRRR} {dzien} {miesiaca} {miesiac}` |
 | Pogoda | stan „…, potem …” i zakres temperatur na dziś |
 | Lista zadań | pozycje do zrobienia z encji `todo` |
+| Kalendarz | wydarzenia z encji `calendar`: **za ile dni** (najbliższy termin każdego rodzaju, np. „Plastik … za 3 dni” – do wywozu śmieci), **lista** najbliższych wydarzeń z datą albo **siatka miesiąca** (dziś w czarnym polu, dni z wydarzeniami podkreślone). Filtr słów (np. `plastik, papier`) zawęża wydarzenia |
 | Ikona, Linia, Prostokąt | grafika (ikony Material Design po nazwie) |
 | Sygnał Wi-Fi, Kropki stron | stan modułu |
 
