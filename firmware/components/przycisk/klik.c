@@ -1,9 +1,11 @@
 #include "klik.h"
 #include <string.h>
 
-enum { BEZCZYNNY, PIERWSZY, PRZERWA, DRUGI, DLUGI };
+enum { BEZCZYNNY, PIERWSZY, PRZERWA, DRUGI, DLUGI, TRZYMANY };
 
 void klik_init(klik_stan_t *s) { memset(s, 0, sizeof(*s)); }
+
+void klik_szybki(klik_stan_t *s, bool szybki) { s->szybki = szybki; }
 
 const char *klik_nazwa(klik_t k) {
     switch (k) {
@@ -28,7 +30,20 @@ klik_t klik_krok(klik_stan_t *s, bool wcisniety, uint32_t teraz) {
 
     switch (s->faza) {
     case BEZCZYNNY:
-        if (zmiana && s->stan) { s->faza = PIERWSZY; s->t = teraz; }
+        if (zmiana && s->stan) {
+            s->t = teraz;
+            if (s->szybki) { s->faza = TRZYMANY; return KLIK_POJEDYNCZY; }
+            s->faza = PIERWSZY;
+        }
+        return KLIK_BRAK;
+
+    case TRZYMANY:   // tryb szybki: pojedyncze już zgłoszone, czekamy na puszczenie albo długie
+        if (s->stan && dt >= KLIK_DLUGI_MS) {
+            s->faza = DLUGI;
+            s->reset_wyslany = false;
+            return KLIK_DLUGI;
+        }
+        if (zmiana && !s->stan) s->faza = BEZCZYNNY;
         return KLIK_BRAK;
 
     case PIERWSZY:
@@ -39,8 +54,11 @@ klik_t klik_krok(klik_stan_t *s, bool wcisniety, uint32_t teraz) {
         }
         if (zmiana && !s->stan) {
             s->pierwszy_krotki = dt <= KLIK_POD_MAX_MS;
-            s->faza = dt <= KLIK_POJ_MAX_MS ? PRZERWA : BEZCZYNNY;
             s->t = teraz;
+            if (dt > KLIK_POJ_MAX_MS) { s->faza = BEZCZYNNY; return KLIK_BRAK; }
+            // Za długi na początek podwójnego: pojedyncze od razu, bez czekania na przerwę
+            if (!s->pierwszy_krotki) { s->faza = BEZCZYNNY; return KLIK_POJEDYNCZY; }
+            s->faza = PRZERWA;
         }
         return KLIK_BRAK;
 

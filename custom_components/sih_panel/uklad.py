@@ -23,7 +23,9 @@ import voluptuous as vol
 from .render import HEIGHT, WIDTH
 
 TYPY = ("tekst", "encja", "czas", "pogoda", "zadania", "kalendarz", "ikona", "linia", "prostokat", "wifi", "kropki")
-WIDOKI_KALENDARZA = ("dni", "lista", "miesiac")
+WIDOKI_KALENDARZA = ("dni", "lista", "najblizsze", "tydzien", "miesiac")
+WYGLADY_POGODY = ("opis", "duzy", "kompakt", "dni", "godziny")
+TLO = {"tlo": "brak", "promien": 8, "grubosc": 1}
 STYLE_ENCJI = ("wartosc", "wiersz", "kafel", "wykres")
 GODZINY_WYKRESU = (1, 3, 6, 12, 24, 48, 72, 168)
 WBUDOWANE = {"test": "Strona testowa: grafika w 4 odcieniach"}
@@ -49,9 +51,16 @@ DOMYSLNE: dict[str, dict[str, Any]] = {
         "tlo": "brak", "promien": 8, "grubosc": 1,
     },
     "czas": {"w": 220, "h": 76, "format": "{HH}:{MM}", "rozmiar": 64, "gruby": True, "wyrownanie": "s"},
-    "pogoda": {"w": 184, "h": 88, "encja": ""},
-    "zadania": {"w": 170, "h": 84, "encja": "", "rozmiar": 16},
-    "kalendarz": {"w": 184, "h": 84, "encja": "", "widok": "dni", "filtr": "", "rozmiar": 16},
+    "pogoda": {
+        "w": 184, "h": 88, "encja": "", "wyglad": "opis", "ile": 4, "co_ile": 3, "rozmiar": 48,
+        "pokaz_opis": True, "pokaz_zakres": True, "odczuwalna": False, "wilgotnosc": False,
+        "wiatr": False, "cisnienie": False, "opady": False, **TLO,
+    },
+    "zadania": {"w": 170, "h": 84, "encja": "", "rozmiar": 16, **TLO},
+    "kalendarz": {
+        "w": 184, "h": 84, "encja": "", "widok": "dni", "filtr": "", "rozmiar": 16, "etykieta": "",
+        "kiedy": "auto", "ile": 0, "zakres_dni": 0, "ikony": False, "wyroznij": False, "pokaz_godziny": True, **TLO,
+    },
     "ikona": {"w": 32, "h": 32, "ikona": "mdi:home", "wyrownanie": "s"},
     "linia": {"w": 120, "h": 1, "grubosc": 1},
     "prostokat": {"w": 100, "h": 60, "grubosc": 1, "wypelniony": False, "promien": 0},
@@ -98,6 +107,21 @@ ELEMENT = vol.Schema(
         vol.Optional("kierunek"): vol.In(["poziomo", "pionowo"]),
         vol.Optional("tlo"): vol.In(["brak", "ramka", "czarne"]),
         vol.Optional("filtr"): _txt(200),
+        vol.Optional("wyglad"): vol.In(WYGLADY_POGODY),
+        vol.Optional("ile"): vol.All(_INT, vol.Range(min=0, max=20)),
+        vol.Optional("co_ile"): vol.All(_INT, vol.In([1, 2, 3, 6])),
+        vol.Optional("pokaz_opis"): bool,
+        vol.Optional("pokaz_zakres"): bool,
+        vol.Optional("odczuwalna"): bool,
+        vol.Optional("wilgotnosc"): bool,
+        vol.Optional("wiatr"): bool,
+        vol.Optional("cisnienie"): bool,
+        vol.Optional("opady"): bool,
+        vol.Optional("kiedy"): vol.In(["auto", "za_ile", "data", "oba"]),
+        vol.Optional("zakres_dni"): vol.All(_INT, vol.Range(min=0, max=400)),
+        vol.Optional("ikony"): bool,
+        vol.Optional("wyroznij"): bool,
+        vol.Optional("pokaz_godziny"): bool,
     },
     extra=vol.REMOVE_EXTRA,
 )

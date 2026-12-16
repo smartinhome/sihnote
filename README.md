@@ -121,8 +121,8 @@ ESPHome można potem usunąć.
 
 | Gest | Działanie |
 |---|---|
-| krótkie dotknięcie | następna strona |
-| podwójne | poprzednia strona |
+| krótkie dotknięcie | następna strona – od razu przy dotknięciu |
+| podwójne | poprzednia strona – tylko po włączeniu w panelu modułu (System → Serwis); wtedy krótkie dotknięcie działa dopiero po puszczeniu przycisku i krótkiej przerwie |
 | długie (≥ 0,8 s) | powrót do pierwszej strony |
 | 10 s (albo BOOT 5 s) | zapomnienie Wi-Fi i powrót do konfiguracji |
 
@@ -154,14 +154,15 @@ z e-papierem piksel w piksel.
 | Tekst | stały napis (`{podpis}` = podpis z ustawień), opcjonalnie białe na czarnym |
 | Encja | stan lub atrybut encji: *wiersz* (nazwa … wartość), *kafel* (nazwa nad dużą wartością), *sama wartość*; ikona automatyczna wg typu encji albo dowolna `mdi:` |
 | Zegar / data | format z polami `{HH} {MM} {D} {DD} {MC} {RRRR} {dzien} {miesiaca} {miesiac}` |
-| Pogoda | stan „…, potem …” i zakres temperatur na dziś |
+| Pogoda | wygląd do wyboru: **ikona i opis** („…, potem …” i zakres na dziś), **duża temperatura**, **jeden wiersz**, **prognoza na kolejne dni** (2–8 kolumn: dzień, ikona, max, min) albo **prognoza godzinowa** (co 1/2/3/6 h). Do tego opcjonalnie temperatura odczuwalna, wilgotność, wiatr z kierunkiem, ciśnienie i szansa opadów |
 | Lista zadań | pozycje do zrobienia z encji `todo` |
 | Encja – styl „wykres” | jak kafelek HA z wykresem: ikona i nazwa, wartość, a pod nimi wykres historii z recordera (1 h – tydzień) z jasnoszarym wypełnieniem z kropek – obraz zostaje czarno-biały, więc działa szybkie odświeżanie |
 | Encja – alerty | czujniki alarmowe (bezpieczeństwo, dym, gaz, czad, zalanie, problem…) po polsku; **MeteoAlarm** opisany z kodów poziomu i rodzaju (np. „Żółte ostrzeżenie: śnieg i oblodzenie”, „brak ostrzeżeń”), niezależnie od języka kanału. Przy aktywnym alercie element rysuje się białym na czarnym (opcja „Alert: białe na czarnym”) |
 | Encja – kafelek | **Tło kafelka**: ramka (obrys o wybranej grubości) albo czarne tło z białymi napisami, z **zaokrąglonymi rogami** – dla każdego stylu encji (wartość, wiersz, kafel, wykres) |
 | Szablony w tekście | element Tekst przyjmuje szablony Home Assistanta, np. `{{ states('sensor.temperatura') }} °C` – liczone przy każdym rysowaniu |
 | Wiele encji naraz | w edytorze zaznacz encje na liście (filtr po **obszarze** i wyszukiwarka), wybierz styl, liczbę kolumn i tło, kliknij **Dodaj jako kafelki** – powstaje równa siatka pod istniejącymi elementami, jak karta w dashboardzie |
-| Kalendarz | wydarzenia z encji `calendar`: **za ile dni** (najbliższy termin każdego rodzaju, np. „Plastik … za 3 dni” – do wywozu śmieci), **lista** najbliższych wydarzeń z datą albo **siatka miesiąca** (dziś w czarnym polu, dni z wydarzeniami podkreślone). Filtr słów (np. `plastik, papier`) zawęża wydarzenia |
+| Kalendarz | wydarzenia z encji `calendar`: **za ile dni** (najbliższy termin każdego rodzaju, np. „Plastik … za 3 dni” – do wywozu śmieci), **lista** najbliższych wydarzeń z datą albo **siatka miesiąca** (dziś w czarnym polu, dni z wydarzeniami podkreślone). Do tego widoki **najbliższe wydarzenie – duże** (z kolejnymi pod spodem) i **tydzień** (7 kolumn od dziś). Opcje: nagłówek, filtr słów (np. `plastik, papier`), format terminu (za ile dni / data / oba), limit wydarzeń i dni naprzód, godzina wydarzenia, **ikony wydarzeń** dobierane po tytule (plastik, papier, szkło, bio, zmieszane, gabaryty, urodziny, lekarz…) i wyróżnienie dziś/jutro białym na czarnym |
+| Tło kafelka | ramka albo czarne tło z zaokrąglonymi rogami także dla pogody, kalendarza i listy zadań |
 | Ikona, Linia, Prostokąt | grafika (ikony Material Design po nazwie) |
 | Sygnał Wi-Fi, Kropki stron | stan modułu |
 

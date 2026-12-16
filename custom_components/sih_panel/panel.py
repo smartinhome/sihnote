@@ -40,7 +40,7 @@ from .const import (
 from . import uklad
 from .klient import BladModulu, KlientNote, ZlyKlucz
 from .pages import renderuj
-from .render import DanePanelu, Pogoda, StanEncji, Wydarzenie
+from .render import DanePanelu, Pogoda, Prognoza, StanEncji, Wydarzenie
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -423,14 +423,38 @@ class PanelManager:
         if st := self.hass.states.get(encja):
             if st.state not in (STATE_UNKNOWN, STATE_UNAVAILABLE):
                 pogoda.stan = st.state
-            pogoda.temp = _float(st.attributes.get("temperature"))
+            atr = st.attributes
+            pogoda.temp = _float(atr.get("temperature"))
+            pogoda.wilgotnosc = _float(atr.get("humidity"))
+            pogoda.wiatr = _float(atr.get("wind_speed"))
+            pogoda.wiatr_jedn = str(atr.get("wind_speed_unit") or "km/h")
+            pogoda.wiatr_kierunek = _float(atr.get("wind_bearing"))
+            pogoda.cisnienie = _float(atr.get("pressure"))
+            pogoda.cisnienie_jedn = str(atr.get("pressure_unit") or "hPa")
+            pogoda.odczuwalna = _float(atr.get("apparent_temperature"))
         dzienna, godzinowa = self._prognozy.get(encja, ([], []))
         dzis = teraz.date()
         for f in dzienna:
             dt = dt_util.parse_datetime(str(f.get("datetime", "")))
-            if dt and dt_util.as_local(dt).date() == dzis:
-                pogoda.dzis_max = _float(f.get("temperature"))
-                pogoda.dzis_min = _float(f.get("templow"))
+            if not dt:
+                continue
+            dt = dt_util.as_local(dt)
+            if dt.date() < dzis:
+                continue
+            p = Prognoza(czas=dt, stan=f.get("condition"), temp=_float(f.get("temperature")),
+                         temp_min=_float(f.get("templow")), opady=_float(f.get("precipitation_probability")))
+            if dt.date() == dzis and pogoda.dzis_max is None:
+                pogoda.dzis_max, pogoda.dzis_min, pogoda.opady = p.temp, p.temp_min, p.opady
+            if len(pogoda.dni) < 8:
+                pogoda.dni.append(p)
+        for f in godzinowa:
+            dt = dt_util.parse_datetime(str(f.get("datetime", "")))
+            if not dt or dt_util.as_local(dt) < teraz - timedelta(minutes=59):
+                continue
+            pogoda.godziny.append(Prognoza(czas=dt_util.as_local(dt), stan=f.get("condition"),
+                                           temp=_float(f.get("temperature")),
+                                           opady=_float(f.get("precipitation_probability"))))
+            if len(pogoda.godziny) >= 48:
                 break
         # „potem”: pierwszy inny stan w prognozie godzinowej na najbliższe 12 h
         koniec = teraz + timedelta(hours=12)

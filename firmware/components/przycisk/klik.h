@@ -8,6 +8,8 @@
 //   podwójne:   dwa dotyki do 0,4 s z przerwą do 0,3 s
 //   długie:     dotyk 0,8 s (zgłaszane jeszcze w trakcie trzymania)
 //   reset:      trzymanie 10 s - kasowanie sieci Wi-Fi
+// Tryb szybki (domyślny): pojedyncze zgłaszane od razu przy dotknięciu, bez podwójnego
+// (nie trzeba czekać na puszczenie i przerwę, żeby wykluczyć drugie dotknięcie).
 
 typedef enum { KLIK_BRAK, KLIK_POJEDYNCZY, KLIK_PODWOJNY, KLIK_DLUGI, KLIK_RESET } klik_t;
 
@@ -26,9 +28,12 @@ typedef struct {
     uint32_t t;                     // początek bieżącej fazy
     bool     pierwszy_krotki;
     bool     reset_wyslany;
+    bool     szybki;                // pojedyncze przy dotknięciu, bez rozpoznawania podwójnego
 } klik_stan_t;
 
 void    klik_init(klik_stan_t *s);
+// Zmiana trybu działa od następnego dotknięcia
+void    klik_szybki(klik_stan_t *s, bool szybki);
 // Wywoływać co ok. 10 ms z odczytem wejścia (true = dotknięty)
 klik_t  klik_krok(klik_stan_t *s, bool wcisniety, uint32_t teraz_ms);
 const char *klik_nazwa(klik_t k);   // "single" / "double" / "long" dla Home Assistant

@@ -27,6 +27,7 @@ typedef struct {
     bool epd_pelne_gx;     // pelne odswiezenie jak GxEPD2: temperatura 0x1A = 0x6E (przebieg z OTP dla 110 st. C)
     bool epd_pelne_1etap;  // pelne odswiezenie po staremu: obraz od razu przebiegiem pelnym z OTP (domyslnie: biel, potem obraz szybkim)
     uint16_t epd_przerwij_ms; // test: przerwij pelne odswiezenie resetem po tylu ms (0 = nie przerywaj)
+    bool przycisk_podwojny;   // rozpoznawaj podwojne dotkniecie (reakcja po puszczeniu); domyslnie od razu przy dotyku
 } sih_config_t;
 
 void                nvs_config_init(void);

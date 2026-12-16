@@ -254,7 +254,14 @@ static esp_err_t h_ekran(httpd_req_t *req) {
     const cJSON *gx = cJSON_GetObjectItem(j, "pelne_gx");
     const cJSON *pm = cJSON_GetObjectItem(j, "przerwij_ms");
     const cJSON *pb = cJSON_GetObjectItem(j, "pelne_biel");
+    const cJSON *pp = cJSON_GetObjectItem(j, "przycisk_podwojny");
     esp_err_t r;
+    if (cJSON_IsBool(pp)) {
+        // Przycisk nie dotyczy ekranu – zapis bez odświeżania (chyba że przyszły też ustawienia ekranu)
+        sih_config_t c = nvs_config_get();
+        c.przycisk_podwojny = cJSON_IsTrue(pp);
+        nvs_config_save(&c);
+    }
     if (cJSON_IsNumber(v) || cJSON_IsBool(pr) || cJSON_IsBool(rz) || cJSON_IsNumber(tp) || cJSON_IsNumber(pc) || cJSON_IsBool(sn) || cJSON_IsBool(ro) || cJSON_IsBool(po) || cJSON_IsNumber(kl) ||
         cJSON_IsBool(wo) || cJSON_IsNumber(wm) || cJSON_IsBool(gx) || cJSON_IsNumber(pm) || cJSON_IsBool(pb)) {
         sih_config_t c = nvs_config_get();
@@ -296,6 +303,8 @@ static esp_err_t h_ekran(httpd_req_t *req) {
                                          .pelne_gx = c.epd_pelne_gx, .przerwij_ms = c.epd_przerwij_ms,
                                          .pelne_1etap = c.epd_pelne_1etap },
                     c.epd_pelne_co, true);
+        r = json(req, NULL, "{\"ok\":true}");
+    } else if (cJSON_IsBool(pp)) {
         r = json(req, NULL, "{\"ok\":true}");
     } else if (cJSON_IsBool(o)) {
         sih_config_t c = nvs_config_get();

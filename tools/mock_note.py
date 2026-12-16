@@ -16,7 +16,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 T0 = time.time()
 AP = "--ap" in sys.argv
-STAN = {"sparowany": not AP and "--wolny" not in sys.argv, "obrot": True, "vcom": 0, "producent": False, "roznicowe": False, "temp": 0, "pelne_co": 30, "sen": False, "rozladowanie": True, "przebieg_otp": False, "klatki": 15, "wifi_oszczedzanie": True, "wifi_moc": 20, "pelne_gx": False, "przerwij_ms": 0, "pelne_ms": 3420, "pelne_biel": True, "temp_czujnik": 27, "temp_przebieg": 42, "pelnych": 3, "szybkich": 41,
+STAN = {"sparowany": not AP and "--wolny" not in sys.argv, "obrot": True, "vcom": 0, "producent": False, "roznicowe": False, "temp": 0, "pelne_co": 30, "sen": False, "rozladowanie": True, "przebieg_otp": False, "klatki": 15, "wifi_oszczedzanie": True, "wifi_moc": 20, "pelne_gx": False, "przerwij_ms": 0, "pelne_ms": 3420, "pelne_biel": True, "przycisk_podwojny": False, "temp_czujnik": 27, "temp_przebieg": 42, "pelnych": 3, "szybkich": 41,
         "ostatnie": time.time() - 40, "obraz": time.time() - 40, "upd_auto": True}
 NETS = [
     {"ssid": "Dom", "rssi": -48, "auth": 3, "ch": 6},
@@ -30,6 +30,7 @@ def status() -> dict:
     return {
         "fw": "v0.1.0", "build": "Dec 14 2026 10:00:00", "idf": "v5.2.1", "uptime": int(t - T0) + 7300,
         "heap": 182000, "heap_min": 151000, "mac": "AA:BB:CC:DD:1A:2B", "chip_temp": 41.5, "part": "ota_0",
+        "przycisk_podwojny": STAN["przycisk_podwojny"],
         "wifi": {"mode": "ap" if AP else "sta", "ssid": "" if AP else "Dom", "ip": "192.168.4.1" if AP else "192.168.88.180",
                  "rssi": -58, "ch": 6, "host": "sih-note-1a2b", "ap_ssid": "SIH-Note-1A2B", "ap_clients": 1 if AP else 0,
                  "oszczedzanie": STAN["wifi_oszczedzanie"], "moc": STAN["wifi_moc"]},
@@ -88,7 +89,7 @@ class H(BaseHTTPRequestHandler):
                 STAN["obrot"] = bool(d["obrot"])
             if "vcom" in d:
                 STAN["vcom"] = int(d["vcom"])
-            for k in ("producent", "roznicowe", "sen", "rozladowanie", "przebieg_otp", "wifi_oszczedzanie", "pelne_gx", "pelne_biel"):
+            for k in ("producent", "roznicowe", "sen", "rozladowanie", "przebieg_otp", "wifi_oszczedzanie", "pelne_gx", "pelne_biel", "przycisk_podwojny"):
                 if k in d:
                     STAN[k] = bool(d[k])
             for k in ("temp", "pelne_co", "klatki", "wifi_moc", "przerwij_ms"):

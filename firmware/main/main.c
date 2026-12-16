@@ -49,6 +49,7 @@ static void przycisk_task(void *arg) {
     int boot_ms = 0;
     while (1) {
         uint32_t teraz = (uint32_t)(esp_timer_get_time() / 1000);
+        klik_szybki(&k, !nvs_config_ptr()->przycisk_podwojny);
         klik_t z = klik_krok(&k, gpio_get_level(DOTYK_PIN) == 1, teraz);
         if (z == KLIK_RESET) kasuj_siec();
         else if (z != KLIK_BRAK) ha_link_przycisk(klik_nazwa(z));

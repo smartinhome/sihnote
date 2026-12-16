@@ -19,7 +19,17 @@ const TYPY = {
   kropki: ["Kropki stron", "mdi:dots-horizontal"],
 };
 
-// [pole, rodzaj, etykieta]
+// Tło kafelka – wspólne dla encji, pogody, kalendarza i listy zadań
+const POLA_TLA = [
+  ["tlo", "tlo", "Tło kafelka"],
+  ["promien", "int:0:40", "Zaokrąglenie rogów", (el, w) => w(el, "tlo") !== "brak"],
+  ["grubosc", "int:1:6", "Grubość ramki", (el, w) => w(el, "tlo") === "ramka"],
+];
+const PROGNOZA = (el, w) => ["dni", "godziny"].includes(w(el, "wyglad"));
+const BIEZACA = (el, w) => !PROGNOZA(el, w);
+const LISTA_KAL = (el, w) => ["dni", "lista"].includes(w(el, "widok"));
+
+// [pole, rodzaj, etykieta, warunek pokazania]
 const POLA = {
   tekst: [
     ["tekst", "tekst", "Tekst"],
@@ -39,9 +49,7 @@ const POLA = {
     ["rozmiar", "rozmiar", "Rozmiar wartości"],
     ["gruby", "bool", "Pogrubiona wartość"],
     ["wyrownanie", "wyr", "Wyrównanie wartości"],
-    ["tlo", "tlo", "Tło kafelka"],
-    ["promien", "int:0:40", "Zaokrąglenie rogów", (el, w) => w(el, "tlo") !== "brak"],
-    ["grubosc", "int:1:6", "Grubość ramki", (el, w) => w(el, "tlo") === "ramka"],
+    ...POLA_TLA,
     ["negacja_alert", "bool", "Alert (meteoalarm, dym, zalanie…): odwróć kolory"],
     ["godziny", "godziny", "Wykres: zakres historii", (el, w) => w(el, "styl") === "wykres"],
     ["wypelnienie", "bool", "Wykres: jasnoszare wypełnienie pod linią", (el, w) => w(el, "styl") === "wykres"],
@@ -52,16 +60,39 @@ const POLA = {
     ["gruby", "bool", "Pogrubienie"],
     ["wyrownanie", "wyr", "Wyrównanie"],
   ],
-  pogoda: [["encja", "encja:weather", "Pogoda (puste = z ustawień integracji)"]],
+  pogoda: [
+    ["encja", "encja:weather", "Pogoda (puste = z ustawień integracji)"],
+    ["wyglad", "wyglad", "Wygląd"],
+    ["ile", "int:2:8", "Liczba kolumn prognozy", PROGNOZA],
+    ["co_ile", "co_ile", "Odstęp między kolumnami", (el, w) => w(el, "wyglad") === "godziny"],
+    ["rozmiar", "rozmiar", "Rozmiar temperatury", (el, w) => w(el, "wyglad") === "duzy"],
+    ["pokaz_opis", "bool", "Opis (np. „Pochmurno, potem deszcz”)", BIEZACA],
+    ["pokaz_zakres", "bool", "Temperatura dziś: min/max", BIEZACA],
+    ["odczuwalna", "bool", "Temperatura odczuwalna", BIEZACA],
+    ["wilgotnosc", "bool", "Wilgotność", BIEZACA],
+    ["wiatr", "bool", "Wiatr: prędkość i kierunek", BIEZACA],
+    ["cisnienie", "bool", "Ciśnienie", BIEZACA],
+    ["opady", "bool", "Szansa opadów (%)"],
+    ...POLA_TLA,
+  ],
   zadania: [
     ["encja", "encja:todo", "Lista (puste = z ustawień integracji)"],
     ["rozmiar", "rozmiar_maly", "Rozmiar"],
+    ...POLA_TLA,
   ],
   kalendarz: [
     ["encja", "encja:calendar", "Kalendarz"],
     ["widok", "widok", "Widok"],
+    ["etykieta", "text", "Nagłówek (np. Wywóz śmieci; puste = bez nagłówka)"],
     ["filtr", "text", "Tylko wydarzenia zawierające (np. plastik, papier; puste = wszystkie)"],
-    ["rozmiar", "rozmiar_kal", "Rozmiar"],
+    ["kiedy", "kiedy", "Jak pokazywać termin", (el, w) => w(el, "widok") !== "miesiac" && w(el, "widok") !== "tydzien"],
+    ["ile", "int:0:20", "Ile wydarzeń (0 = ile się zmieści)", (el, w) => w(el, "widok") !== "miesiac" && w(el, "widok") !== "tydzien"],
+    ["zakres_dni", "int:0:400", "Tylko najbliższe dni (0 = bez limitu)", (el, w) => w(el, "widok") !== "miesiac"],
+    ["ikony", "bool", "Ikony wydarzeń (plastik, papier, szkło, bio, urodziny, lekarz…)", (el, w) => w(el, "widok") !== "miesiac"],
+    ["wyroznij", "bool", "Dziś i jutro: białe na czarnym", LISTA_KAL],
+    ["pokaz_godziny", "bool", "Godzina wydarzenia", (el, w) => w(el, "widok") !== "miesiac"],
+    ["rozmiar", "rozmiar_kal", "Rozmiar", (el, w) => w(el, "widok") !== "tydzien"],
+    ...POLA_TLA,
   ],
   ikona: [
     ["ikona", "ikona", "Ikona"],
@@ -83,7 +114,12 @@ const POLA = {
 const WYROWNANIE = [["l", "do lewej"], ["s", "do środka"], ["p", "do prawej"]];
 const STYLE = [["wiersz", "Wiersz: nazwa … wartość"], ["kafel", "Kafel: nazwa nad dużą wartością"], ["wykres", "Wykres: nazwa, wartość i wykres historii (jak kafelek HA)"], ["wartosc", "Sama wartość"]];
 const GODZINY = [[1, "1 godzina"], [3, "3 godziny"], [6, "6 godzin"], [12, "12 godzin"], [24, "24 godziny"], [48, "2 dni"], [72, "3 dni"], [168, "tydzień"]];
-const WIDOKI = [["dni", "Za ile dni (np. wywóz śmieci)"], ["lista", "Najbliższe wydarzenia z datą"], ["miesiac", "Siatka miesiąca"]];
+const WIDOKI = [["dni", "Za ile dni (np. wywóz śmieci)"], ["lista", "Najbliższe wydarzenia z datą"],
+  ["najblizsze", "Najbliższe wydarzenie – duże"], ["tydzien", "Tydzień: 7 kolumn od dziś"], ["miesiac", "Siatka miesiąca"]];
+const WYGLADY = [["opis", "Ikona i opis"], ["duzy", "Duża temperatura"], ["kompakt", "Jeden wiersz"],
+  ["dni", "Prognoza na kolejne dni"], ["godziny", "Prognoza godzinowa"]];
+const KIEDY = [["auto", "automatycznie"], ["za_ile", "za ile dni (jutro, za 3 dni)"], ["data", "data (pt 18.12)"], ["oba", "data i za ile dni"]];
+const CO_ILE = [[1, "co godzinę"], [2, "co 2 godziny"], [3, "co 3 godziny"], [6, "co 6 godzin"]];
 const PRECYZJA = [[-1, "automatycznie"], [0, "0"], [1, "1"], [2, "2"], [3, "3"]];
 const POMOC_CZASU = "{HH} godz · {MM} min · {D}/{DD} dzień · {MC} miesiąc · {RRRR} rok · {dzien} nazwa dnia · {miesiaca} / {miesiac} nazwa miesiąca";
 
@@ -396,6 +432,7 @@ class SihPanelEditor extends HTMLElement {
       const typ = dom === "weather" ? "pogoda" : dom === "todo" ? "zadania" : dom === "calendar" ? "kalendarz" : "encja";
       const el = { id: losoweId("e"), typ, ...klon(this._meta.domyslne[typ]), encja: id,
         x: marg + (i % kol) * (w + odst), y: gora + Math.floor(i / kol) * (h + odst), w, h };
+      if (typ !== "encja") el.tlo = m.tlo;
       if (typ === "encja") {
         Object.assign(el, { styl: m.styl, tlo: m.tlo, promien: 8 });
         if (m.styl === "kafel") el.rozmiar = h >= 60 ? 28 : 21;
@@ -775,6 +812,12 @@ class SihPanelEditor extends HTMLElement {
       wej = sel(GODZINY);
     } else if (rodzaj === "widok") {
       wej = sel(WIDOKI);
+    } else if (rodzaj === "wyglad") {
+      wej = sel(WYGLADY);
+    } else if (rodzaj === "kiedy") {
+      wej = sel(KIEDY);
+    } else if (rodzaj === "co_ile") {
+      wej = sel(CO_ILE);
     } else if (rodzaj === "wyr") {
       wej = sel(WYROWNANIE);
     } else if (rodzaj === "styl") {
@@ -814,7 +857,7 @@ class SihPanelEditor extends HTMLElement {
       if (rodzaj === "int") return Math.round(Number(inp.value) || 0);
       if (inp.tagName === "SELECT") {
         const v = inp.value;
-        return ["rozmiar", "rozmiar_maly", "rozmiar_kal", "precyzja", "godziny"].includes(rodzaj) ? Number(v) : v;
+        return ["rozmiar", "rozmiar_maly", "rozmiar_kal", "precyzja", "godziny", "co_ile"].includes(rodzaj) ? Number(v) : v;
       }
       return inp.value;
     };
@@ -846,7 +889,7 @@ class SihPanelEditor extends HTMLElement {
       przed = JSON.stringify(this._strony);
       this._ustawDirty(true);
       this._rysujScene();
-      if (["encja", "styl", "kierunek", "tlo"].includes(rodzaj)) this._rysujPrawa();
+      if (["encja", "styl", "kierunek", "tlo", "widok", "wyglad"].includes(rodzaj)) this._rysujPrawa();
       this._podglad();
     });
   }

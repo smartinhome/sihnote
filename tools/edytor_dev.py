@@ -11,10 +11,11 @@ from __future__ import annotations
 
 import base64
 import copy
-from datetime import datetime
+from datetime import datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import importlib
 import json
+import math
 from pathlib import Path
 import sys
 import types
@@ -80,7 +81,19 @@ def _historia(encja: str, godziny: int) -> list:
 
 def historie(strona: dict) -> dict:
     return {uklad.klucz_wykresu(e, g): _historia(e, g) for e, g in uklad.wykresy(strona)}
-POGODA = render.Pogoda(stan="cloudy", potem="rainy", temp=2.4, dzis_max=3, dzis_min=-1)
+def _prognoza() -> tuple[list, list]:
+    teraz = datetime.now().replace(minute=0, second=0, microsecond=0)
+    stany = ["cloudy", "rainy", "snowy", "partlycloudy", "sunny", "snowy-rainy", "fog", "lightning-rainy"]
+    dni = [render.Prognoza(czas=teraz + timedelta(days=i), stan=stany[i % 8], temp=3 - i % 4 * 2,
+                           temp_min=-1 - i % 3 * 3, opady=(i * 23) % 90) for i in range(8)]
+    godz = [render.Prognoza(czas=teraz + timedelta(hours=i), stan=stany[(i // 4) % 8], temp=2.4 + math.sin(i / 4) * 3,
+                            opady=(i * 7) % 60) for i in range(48)]
+    return dni, godz
+
+
+POGODA = render.Pogoda(stan="cloudy", potem="rainy", temp=2.4, dzis_max=3, dzis_min=-1, wilgotnosc=87, wiatr=14.4,
+                       wiatr_kierunek=230, cisnienie=1013, odczuwalna=-1.6, opady=40,
+                       dni=_prognoza()[0], godziny=_prognoza()[1])
 
 stan = {"strony": uklad.waliduj([uklad.szablon_pulpit("Mielec"), uklad.strona_wbudowana("test")]), "biezaca": 0}
 

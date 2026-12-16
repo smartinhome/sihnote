@@ -12,17 +12,22 @@ static int bledy = 0;
 #define SPRAWDZ(w, ...) do { if (!(w)) { bledy++; printf("BŁĄD %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
 
 // Przebieg dotknięć: lista (czas trwania ms, wciśnięty) -> zdarzenia
-static int przebieg(const int *kroki, int n, klik_t *out, int max) {
+static int przebieg_t(const int *kroki, int n, klik_t *out, uint32_t *kiedy, int max, bool szybki) {
     klik_stan_t s;
     klik_init(&s);
+    klik_szybki(&s, szybki);
     uint32_t t = 1000;
     int ile = 0;
     for (int i = 0; i < n; i++)
         for (int ms = 0; ms < kroki[2 * i]; ms += 10, t += 10) {
             klik_t z = klik_krok(&s, kroki[2 * i + 1], t);
-            if (z != KLIK_BRAK && ile < max) out[ile++] = z;
+            if (z != KLIK_BRAK && ile < max) { if (kiedy) kiedy[ile] = t; out[ile++] = z; }
         }
     return ile;
+}
+
+static int przebieg(const int *kroki, int n, klik_t *out, int max) {
+    return przebieg_t(kroki, n, out, NULL, max, false);
 }
 
 static void test_klik(void) {
@@ -45,6 +50,18 @@ static void test_klik(void) {
     // dotyk 0,7 s: za długi na pojedynczy, za krótki na długi
     { int k[] = { 100, 0, 700, 1, 1000, 0 }; n = przebieg(k, 3, z, 8);
       SPRAWDZ(n == 0, "0,7 s: n=%d", n); }
+    // dotyk 0,5 s: za długi na podwójne - pojedyncze zaraz po puszczeniu, bez przerwy 0,35 s
+    { uint32_t kiedy[8]; int k[] = { 100, 0, 500, 1, 1000, 0 }; n = przebieg_t(k, 3, z, kiedy, 8, false);
+      SPRAWDZ(n == 1 && z[0] == KLIK_POJEDYNCZY && kiedy[0] <= 1000 + 100 + 500 + 40, "0,5 s: n=%d t=%u", n, n ? (unsigned)kiedy[0] : 0); }
+    // tryb szybki: pojedyncze już przy dotknięciu (po odfiltrowaniu drgań), nie po puszczeniu
+    { uint32_t kiedy[8]; int k[] = { 100, 0, 150, 1, 1000, 0 }; n = przebieg_t(k, 3, z, kiedy, 8, true);
+      SPRAWDZ(n == 1 && z[0] == KLIK_POJEDYNCZY && kiedy[0] <= 1000 + 100 + 30, "szybki: n=%d t=%u", n, n ? (unsigned)kiedy[0] : 0); }
+    // tryb szybki: dwa szybkie dotknięcia = dwa pojedyncze
+    { int k[] = { 100, 0, 150, 1, 150, 0, 150, 1, 1000, 0 }; n = przebieg_t(k, 5, z, NULL, 8, true);
+      SPRAWDZ(n == 2 && z[0] == KLIK_POJEDYNCZY && z[1] == KLIK_POJEDYNCZY, "szybki x2: n=%d", n); }
+    // tryb szybki: trzymanie = pojedyncze od razu, potem długie i reset
+    { int k[] = { 100, 0, 11000, 1, 500, 0 }; n = przebieg_t(k, 3, z, NULL, 8, true);
+      SPRAWDZ(n == 3 && z[0] == KLIK_POJEDYNCZY && z[1] == KLIK_DLUGI && z[2] == KLIK_RESET, "szybki długie: n=%d", n); }
     SPRAWDZ(strcmp(klik_nazwa(KLIK_PODWOJNY), "double") == 0, "nazwa");
 }
 

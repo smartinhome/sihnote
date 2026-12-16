@@ -200,23 +200,30 @@ def _odwroc(c: Plotno, el: dict, promien: int) -> None:
     c.img.paste(Image.composite(odwr, kawalek, maska), box[:2])
 
 
-def _encja(c: Plotno, el: dict, d: DanePanelu) -> None:
+def _z_tlem(c: Plotno, el: dict, d: DanePanelu, rysuj: Callable[[Plotno, dict, DanePanelu], None]) -> int:
+    """Rysuje element jako kafelek (ramka albo czarne tło, zaokrąglone rogi); zwraca promień rogów."""
     tlo = wartosc(el, "tlo") or "brak"
-    promien = min(wartosc(el, "promien") or 0, el["w"] // 2, el["h"] // 2) if tlo != "brak" else 0
     if tlo == "brak":
-        _encja_rysuj(c, el, d)
+        rysuj(c, el, d)
+        return 0
+    promien = min(wartosc(el, "promien") or 0, el["w"] // 2, el["h"] // 2)
+    # Treść z marginesem wewnątrz ramki albo czarnego tła
+    g = wartosc(el, "grubosc") if tlo == "ramka" else 0
+    m = max(5, promien // 2 + 2) + g
+    my = max(3, m - 2)
+    wnetrze = {**el, "x": el["x"] + m, "y": el["y"] + my, "w": el["w"] - 2 * m, "h": el["h"] - 2 * my}
+    if wnetrze["w"] > 8 and wnetrze["h"] > 8:
+        rysuj(c, wnetrze, d)
+    if tlo == "czarne":
+        _odwroc(c, el, promien)
     else:
-        # Kafelek: treść z marginesem wewnątrz ramki albo czarnego tła
-        g = wartosc(el, "grubosc") if tlo == "ramka" else 0
-        m = max(5, promien // 2 + 2) + g
-        wnetrze = {**el, "x": el["x"] + m, "y": el["y"] + max(3, m - 2), "w": el["w"] - 2 * m, "h": el["h"] - 2 * max(3, m - 2)}
-        if wnetrze["w"] > 8 and wnetrze["h"] > 8:
-            _encja_rysuj(c, wnetrze, d)
-        if tlo == "czarne":
-            _odwroc(c, el, promien)
-        else:
-            c.d.rounded_rectangle((el["x"], el["y"], el["x"] + el["w"] - 1, el["y"] + el["h"] - 1),
-                                  radius=promien, outline=BLACK, width=g)
+        c.d.rounded_rectangle((el["x"], el["y"], el["x"] + el["w"] - 1, el["y"] + el["h"] - 1),
+                              radius=promien, outline=BLACK, width=g)
+    return promien
+
+
+def _encja(c: Plotno, el: dict, d: DanePanelu) -> None:
+    promien = _z_tlem(c, el, d, _encja_rysuj)
     st = d.stany.get(wartosc(el, "encja") or "")
     if wartosc(el, "negacja_alert") and (alert_aktywny(st) or (st and ostrzezenie_pl(st.atrybuty) and st.stan == "on")):
         # Alert: cały element odwrócony, żeby był widoczny z daleka
@@ -373,22 +380,203 @@ def _czas(c: Plotno, el: dict, d: DanePanelu) -> None:
     c.tekst((x, _srodek_y(el)), c.przytnij(tekst, f, el["w"]), f, anchor=a + "m")
 
 
-def _pogoda(c: Plotno, el: dict, d: DanePanelu) -> None:
+# ── Pogoda ───────────────────────────────────────────────────────────────────
+KIERUNKI_WIATRU = ["pn", "pn-wsch", "wsch", "pd-wsch", "pd", "pd-zach", "zach", "pn-zach"]
+
+
+def _dane_pogody(el: dict, d: DanePanelu) -> Pogoda:
     encja = wartosc(el, "encja") or d.domyslna_pogoda or ""
-    p = d.pogody.get(encja) or (d.pogoda if not wartosc(el, "encja") else Pogoda())
+    return d.pogody.get(encja) or (d.pogoda if not wartosc(el, "encja") else Pogoda())
+
+
+def _szczegoly_pogody(el: dict, p: Pogoda) -> list[tuple[str, str]]:
+    """Wybrane szczegóły: (ikona mdi, tekst)."""
+    wynik = []
+    if wartosc(el, "odczuwalna") and p.odczuwalna is not None:
+        wynik.append(("thermometer", f"odcz. {stopnie(p.odczuwalna)}"))
+    if wartosc(el, "wilgotnosc") and p.wilgotnosc is not None:
+        wynik.append(("water-percent", f"{round(p.wilgotnosc)}%"))
+    if wartosc(el, "wiatr") and p.wiatr is not None:
+        t = f"{round(p.wiatr)} {p.wiatr_jedn}"
+        if p.wiatr_kierunek is not None:
+            t += " " + KIERUNKI_WIATRU[round(p.wiatr_kierunek / 45) % 8]
+        wynik.append(("weather-windy", t))
+    if wartosc(el, "cisnienie") and p.cisnienie is not None:
+        wynik.append(("gauge", f"{round(p.cisnienie)} {p.cisnienie_jedn}"))
+    if wartosc(el, "opady") and p.opady is not None:
+        wynik.append(("umbrella-outline", f"{round(p.opady)}%"))
+    return wynik
+
+
+def _wiersze_szczegolow(c: Plotno, w: int, pozycje: list[tuple[str, str]], rozm: int) -> list[list[tuple[str, str]]]:
+    """Szczegóły rozłożone w wiersze według rzeczywistej szerokości tekstu."""
+    f = font_tekst(rozm)
+    wiersze: list[list[tuple[str, str]]] = []
+    x = w + 1
+    for ik, tekst in pozycje:
+        sz = rozm + 4 + c.szer(tekst, f)
+        if x + sz > w:
+            wiersze.append([])
+            x = 0
+        wiersze[-1].append((ik, tekst))
+        x += sz + 12
+    return wiersze
+
+
+def _rysuj_szczegoly(c: Plotno, x0: int, y0: int, w: int, wiersze: list[list[tuple[str, str]]], rozm: int) -> None:
+    f, fi = font_tekst(rozm), font_ikony(rozm + 2)
+    for r, wiersz in enumerate(wiersze):
+        szer = [rozm + 4 + c.szer(t, f) for _, t in wiersz]
+        odstep = (w - sum(szer)) / (len(wiersz) - 1) if len(wiersz) > 1 else 0
+        x = float(x0)
+        ym = y0 + r * (rozm + 4) + (rozm + 4) // 2
+        for (ik, tekst), sz in zip(wiersz, szer):
+            c.tekst((int(x), ym), ikony.znak(ik) or "", fi, anchor="lm")
+            c.tekst((int(x) + rozm + 4, ym), c.przytnij(tekst, f, w - rozm - 4), f, anchor="lm")
+            x += sz + odstep
+
+
+def _zakres_dzis(p: Pogoda) -> str:
+    return f"dziś {stopnie(p.dzis_min)}/{stopnie(p.dzis_max)}"
+
+
+def _pogoda(c: Plotno, el: dict, d: DanePanelu) -> None:
+    p = _dane_pogody(el, d)
+    wyglad = wartosc(el, "wyglad")
+    if wyglad in ("dni", "godziny"):
+        _pogoda_kolumny(c, el, d, p, wyglad == "godziny")
+    elif wyglad == "duzy":
+        _pogoda_duza(c, el, p)
+    elif wyglad == "kompakt":
+        _pogoda_kompakt(c, el, p)
+    else:
+        _pogoda_opis(c, el, p)
+
+
+def _pogoda_opis(c: Plotno, el: dict, p: Pogoda) -> None:
     x0, y0, w, h = el["x"], el["y"], el["w"], el["h"]
-    ikona_px = max(20, min(44, h - 30))
+    rozm_s = 12 if h < 110 else 16
+    szcz = _wiersze_szczegolow(c, w, _szczegoly_pogody(el, p), rozm_s)
+    h_szcz = len(szcz) * (rozm_s + 4)
+    h_zak = 20 if wartosc(el, "pokaz_zakres") else 0
+    gora = h - h_szcz - h_zak
+    ikona_px = max(20, min(44, gora - 6 if (h_szcz or not h_zak) else h - 30))
     c.tekst((x0 + 2, y0 + 2), IKONA.get(p.stan or "", IKONA_BRAK), font_ikony(ikona_px))
-    f_txt = font_tekst(16)
     tx = x0 + ikona_px + 8
-    max_linii = max(1, (h - 24) // 17)
-    for i, linia in enumerate(c.zawin(opis_pogody(p), f_txt, x0 + w - tx, max_linii)):
-        c.tekst((tx, y0 + 4 + i * 17), linia, f_txt)
-    zakres = f"dziś {stopnie(p.dzis_min)}/{stopnie(p.dzis_max)}"
-    if p.temp is not None:
-        zakres = f"{stopnie(p.temp)} · {zakres}"
-    f_z = font_tekst(16, True)
-    c.tekst((x0 + w // 2, y0 + h - 20), c.przytnij(zakres, f_z, w), f_z, anchor="ma")
+    if wartosc(el, "pokaz_opis"):
+        f_txt = font_tekst(16)
+        max_linii = max(1, (gora - 6) // 17)
+        for i, linia in enumerate(c.zawin(opis_pogody(p), f_txt, x0 + w - tx, max_linii)):
+            c.tekst((tx, y0 + 4 + i * 17), linia, f_txt)
+    else:
+        f_t = font_tekst(21, True)
+        c.tekst((tx, y0 + 4), c.przytnij(stopnie(p.temp), f_t, x0 + w - tx), f_t)
+    if h_zak:
+        zakres = _zakres_dzis(p)
+        if p.temp is not None and wartosc(el, "pokaz_opis"):
+            zakres = f"{stopnie(p.temp)} · {zakres}"
+        f_z = font_tekst(16, True)
+        c.tekst((x0 + w // 2, y0 + h - h_szcz - 20), c.przytnij(zakres, f_z, w), f_z, anchor="ma")
+    if szcz:
+        _rysuj_szczegoly(c, x0, y0 + h - h_szcz, w, szcz, rozm_s)
+
+
+def _pogoda_duza(c: Plotno, el: dict, p: Pogoda) -> None:
+    """Duża temperatura obok ikony, pod nią opis i zakres dnia."""
+    x0, y0, w, h = el["x"], el["y"], el["w"], el["h"]
+    rozm_s = 12 if h < 110 else 16
+    szcz = _wiersze_szczegolow(c, w, _szczegoly_pogody(el, p), rozm_s)
+    h_szcz = len(szcz) * (rozm_s + 4)
+    gora = h - h_szcz - (4 if h_szcz else 0)
+    ikona_px = max(20, min(gora - 4, w // 3, 110))
+    c.tekst((x0, y0 + gora // 2), IKONA.get(p.stan or "", IKONA_BRAK), font_ikony(ikona_px), anchor="lm")
+    tx = x0 + ikona_px + 8
+    szer = x0 + w - tx
+    f_t = font_dla(wartosc(el, "rozmiar"), True)
+    temp = stopnie(p.temp)
+    bb = c.d.textbbox((0, 0), temp, font=f_t, anchor="lt")
+    wys_t = bb[3] - bb[1]
+    fs = 16 if gora - wys_t >= 40 else 12
+    f = font_tekst(fs)
+    linie = []
+    if wartosc(el, "pokaz_opis"):
+        linie.append(c.przytnij(opis_pogody(p), f, szer))
+    if wartosc(el, "pokaz_zakres"):
+        linie.append(_zakres_dzis(p))
+    while linie and wys_t + 4 + len(linie) * (fs + 3) > gora:
+        linie.pop()
+    blok = wys_t + (4 + len(linie) * (fs + 3) if linie else 0)
+    y = y0 + max(0, (gora - blok) // 2)
+    c.tekst((tx, y - bb[1]), temp, f_t, anchor="lt")
+    for i, linia in enumerate(linie):
+        c.tekst((tx, y + wys_t + 4 + i * (fs + 3)), linia, f)
+    if szcz:
+        _rysuj_szczegoly(c, x0, y0 + h - h_szcz, w, szcz, rozm_s)
+
+
+def _pogoda_kompakt(c: Plotno, el: dict, p: Pogoda) -> None:
+    """Jeden wiersz: ikona, temperatura, opis … zakres dnia po prawej."""
+    x0, w, h = el["x"], el["w"], el["h"]
+    ym = _srodek_y(el)
+    px = max(16, min(40, h - 2))
+    c.tekst((x0, ym), IKONA.get(p.stan or "", IKONA_BRAK), font_ikony(px), anchor="lm")
+    x = x0 + px + 6
+    fb = font_tekst(21 if h >= 26 else 16, True)
+    f = font_tekst(16)
+    temp = stopnie(p.temp)
+    c.tekst((x, ym), temp, fb, anchor="lm")
+    x += c.szer(temp, fb) + 8
+    prawa = x0 + w
+    if wartosc(el, "pokaz_zakres"):
+        zakres = f"{stopnie(p.dzis_min)}/{stopnie(p.dzis_max)}"
+        if c.szer(zakres, f) < prawa - x - 20:
+            c.tekst((prawa, ym), zakres, f, anchor="rm")
+            prawa -= c.szer(zakres, f) + 8
+    if wartosc(el, "pokaz_opis") and prawa - x > 20:
+        c.tekst((x, ym), c.przytnij(opis_pogody(p), f, prawa - x), f, anchor="lm")
+
+
+def _pogoda_kolumny(c: Plotno, el: dict, d: DanePanelu, p: Pogoda, godzinowa: bool) -> None:
+    """Prognoza w kolumnach: dni (nazwa, ikona, max, min) albo godziny (godzina, ikona, temp.)."""
+    x0, y0, w, h = el["x"], el["y"], el["w"], el["h"]
+    ile = max(1, wartosc(el, "ile") or 4)
+    lista = p.godziny[:: max(1, wartosc(el, "co_ile"))][:ile] if godzinowa else p.dni[:ile]
+    f16 = font_tekst(16)
+    if not lista:
+        c.tekst((x0, y0 + 2), c.przytnij("brak prognozy", f16, w), f16)
+        return
+    fs = 16 if h >= 96 else 12
+    f, fb = font_tekst(fs), font_tekst(fs, True)
+    opady = wartosc(el, "opady")
+    wiersz = fs + 3
+    tekstow = (3 if godzinowa else 4) + (1 if opady else 0) - 1   # bez wiersza ikony
+    kol = w / len(lista)
+    ikona_px = max(14, min(int(h - tekstow * wiersz - 4), int(kol) - 6, 56))
+    dzis = d.teraz.date()
+    for i, pr in enumerate(lista):
+        cx = int(x0 + kol * i + kol / 2)
+        if godzinowa:
+            nazwa = f"{pr.czas.hour:02d}:00" if c.szer("00:00", fb) <= kol - 4 else f"{pr.czas.hour}"
+        else:
+            dni = (pr.czas.date() - dzis).days
+            nazwa = "dziś" if dni == 0 else DNI_KR[pr.czas.weekday()]
+        y = y0
+        c.tekst((cx, y), nazwa, fb, anchor="ma")
+        y += wiersz
+        c.tekst((cx, y + ikona_px // 2), IKONA.get(pr.stan or "", IKONA_BRAK), font_ikony(ikona_px), anchor="mm")
+        y += ikona_px + 2
+        c.tekst((cx, y), stopnie(pr.temp), fb, anchor="ma")
+        y += wiersz
+        if not godzinowa:
+            c.tekst((cx, y), stopnie(pr.temp_min), f, anchor="ma")
+            y += wiersz
+        if opady and pr.opady is not None:
+            c.tekst((cx, y), f"{round(pr.opady)}%", f, anchor="ma")
+        if i:
+            # Kropkowany podział kolumn (na e-papierze wygląda jak jasnoszara linia)
+            xs = int(x0 + kol * i)
+            for yy in range(y0 + 2, y0 + h - 2, 2):
+                c.d.point((xs, yy), fill=BLACK)
 
 
 def _zadania(c: Plotno, el: dict, d: DanePanelu) -> None:
@@ -406,6 +594,34 @@ def _zadania(c: Plotno, el: dict, d: DanePanelu) -> None:
 DNI_KR = ["pn", "wt", "śr", "cz", "pt", "sb", "nd"]
 DNI_SIATKA = ["Pn", "Wt", "Śr", "Cz", "Pt", "So", "Nd"]
 
+# Ikona wydarzenia po słowach w tytule (pierwsze dopasowanie) – głównie wywóz śmieci
+IKONY_WYDARZEN = (
+    (("szkło", "szklo", "szklan"), "bottle-wine-outline"),
+    (("plastik", "metal", "tworzyw", "opakowa"), "recycle"),
+    (("papier", "makulatur", "tektur"), "newspaper-variant-outline"),
+    (("bio", "zielone", "trawa", "liści", "ogrod"), "leaf"),
+    (("zmieszan", "resztkow", "komunaln"), "trash-can-outline"),
+    (("gabaryt", "meble"), "sofa-outline"),
+    (("popiół", "popiol", "żużel"), "fireplace"),
+    (("elektro", "rtv", "agd"), "power-plug-outline"),
+    (("urodzin", "imienin", "rocznic"), "cake-variant-outline"),
+    (("dentyst", "stomatolog"), "tooth-outline"),
+    (("lekarz", "wizyta", "przychodn", "szczepien"), "doctor"),
+    (("szkoł", "szkol", "wywiadówk"), "school-outline"),
+    (("zebrani", "spotkani", "sąsiad"), "account-group-outline"),
+    (("przegląd", "serwis", "mechanik", "opon"), "car-wrench"),
+    (("lot ", "samolot", "wylot", "urlop", "wakacj"), "airplane"),
+    (("praca", "biuro", "delegacj"), "briefcase-outline"),
+)
+
+
+def ikona_wydarzenia(tytul: str) -> str:
+    t = tytul.lower()
+    for slowa, ikona in IKONY_WYDARZEN:
+        if any(s in t for s in slowa):
+            return ikona
+    return "calendar-blank-outline"
+
 
 def za_ile(dni: int) -> str:
     if dni <= 0:
@@ -415,13 +631,34 @@ def za_ile(dni: int) -> str:
     return f"za {dni} dni"
 
 
+def _data_kr(dzien: date, dzis: date) -> str:
+    dni = (dzien - dzis).days
+    if dni <= 0:
+        return "dziś"
+    if dni == 1:
+        return "jutro"
+    return f"{DNI_KR[dzien.weekday()]} {dzien.day}.{dzien.month:02d}"
+
+
+def _kiedy(z: Wydarzenie, dzis: date, tryb: str) -> str:
+    dni = (z.start - dzis).days
+    if tryb == "za_ile" or dni <= 1:
+        return za_ile(dni)
+    if tryb == "data":
+        return _data_kr(z.start, dzis)
+    return f"{_data_kr(z.start, dzis)}, {za_ile(dni)}"
+
+
 def _wydarzenia(el: dict, d: DanePanelu) -> list[Wydarzenie]:
-    """Wydarzenia kalendarza od dziś (trwające też), po filtrze słów, w kolejności dat."""
+    """Wydarzenia kalendarza od dziś (trwające też), po filtrze słów i zakresie dni, w kolejności dat."""
     dzis = d.teraz.date()
     slowa = [s.strip().lower() for s in (wartosc(el, "filtr") or "").split(",") if s.strip()]
+    zakres = wartosc(el, "zakres_dni") or 0
     wynik = []
     for w in d.kalendarze.get(wartosc(el, "encja") or "", []):
         if w.koniec <= dzis and not (w.godzina and w.start == dzis):
+            continue
+        if zakres and (w.start - dzis).days > zakres:
             continue
         if slowa and not any(s in w.tytul.lower() for s in slowa):
             continue
@@ -429,7 +666,17 @@ def _wydarzenia(el: dict, d: DanePanelu) -> list[Wydarzenie]:
     return sorted(wynik, key=lambda w: (w.start, w.godzina or ""))
 
 
+def _tytul(z: Wydarzenie, el: dict) -> str:
+    return f"{z.godzina} {z.tytul}" if z.godzina and wartosc(el, "pokaz_godziny") else z.tytul
+
+
 def _kalendarz(c: Plotno, el: dict, d: DanePanelu) -> None:
+    naglowek = (wartosc(el, "etykieta") or "").strip()
+    if naglowek:
+        fn = font_tekst(16 if el["h"] >= 60 else 12, True)
+        c.tekst((el["x"], el["y"]), c.przytnij(naglowek, fn, el["w"]), fn)
+        dy = (16 if el["h"] >= 60 else 12) + 6
+        el = {**el, "y": el["y"] + dy, "h": el["h"] - dy}
     widok = wartosc(el, "widok")
     if widok == "miesiac":
         _kalendarz_miesiac(c, el, d)
@@ -437,39 +684,131 @@ def _kalendarz(c: Plotno, el: dict, d: DanePanelu) -> None:
     rozm = wartosc(el, "rozmiar")
     rozm = 12 if rozm <= 12 else 16 if rozm <= 16 else 21
     f, fg = font_tekst(rozm), font_tekst(rozm, True)
-    krok = rozm + 4
-    ile = max(1, el["h"] // krok)
     x0, y0, w = el["x"], el["y"], el["w"]
     if not wartosc(el, "encja"):
         c.tekst((x0, y0 + 2), c.przytnij("wybierz kalendarz", f, w), f)
         return
-    dzis = d.teraz.date()
     wydarzenia = _wydarzenia(el, d)
+    if widok == "tydzien":
+        _kalendarz_tydzien(c, el, d, wydarzenia)
+        return
+    if not wydarzenia:
+        c.tekst((x0, y0 + 2), c.przytnij("brak terminów", f, w), f)
+        return
+    if widok == "najblizsze":
+        _kalendarz_najblizsze(c, el, d, wydarzenia, rozm)
+        return
+    dzis = d.teraz.date()
     if widok == "dni":
         # Najbliższy termin każdego rodzaju (np. „Plastik … za 3 dni”)
         pierwsze: dict[str, Wydarzenie] = {}
         for z in wydarzenia:
             pierwsze.setdefault(z.tytul.strip().lower(), z)
-        wiersze = [(z.tytul, za_ile((z.start - dzis).days)) for z in pierwsze.values()]
+        wydarzenia = list(pierwsze.values())
+    tryb = wartosc(el, "kiedy")
+    if tryb == "auto":
+        tryb = "za_ile" if widok == "dni" else "data"
+    krok = rozm + 4
+    ile = max(1, el["h"] // krok)
+    if wartosc(el, "ile"):
+        ile = min(ile, wartosc(el, "ile"))
+    ikony_on = wartosc(el, "ikony")
+    wyroznij = wartosc(el, "wyroznij")
+    fi = font_ikony(rozm + 2)
+    if widok == "lista" and tryb == "oba":
+        # Lista: data z lewej, „za N dni” z prawej
+        wiersze = [(z, _tytul(z, el), _kiedy(z, dzis, "data"), za_ile((z.start - dzis).days) if (z.start - dzis).days > 1 else "")
+                   for z in wydarzenia[:ile]]
     else:
-        wiersze = []
-        for z in wydarzenia:
-            dni = (z.start - dzis).days
-            kiedy = "dziś" if dni <= 0 else "jutro" if dni == 1 else f"{DNI_KR[z.start.weekday()]} {z.start.day}.{z.start.month:02d}"
-            wiersze.append((z.tytul if not z.godzina else f"{z.godzina} {z.tytul}", kiedy))
-    if not wiersze:
-        c.tekst((x0, y0 + 2), c.przytnij("brak terminów", f, w), f)
-        return
-    for i, (tytul, kiedy) in enumerate(wiersze[:ile]):
+        wiersze = [(z, _tytul(z, el), _kiedy(z, dzis, tryb), "") for z in wydarzenia[:ile]]
+    kol = min(w // 2, max(c.szer(k, fg) for _, _, k, _ in wiersze) + 8)
+    for i, (z, tytul, kiedy, dopisek) in enumerate(wiersze):
         y = y0 + 2 + i * krok
+        kolor = BLACK
+        if wyroznij and (z.start - dzis).days <= 1:
+            # 2 px przerwy, żeby sąsiednie wyróżnione wiersze się nie zlewały
+            c.d.rounded_rectangle((x0, y - 1, x0 + w - 1, y + krok - 4), radius=3, fill=BLACK)
+            kolor = WHITE
+        xl, xp = x0 + (2 if kolor == WHITE else 0), x0 + w - (2 if kolor == WHITE else 0)
+        if ikony_on:
+            c.tekst((xl, y + rozm // 2), ikony.znak(ikona_wydarzenia(z.tytul)) or "", fi, anchor="lm", fill=kolor)
+            xl += rozm + 6
         if widok == "dni":
             prawa = c.szer(kiedy, fg)
-            c.tekst((x0 + w, y), kiedy, fg, anchor="ra")
-            c.tekst((x0, y), c.przytnij(tytul, f, w - prawa - 8), f)
+            c.tekst((xp, y), kiedy, fg, anchor="ra", fill=kolor)
+            c.tekst((xl, y), c.przytnij(tytul, f, xp - xl - prawa - 8), f, fill=kolor)
         else:
-            kol = c.szer("śr 30.12", fg) + 8
-            c.tekst((x0, y), kiedy, fg)
-            c.tekst((x0 + kol, y), c.przytnij(tytul, f, w - kol), f)
+            if dopisek:
+                c.tekst((xp, y), dopisek, f, anchor="ra", fill=kolor)
+                xp -= c.szer(dopisek, f) + 8
+            c.tekst((xl, y), c.przytnij(kiedy, fg, kol - 4), fg, fill=kolor)
+            c.tekst((xl + kol, y), c.przytnij(tytul, f, xp - xl - kol), f, fill=kolor)
+
+
+def _kalendarz_najblizsze(c: Plotno, el: dict, d: DanePanelu, wydarzenia: list[Wydarzenie], rozm: int) -> None:
+    """Najbliższe wydarzenie duże, pod nim kolejne drobnym drukiem."""
+    x0, y0, w, h = el["x"], el["y"], el["w"], el["h"]
+    dzis = d.teraz.date()
+    z = wydarzenia[0]
+    tryb = wartosc(el, "kiedy")
+    kiedy = _kiedy(z, dzis, "oba" if tryb == "auto" else tryb)
+    if z.godzina:
+        kiedy += f", {z.godzina}"
+    duzy = 21 if rozm >= 16 and h >= 44 else 16
+    fb, f = font_tekst(duzy, True), font_tekst(16 if duzy == 21 else 12)
+    x = x0
+    if wartosc(el, "ikony"):
+        px = max(20, min(h, duzy + 22, 56))
+        c.tekst((x0, y0 + px // 2), ikony.znak(ikona_wydarzenia(z.tytul)) or "", font_ikony(px), anchor="lm")
+        x += px + 8
+    c.tekst((x, y0), c.przytnij(z.tytul, fb, x0 + w - x), fb)
+    c.tekst((x, y0 + duzy + 4), c.przytnij(kiedy, f, x0 + w - x), f)
+    y = y0 + duzy + 4 + (16 if duzy == 21 else 12) + 8
+    fm = font_tekst(12)
+    reszta = wydarzenia[1:]
+    if wartosc(el, "ile"):
+        reszta = reszta[: max(0, wartosc(el, "ile") - 1)]
+    for nast in reszta:
+        if y + 12 > y0 + h:
+            break
+        tekst = f"{_tytul(nast, el)} – {_kiedy(nast, dzis, 'za_ile' if tryb == 'auto' else tryb)}"
+        c.tekst((x0, y), c.przytnij(tekst, fm, w), fm)
+        y += 15
+
+
+def _kalendarz_tydzien(c: Plotno, el: dict, d: DanePanelu, wydarzenia: list[Wydarzenie]) -> None:
+    """7 kolumn od dziś: dzień tygodnia z datą, pod spodem wydarzenia tego dnia."""
+    x0, y0, w, h = el["x"], el["y"], el["w"], el["h"]
+    dzis = d.teraz.date()
+    kol = w / 7
+    fb, f = font_tekst(12, True), font_tekst(12)
+    ikony_on = wartosc(el, "ikony")
+    fi = font_ikony(14)
+    for i in range(7):
+        dzien = dzis + timedelta(days=i)
+        xl = int(x0 + kol * i)
+        xp = int(x0 + kol * (i + 1)) - 1
+        cx = (xl + xp) // 2
+        etykieta = f"{DNI_KR[dzien.weekday()]} {dzien.day}"
+        if i == 0:
+            c.d.rounded_rectangle((xl + 1, y0, xp - 1, y0 + 14), radius=3, fill=BLACK)
+            c.tekst((cx, y0 + 1), etykieta, fb, anchor="ma", fill=WHITE)
+        else:
+            c.tekst((cx, y0 + 1), etykieta, fb, anchor="ma")
+        if i:
+            for yy in range(y0, y0 + h, 2):
+                c.d.point((xl, yy), fill=BLACK)
+        y = y0 + 18
+        tego = [z for z in wydarzenia if z.start <= dzien < max(z.koniec, z.start + timedelta(days=1))]
+        for z in tego:
+            if y + 14 > y0 + h:
+                break
+            x = xl + 3
+            if ikony_on:
+                c.tekst((x, y + 6), ikony.znak(ikona_wydarzenia(z.tytul)) or "", fi, anchor="lm")
+                x += 16
+            c.tekst((x, y), c.przytnij(_tytul(z, el), f, xp - x - 1), f)
+            y += 15
 
 
 def _kalendarz_miesiac(c: Plotno, el: dict, d: DanePanelu) -> None:
@@ -557,7 +896,9 @@ def _kropki(c: Plotno, el: dict, d: DanePanelu) -> None:
 
 
 RYSUJ: dict[str, Callable[[Plotno, dict, DanePanelu], None]] = {
-    "tekst": _tekst, "encja": _encja, "czas": _czas, "pogoda": _pogoda, "zadania": _zadania, "kalendarz": _kalendarz,
+    "tekst": _tekst, "encja": _encja, "czas": _czas, "pogoda": lambda c, el, d: _z_tlem(c, el, d, _pogoda),
+    "zadania": lambda c, el, d: _z_tlem(c, el, d, _zadania),
+    "kalendarz": lambda c, el, d: _z_tlem(c, el, d, _kalendarz),
     "ikona": _ikona, "linia": _linia, "prostokat": _prostokat, "wifi": _wifi, "kropki": _kropki,
 }
 

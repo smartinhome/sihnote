@@ -38,6 +38,25 @@ class Pogoda:
     temp: float | None = None        # bieżąca temperatura
     dzis_max: float | None = None
     dzis_min: float | None = None
+    wilgotnosc: float | None = None
+    wiatr: float | None = None
+    wiatr_jedn: str = "km/h"
+    wiatr_kierunek: float | None = None   # stopnie, skąd wieje
+    cisnienie: float | None = None
+    cisnienie_jedn: str = "hPa"
+    odczuwalna: float | None = None
+    opady: float | None = None            # prawdopodobieństwo opadów dziś, %
+    dni: list[Prognoza] = field(default_factory=list)       # prognoza dzienna od dziś
+    godziny: list[Prognoza] = field(default_factory=list)   # prognoza godzinowa od teraz
+
+
+@dataclass
+class Prognoza:
+    czas: datetime
+    stan: str | None = None
+    temp: float | None = None             # dzienna: maksimum
+    temp_min: float | None = None
+    opady: float | None = None            # prawdopodobieństwo, %
 
 
 @dataclass

@@ -104,7 +104,8 @@ static esp_err_t h_status(httpd_req_t *req) {
         "\"heap\":%lu,\"heap_min\":%lu,\"mac\":\"%02X:%02X:%02X:%02X:%02X:%02X\",\"chip_temp\":%.1f,"
         "\"part\":\"%s\","
         "\"wifi\":{\"mode\":\"%s\",\"ssid\":\"%s\",\"ip\":\"%s\",\"rssi\":%d,\"ch\":%d,"
-        "\"host\":\"%s\",\"ap_ssid\":\"%s\",\"ap_clients\":%d,\"oszczedzanie\":%s,\"moc\":%d},",
+        "\"host\":\"%s\",\"ap_ssid\":\"%s\",\"ap_clients\":%d,\"oszczedzanie\":%s,\"moc\":%d},"
+        "\"przycisk_podwojny\":%s,",
         ver, app->date, app->time, app->idf_ver,
         (long long)(esp_timer_get_time() / 1000000),
         (unsigned long)esp_get_free_heap_size(), (unsigned long)esp_get_minimum_free_heap_size(),
@@ -112,7 +113,8 @@ static esp_err_t h_status(httpd_req_t *req) {
         ota_get_partition_label(),
         mode, ssid, ip, wifi_manager_get_rssi(), wifi_manager_get_channel(),
         wifi_manager_hostname(), wifi_manager_ap_ssid(), wifi_manager_ap_clients(),
-        cfg->wifi_bez_oszcz ? "false" : "true", cfg->wifi_moc ? cfg->wifi_moc : 20);
+        cfg->wifi_bez_oszcz ? "false" : "true", cfg->wifi_moc ? cfg->wifi_moc : 20,
+        cfg->przycisk_podwojny ? "true" : "false");
     n += ota_update_json(buf + n, sizeof(buf) - n);
     n += snprintf(buf + n, sizeof(buf) - n, ",");
     n += ha_link_json(buf + n, sizeof(buf) - n);
