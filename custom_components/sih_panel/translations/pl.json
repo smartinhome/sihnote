@@ -130,6 +130,20 @@
           "description": "1 = następna, -1 = poprzednia."
         }
       }
+    },
+    "pokaz_zdjecie": {
+      "name": "Pokaż zdjęcie",
+      "description": "Pokazuje zdjęcie z multimediów Home Assistant na całym ekranie w 4 odcieniach szarości. Tworzy stronę „Zdjęcie” (przy kolejnych zdjęciach podmienia na niej zdjęcie) i przełącza na nią panel.",
+      "fields": {
+        "panel": {
+          "name": "Panel",
+          "description": "Puste = wszystkie panele."
+        },
+        "zdjecie": {
+          "name": "Zdjęcie",
+          "description": "Zdjęcie z multimediów (można też od razu wgrać nowe)."
+        }
+      }
     }
   },
   "issues": {

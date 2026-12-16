@@ -679,3 +679,64 @@ def test_nazwy_stron_bez_powtorzen() -> None:
     from custom_components.sih_panel.select import nazwy_stron
 
     assert nazwy_stron([{"nazwa": "A"}, {"nazwa": "A"}, {"nazwa": "B"}, {"id": "x"}]) == ["A", "A (2)", "B", "x"]
+
+
+async def test_zdjecie_z_multimediow_i_z_modulu(hass: HomeAssistant, modul, tmp_path) -> None:
+    import io
+
+    from PIL import Image
+
+    from homeassistant.setup import async_setup_component
+
+    # Folder multimediów z jednym zdjęciem (gradient – po rozproszeniu wszystkie 4 odcienie)
+    hass.config.media_dirs = {"local": str(tmp_path)}
+    gradient = Image.linear_gradient("L").resize((640, 480)).convert("RGB")
+    (tmp_path / "las.jpg").write_bytes(_jpeg(gradient))
+    assert await async_setup_component(hass, "media_source", {})
+    await _dane_ha(hass)
+    entry = _wpis()
+    manager = await _uruchom(hass, entry)
+    assert (tmp_path / "sihnote").is_dir()
+
+    # Akcja z wyborem z multimediów: strona „Zdjęcie” na cały ekran w 4 odcieniach
+    await hass.services.async_call(
+        DOMAIN, "pokaz_zdjecie",
+        {"zdjecie": {"media_content_id": "media-source://media_source/local/las.jpg", "media_content_type": "image/jpeg"}},
+        blocking=True,
+    )
+    await hass.async_block_till_done()
+    assert manager.current_page["nazwa"] == "Zdjęcie"
+    assert len(modul.obrazy[-1][0]) == 2 * BAJTY_1BIT
+    podglad = Image.open(io.BytesIO(manager.last_png))
+    assert {v for _, v in podglad.getcolors()} == {0, 85, 170, 255}
+
+    # Zdjęcie wgrane na stronie modułu: HA je pobiera, zapisuje w sihnote/ i podmienia na tej samej stronie
+    async def pobierz(klient):
+        return _jpeg(Image.new("RGB", (300, 200), (40, 40, 40)))
+
+    with patch.object(KlientNote, "pobierz_zdjecie", pobierz):
+        await modul.wyslij({"typ": "zdjecie", "rozmiar": 1234})
+        await hass.async_block_till_done()
+    zapisane = list((tmp_path / "sihnote").glob("*.jpg"))
+    assert len(zapisane) == 1
+    assert [s["nazwa"] for s in manager.strony].count("Zdjęcie") == 1
+    el = manager.current_page["elementy"][0]
+    assert el["zrodlo"].endswith("/sihnote/" + zapisane[0].name)
+
+    # Zły plik: zostaje poprzednie zdjęcie, bez wyjątku
+    async def zly(klient):
+        return b"to nie jest obraz"
+
+    with patch.object(KlientNote, "pobierz_zdjecie", zly):
+        await modul.wyslij({"typ": "zdjecie"})
+        await hass.async_block_till_done()
+    assert len(list((tmp_path / "sihnote").glob("*.jpg"))) == 1
+    await _zakoncz(hass, entry)
+
+
+def _jpeg(img) -> bytes:
+    import io
+
+    b = io.BytesIO()
+    img.save(b, "JPEG", quality=90)
+    return b.getvalue()

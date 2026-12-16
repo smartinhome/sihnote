@@ -23,3 +23,4 @@ TYPY_DOTKNIEC = ["single", "double", "long"]
 SERVICE_REFRESH = "odswiez"
 SERVICE_SHOW_PAGE = "pokaz_strone"
 SERVICE_NEXT_PAGE = "nastepna_strona"
+SERVICE_SHOW_PHOTO = "pokaz_zdjecie"

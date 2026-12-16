@@ -16,8 +16,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import importlib
 import json
 import math
+import mimetypes
+import os
 from pathlib import Path
 import sys
+import tempfile
 import types
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -29,6 +32,7 @@ render = importlib.import_module("sp.render")
 pages = importlib.import_module("sp.pages")
 uklad = importlib.import_module("sp.uklad")
 ikony = importlib.import_module("sp.ikony")
+zdjecia = importlib.import_module("sp.zdjecia")
 import voluptuous as vol  # noqa: E402
 
 S = render.StanEncji
@@ -102,6 +106,37 @@ def aktywne() -> list[dict]:
     return [s for s in stan["strony"] if s.get("aktywna", True)] or stan["strony"][:1]
 
 
+# Udawane multimedia HA (Local Media): folder z podfolderem sihnote
+MEDIA = Path(os.environ.get("SIH_MEDIA") or Path(tempfile.gettempdir()) / "sih-media")
+(MEDIA / "sihnote").mkdir(parents=True, exist_ok=True)
+LOKALNE = "media-source://media_source/local"
+
+
+def _sciezka_mediow(uri: str) -> Path:
+    rel = uri.removeprefix(LOKALNE).strip("/")
+    p = (MEDIA / rel).resolve()
+    if MEDIA.resolve() not in (p, *p.parents):
+        raise ValueError("poza folderem multimediów")
+    return p
+
+
+def przegladaj(uri: str) -> dict:
+    if not uri:
+        return {"title": "Multimedia", "media_content_id": "", "can_expand": True, "children": [
+            {"title": "My media", "media_class": "directory", "media_content_id": LOKALNE + "/.", "can_expand": True, "thumbnail": None}]}
+    p = _sciezka_mediow(uri)
+    if not p.is_dir():
+        raise ValueError("Nie ma takiego folderu")
+    dzieci = []
+    for c in sorted(p.iterdir()):
+        typ = mimetypes.guess_type(c.name)[0] or ""
+        if c.is_dir() or typ.startswith("image/"):
+            rel = c.relative_to(MEDIA).as_posix()
+            dzieci.append({"title": c.name, "media_class": "directory" if c.is_dir() else "image", "media_content_type": typ,
+                           "media_content_id": f"{LOKALNE}/{rel}", "can_expand": c.is_dir(), "thumbnail": None})
+    return {"title": p.name if p != MEDIA.resolve() else "My media", "media_content_id": uri, "can_expand": True, "children": dzieci}
+
+
 def dane(strona: dict) -> render.DanePanelu:
     akt = [s["id"] for s in aktywne()]
     return render.DanePanelu(
@@ -110,10 +145,16 @@ def dane(strona: dict) -> render.DanePanelu:
         stany=STANY, pogody={"weather.forecast_dom": POGODA}, listy={"todo.lista_zakupow": ZADANIA},
         domyslna_pogoda="weather.forecast_dom", domyslne_zadania="todo.lista_zakupow",
         kalendarze=KALENDARZE, historie=historie(strona),
+        zdjecia={z: zdjecia.wczytaj_plik(_sciezka_mediow(z)) for z in uklad.zdjecia(strona)
+                 if z.startswith(LOKALNE) and _sciezka_mediow(z).is_file()},
     )
 
 
 def obsluz(msg: dict) -> dict:
+    if msg["type"] == "media_source/browse_media":
+        return przegladaj(msg.get("media_content_id", ""))
+    if msg["type"] == "media_source/resolve_media":
+        return {"url": "/media/" + _sciezka_mediow(msg["media_content_id"]).relative_to(MEDIA.resolve()).as_posix(), "mime_type": "image/jpeg"}
     typ = msg["type"].removeprefix("sih_panel/")
     if typ == "lista":
         return {"panele": [{"entry_id": "dev", "tytul": "esp3c42eink (lokalnie)"}]}
@@ -177,6 +218,7 @@ const el = document.querySelector("sih-panel-editor");
 await customElements.whenDefined("sih-panel-editor");
 el.hass = {
   states: %s,
+  fetchWithAuth: (u, o) => fetch(u, o),
   async callWS(msg) {
     const r = await fetch("/ws", { method: "POST", body: JSON.stringify(msg) });
     const j = await r.json();
@@ -199,12 +241,40 @@ class Obsluga(BaseHTTPRequestHandler):
     def do_GET(self) -> None:  # noqa: N802
         if self.path in ("/", "/index.html"):
             self._wyslij(200, "text/html; charset=utf-8", (STRONA % json.dumps(stany_js(), ensure_ascii=False)).encode())
+        elif self.path.startswith("/media/"):
+            from urllib.parse import unquote
+            p = _sciezka_mediow(LOKALNE + "/" + unquote(self.path.split("?")[0][7:]))
+            if p.is_file():
+                self._wyslij(200, mimetypes.guess_type(p.name)[0] or "application/octet-stream", p.read_bytes())
+            else:
+                self._wyslij(404, "text/plain", b"brak")
         elif self.path.split("?")[0] == "/sih-panel-editor.js":
             self._wyslij(200, "text/javascript; charset=utf-8", (PKG / "frontend" / "sih-panel-editor.js").read_bytes())
         else:
             self._wyslij(404, "text/plain", b"brak")
 
+    def _wgraj(self) -> None:
+        """Jak /api/media_source/local_source/upload w HA: multipart media_content_id + file."""
+        from email.parser import BytesParser
+        from email.policy import default
+
+        tresc = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        m = BytesParser(policy=default).parsebytes(
+            b"Content-Type: " + self.headers["Content-Type"].encode() + b"\r\n\r\n" + tresc)
+        pola = {c.get_param("name", header="content-disposition"): c for c in m.iter_parts()}
+        folder = pola["media_content_id"].get_content().strip()
+        plik = pola["file"]
+        if not (plik.get_content_type() or "").startswith("image/"):
+            self._wyslij(400, "application/json", b'{"message":"Only images"}')
+            return
+        nazwa = Path(plik.get_filename()).name
+        (_sciezka_mediow(folder) / nazwa).write_bytes(plik.get_payload(decode=True))
+        self._wyslij(200, "application/json", json.dumps({"media_content_id": f"{folder}/{nazwa}"}).encode())
+
     def do_POST(self) -> None:  # noqa: N802
+        if self.path == "/api/media_source/local_source/upload":
+            self._wgraj()
+            return
         msg = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
         try:
             wynik = obsluz(msg)

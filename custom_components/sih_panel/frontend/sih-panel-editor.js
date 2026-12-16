@@ -12,6 +12,7 @@ const TYPY = {
   pogoda: ["Pogoda", "mdi:weather-partly-cloudy"],
   zadania: ["Lista zadań", "mdi:format-list-bulleted"],
   kalendarz: ["Kalendarz", "mdi:calendar-month-outline"],
+  zdjecie: ["Zdjęcie", "mdi:image-outline"],
   ikona: ["Ikona", "mdi:emoticon-outline"],
   linia: ["Linia", "mdi:minus"],
   prostokat: ["Prostokąt", "mdi:rectangle-outline"],
@@ -94,6 +95,14 @@ const POLA = {
     ["rozmiar", "rozmiar_kal", "Rozmiar", (el, w) => w(el, "widok") !== "tydzien"],
     ...POLA_TLA,
   ],
+  zdjecie: [
+    ["zrodlo", "zdjecie", "Zdjęcie"],
+    ["dopasowanie", "dopasowanie", "Dopasowanie do ramki"],
+    ["dithering", "dithering", "Przejścia między 4 odcieniami szarości"],
+    ["autokontrast", "bool", "Automatyczny kontrast (pełny zakres od czerni do bieli)"],
+    ["jasnosc", "int:-100:100", "Jasność (−100…100)"],
+    ["kontrast", "int:-100:100", "Kontrast (−100…100)"],
+  ],
   ikona: [
     ["ikona", "ikona", "Ikona"],
     ["wyrownanie", "wyr", "Wyrównanie"],
@@ -120,6 +129,12 @@ const WYGLADY = [["opis", "Ikona i opis"], ["duzy", "Duża temperatura"], ["komp
   ["dni", "Prognoza na kolejne dni"], ["godziny", "Prognoza godzinowa"]];
 const KIEDY = [["auto", "automatycznie"], ["za_ile", "za ile dni (jutro, za 3 dni)"], ["data", "data (pt 18.12)"], ["oba", "data i za ile dni"]];
 const CO_ILE = [[1, "co godzinę"], [2, "co 2 godziny"], [3, "co 3 godziny"], [6, "co 6 godzin"]];
+const DOPASOWANIE = [["wypelnij", "wypełnij ramkę (przytnij brzegi)"], ["zmiesc", "zmieść całe (białe pasy)"]];
+const DITHERING = [["atkinson", "Atkinson – kontrastowe, czyste światła"], ["fs", "Floyd–Steinberg – więcej szczegółów"],
+  ["brak", "bez rozpraszania – plakat (4 płaskie kolory)"]];
+// Wgrane zdjęcia trafiają do Multimediów HA → Local Media → sihnote (folder tworzy integracja)
+const FOLDER_ZDJEC = "media-source://media_source/local/sihnote";
+const MAKS_BOK_ZDJECIA = 1600;
 const PRECYZJA = [[-1, "automatycznie"], [0, "0"], [1, "1"], [2, "2"], [3, "3"]];
 const POMOC_CZASU = "{HH} godz · {MM} min · {D}/{DD} dzień · {MC} miesiąc · {RRRR} rok · {dzien} nazwa dnia · {miesiaca} / {miesiac} nazwa miesiąca";
 
@@ -203,6 +218,20 @@ code { font-size: 11px; background: var(--secondary-background-color); padding: 
 .blad { color: var(--error-color, #db4437); }
 .ustawienia { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; font-size: 13px; color: var(--secondary-text-color); }
 .ustawienia select { width: auto; }
+.okno { position: fixed; inset: 0; z-index: 20; background: rgba(0,0,0,.45); display: flex; align-items: center; justify-content: center; }
+.okno-w { width: min(860px, 94vw); height: min(640px, 88vh); display: flex; flex-direction: column; background: var(--card-background-color);
+  border-radius: 10px; box-shadow: 0 8px 30px rgba(0,0,0,.4); overflow: hidden; }
+.okno-g { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--divider-color); }
+.okno-g .odstep { flex: 1; }
+.okno-g .sciezka { color: var(--secondary-text-color); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.media { flex: 1; overflow: auto; padding: 12px; display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 10px; align-content: start; }
+.media .poz { border: 1px solid var(--divider-color); border-radius: 6px; cursor: pointer; overflow: hidden; display: flex; flex-direction: column; }
+.media .poz:hover { border-color: var(--primary-color); }
+.media .poz .min { height: 96px; display: flex; align-items: center; justify-content: center; background: var(--secondary-background-color); }
+.media .poz .min img { width: 100%; height: 100%; object-fit: cover; filter: grayscale(1); }
+.media .poz .min ha-icon { --mdc-icon-size: 40px; color: var(--secondary-text-color); }
+.media .poz span { font-size: 12px; padding: 4px 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.zdjMin { width: 100%; max-height: 120px; object-fit: contain; filter: grayscale(1); margin-top: 6px; border-radius: 4px; background: var(--secondary-background-color); }
 .pomoc { font-size: 12px; color: var(--secondary-text-color); margin-top: 4px; line-height: 1.4; }
 `;
 
@@ -542,7 +571,7 @@ class SihPanelEditor extends HTMLElement {
       <label>Siatka <select id="krok">${[1, 2, 4, 8].map((k) => `<option value="${k}" ${k === this._krok ? "selected" : ""}>${k} px</option>`).join("")}</select></label>
       <label>Powiększenie <select id="zoom">${["auto", 1, 1.5, 2, 3].map((z) => `<option value="${z}" ${String(z) === String(this._zoomWybor) ? "selected" : ""}>${z === "auto" ? "dopasuj" : z + "×"}</option>`).join("")}</select></label>
       <label><input type="checkbox" id="ramki" ${this._ramki ? "checked" : ""}> ramki elementów</label>
-      <span>Ekran ${this._meta.rozmiar[0]}×${this._meta.rozmiar[1]} px, 1 bit</span>`;
+      <span>Ekran ${this._meta.rozmiar[0]}×${this._meta.rozmiar[1]} px, <span id="tryb">1 bit</span></span>`;
     box.querySelector("#krok").addEventListener("change", (e) => { this._krok = Number(e.target.value); });
     box.querySelector("#zoom").addEventListener("change", (e) => { this._zoomWybor = e.target.value; this._rysujScene(); });
     box.querySelector("#ramki").addEventListener("change", (e) => { this._ramki = e.target.checked; this._rysujScene(); });
@@ -550,6 +579,8 @@ class SihPanelEditor extends HTMLElement {
 
   // ── Scena: ramki elementów nad podglądem ─────────────────────────────────
   _rysujScene() {
+    const tryb = this.shadowRoot.getElementById("tryb");
+    if (tryb) tryb.textContent = this._strona?.elementy?.some((e) => e.typ === "zdjecie") ? "4 odcienie (strona ze zdjęciem)" : "1 bit";
     const [W, H] = this._meta.rozmiar;
     if (this._zoomWybor === "auto") {
       const dostepne = this.shadowRoot.querySelector(".srodek").clientWidth - 34;
@@ -776,6 +807,127 @@ class SihPanelEditor extends HTMLElement {
       this._zmiana(() => { el[inp.dataset.poz] = ["w", "h"].includes(inp.dataset.poz) ? Math.max(1, v) : v; });
     }));
     prawa.querySelectorAll("[data-pole]").forEach((inp) => this._podepnijPole(el, inp));
+    prawa.querySelectorAll("[data-zdj]").forEach((b) => b.addEventListener("click", () => {
+      if (b.dataset.zdj === "wybierz") this._wybierzZdjecie(el);
+      else b.parentElement.querySelector("input[type=file]").click();
+    }));
+    prawa.querySelectorAll(".zdj input[type=file]").forEach((f) => f.addEventListener("change", async () => {
+      const plik = f.files[0];
+      f.value = "";
+      if (!plik) return;
+      try { this._ustawZdjecie(el, await this._wgrajZdjecie(plik, FOLDER_ZDJEC)); } catch (e) { this._status("Nie wgrano zdjęcia: " + this._blad(e), true); }
+    }));
+    const min = prawa.querySelector(".zdjMin");
+    if (min && el.zrodlo) this._miniatura(el.zrodlo).then((u) => { if (u) { min.src = u; min.hidden = false; } });
+  }
+
+  // ── Zdjęcia: multimedia HA ──────────────────────────────────────────────
+  _ustawZdjecie(el, uri) {
+    this._zmiana(() => { el.zrodlo = uri; });
+  }
+
+  async _miniatura(uri) {
+    if (/^https?:\/\//.test(uri)) return uri;
+    try {
+      const { url } = await this._ws({ type: "media_source/resolve_media", media_content_id: uri, expires: 3600 });
+      return url;
+    } catch (_e) {
+      return null;
+    }
+  }
+
+  // Zmniejszenie w przeglądarce (zdjęcia z telefonu mają po kilka MB, HEIC itp.) i zapis jako JPEG
+  async _zmniejsz(plik) {
+    const bm = await createImageBitmap(plik, { imageOrientation: "from-image" });
+    const k = Math.min(1, MAKS_BOK_ZDJECIA / Math.max(bm.width, bm.height));
+    const cv = document.createElement("canvas");
+    cv.width = Math.round(bm.width * k); cv.height = Math.round(bm.height * k);
+    const ctx = cv.getContext("2d");
+    ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, cv.width, cv.height);
+    ctx.drawImage(bm, 0, 0, cv.width, cv.height);
+    bm.close?.();
+    return new Promise((ok) => cv.toBlob(ok, "image/jpeg", 0.9));
+  }
+
+  async _wgrajZdjecie(plik, folder) {
+    this._status("Wgrywanie zdjęcia…");
+    let blob = plik;
+    try { blob = await this._zmniejsz(plik); } catch (_e) { /* przeglądarka nie zna formatu – wysyłamy oryginał */ }
+    const nazwa = (plik.name || "zdjecie").replace(/\.[^.]+$/, "").replace(/[^\w\-ąćęłńóśźżĄĆĘŁŃÓŚŹŻ ]+/g, "_").slice(0, 60) + (blob === plik ? (plik.name.match(/\.[^.]+$/)?.[0] || ".jpg") : ".jpg");
+    const fd = new FormData();
+    fd.append("media_content_id", folder);
+    fd.append("file", blob, nazwa);
+    const r = await this._hass.fetchWithAuth("/api/media_source/local_source/upload", { method: "POST", body: fd });
+    if (!r.ok) {
+      let opis = `HTTP ${r.status}`;
+      try { opis = (await r.json()).message || opis; } catch (_e) { /* bez opisu */ }
+      throw new Error(r.status === 401 ? "wgrywanie wymaga konta administratora" : opis);
+    }
+    this._status("Wgrano zdjęcie");
+    return (await r.json()).media_content_id;
+  }
+
+  async _wybierzZdjecie(el) {
+    const okno = document.createElement("div");
+    okno.className = "okno";
+    okno.innerHTML = `<div class="okno-w"><div class="okno-g"><button data-o="gora" title="Folder wyżej">◀</button>
+      <b>Multimedia</b><span class="sciezka"></span><span class="odstep"></span>
+      <button data-o="wgraj">Wgraj tutaj…</button><input type="file" accept="image/*" hidden><button data-o="x">Zamknij</button></div>
+      <div class="media"></div></div>`;
+    this.shadowRoot.appendChild(okno);
+    const siatka = okno.querySelector(".media"), sciezka = okno.querySelector(".sciezka");
+    const btnGora = okno.querySelector('[data-o="gora"]'), btnWgraj = okno.querySelector('[data-o="wgraj"]');
+    const plik = okno.querySelector("input[type=file]");
+    const stos = [];          // [id, tytuł] otwartych folderów
+    const zamknij = () => okno.remove();
+    okno.addEventListener("click", (e) => { if (e.target === okno) zamknij(); });
+    okno.querySelector('[data-o="x"]').addEventListener("click", zamknij);
+    const lokalny = () => (stos.at(-1)?.[0] || "").startsWith("media-source://media_source/");
+    const otworz = async (id, tytul, nowy = true) => {
+      siatka.textContent = "Wczytywanie…";
+      let w;
+      try {
+        w = await this._ws({ type: "media_source/browse_media", ...(id ? { media_content_id: id } : {}) });
+      } catch (e) {
+        if (id && nowy && !stos.length) return otworz("", "Multimedia");   // brak folderu sihnote → korzeń
+        siatka.textContent = "Nie można otworzyć: " + this._blad(e);
+        return;
+      }
+      if (nowy) stos.push([id, w.title || tytul]);
+      sciezka.textContent = stos.map(([, t]) => t).join(" › ");
+      btnGora.disabled = stos.length < 2;
+      btnWgraj.hidden = !lokalny();
+      const dzieci = (w.children || []).filter((c) => c.can_expand || c.media_class === "image" || String(c.media_content_type || "").startsWith("image/"));
+      if (!dzieci.length) { siatka.innerHTML = `<div class="info">Brak zdjęć w tym folderze${lokalny() ? " – wgraj je przyciskiem „Wgraj tutaj”" : ""}.</div>`; return; }
+      siatka.innerHTML = dzieci.map((c, i) => `<div class="poz" data-i="${i}"><div class="min">${
+        c.can_expand ? '<ha-icon icon="mdi:folder-outline"></ha-icon>' : c.thumbnail ? `<img loading="lazy" src="${esc(c.thumbnail)}">` : '<ha-icon icon="mdi:image-outline"></ha-icon>'}</div>
+        <span title="${esc(c.title)}">${esc(c.title)}</span></div>`).join("");
+      siatka.querySelectorAll(".poz").forEach((p) => p.addEventListener("click", () => {
+        const c = dzieci[Number(p.dataset.i)];
+        if (c.can_expand) otworz(c.media_content_id, c.title);
+        else { zamknij(); this._ustawZdjecie(el, c.media_content_id); }
+      }));
+      // Miniatury lokalnych plików: adres podpisany przez HA (kolejno, żeby nie zasypać serwera)
+      for (const [i, c] of dzieci.entries()) {
+        if (c.can_expand || c.thumbnail || i >= 60 || !okno.isConnected || stos.at(-1)?.[0] !== id) continue;
+        const u = await this._miniatura(c.media_content_id);
+        const m = siatka.querySelector(`.poz[data-i="${i}"] .min`);
+        if (u && m) m.innerHTML = `<img loading="lazy" src="${esc(u)}">`;
+      }
+    };
+    btnGora.addEventListener("click", () => { if (stos.length > 1) { stos.pop(); const [id, t] = stos.at(-1); otworz(id, t, false); } });
+    btnWgraj.addEventListener("click", () => plik.click());
+    plik.addEventListener("change", async () => {
+      const f = plik.files[0];
+      plik.value = "";
+      if (!f) return;
+      try {
+        const uri = await this._wgrajZdjecie(f, stos.at(-1)[0]);
+        zamknij();
+        this._ustawZdjecie(el, uri);
+      } catch (e) { this._status("Nie wgrano zdjęcia: " + this._blad(e), true); }
+    });
+    otworz(FOLDER_ZDJEC, "sihnote");
   }
 
   _odswiezPolaPolozenia() {
@@ -824,6 +976,20 @@ class SihPanelEditor extends HTMLElement {
       wej = sel(STYLE);
     } else if (rodzaj === "precyzja") {
       wej = sel(PRECYZJA);
+    } else if (rodzaj === "dopasowanie") {
+      wej = sel(DOPASOWANIE);
+    } else if (rodzaj === "dithering") {
+      wej = sel(DITHERING);
+    } else if (rodzaj === "zdjecie") {
+      // <div>, nie <label> – w środku są przyciski
+      return `<div class="pole"><span>${esc(etyk)}</span>
+        <div class="przyciski zdj"><button type="button" data-zdj="wybierz">Wybierz z multimediów…</button>
+        <button type="button" data-zdj="wgraj">Wgraj z komputera…</button><input type="file" accept="image/*" hidden></div>
+        <input type="text" data-pole="${pole}" data-rodzaj="text" value="${esc(v)}" placeholder="media-source://… albo https://…">
+        <img class="zdjMin" hidden>
+        <div class="pomoc">Strona ze zdjęciem wyświetla się w 4 odcieniach szarości (pełne odświeżenie, ok. 5 s).
+        Wgrane zdjęcia są w Multimediach HA (folder sihnote). Zdjęcie na cały ekran pokażesz też akcją
+        <code>sih_panel.pokaz_zdjecie</code> albo z przeglądarki na stronie modułu.</div></div>`;
     } else if (rodzaj.startsWith("int:")) {
       const [, mn, mx] = rodzaj.split(":");
       wej = `<input type="number" min="${mn}" max="${mx}" data-pole="${pole}" data-rodzaj="int" value="${esc(v)}">`;

@@ -4,6 +4,7 @@ Moduł ma proste API HTTP (firmware/components/ha_link):
   GET  /api/info        – kim jest moduł
   POST /api/para        – zapis klucza tej instancji HA (tylko gdy moduł wolny)
   POST /api/obraz       – obraz 1-bit (15000 B) albo 4 odcienie (30000 B)
+  GET  /api/zdjecie     – zdjęcie wgrane na stronie modułu (JPEG; zgłoszone zdarzeniem „zdjecie”)
   WS   /api/zdarzenia   – zdarzenia z modułu: przycisk, stan
   POST /api/ota/github  – aktualizacja firmware z wydania na GitHub (?channel=beta&tag=…)
   GET  /api/ota/status  – postęp aktualizacji
@@ -89,6 +90,20 @@ class KlientNote:
             data=obraz,
             naglowki={"Content-Type": "application/octet-stream"},
         )
+
+    async def pobierz_zdjecie(self) -> bytes:
+        sesja = async_get_clientsession(self.hass)
+        try:
+            async with sesja.get(
+                self.adres + "/api/zdjecie", headers=self._naglowki(), timeout=aiohttp.ClientTimeout(total=30)
+            ) as r:
+                if r.status == 401:
+                    raise ZlyKlucz("Zły klucz", r.status)
+                if r.status >= 400:
+                    raise BladModulu(f"HTTP {r.status}", r.status)
+                return await r.read()
+        except (aiohttp.ClientError, asyncio.TimeoutError) as err:
+            raise BladModulu(f"Brak połączenia z {self.host}: {err}") from err
 
     async def aktualizuj(self, tag: str) -> None:
         """Moduł sam pobiera sih-note.bin z wydania o tym tagu i restartuje się."""

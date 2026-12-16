@@ -130,6 +130,20 @@
           "description": "1 = next, -1 = previous."
         }
       }
+    },
+    "pokaz_zdjecie": {
+      "name": "Show photo",
+      "description": "Shows a photo from Home Assistant media full screen in 4 shades of grey. Creates a “Zdjęcie” page (later photos replace the one on it) and switches the panel to it.",
+      "fields": {
+        "panel": {
+          "name": "Panel",
+          "description": "Empty = all panels."
+        },
+        "zdjecie": {
+          "name": "Photo",
+          "description": "Photo from media (you can also upload a new one)."
+        }
+      }
     }
   },
   "issues": {

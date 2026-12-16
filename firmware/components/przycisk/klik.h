@@ -13,7 +13,7 @@
 
 typedef enum { KLIK_BRAK, KLIK_POJEDYNCZY, KLIK_PODWOJNY, KLIK_DLUGI, KLIK_RESET } klik_t;
 
-#define KLIK_DREGANIA_MS   20
+#define KLIK_DREGANIA_MS   10   // przycisk dotykowy daje czysty sygnał – wystarczy jedno potwierdzenie
 #define KLIK_POJ_MAX_MS    600
 #define KLIK_POJ_CISZA_MS  350
 #define KLIK_POD_MAX_MS    400

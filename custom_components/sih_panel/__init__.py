@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 import logging
+from typing import Any
 
 import voluptuous as vol
 
@@ -27,6 +28,7 @@ from .const import (
     SERVICE_NEXT_PAGE,
     SERVICE_REFRESH,
     SERVICE_SHOW_PAGE,
+    SERVICE_SHOW_PHOTO,
 )
 from . import websocket
 from .fonts import async_ensure_fonts
@@ -47,6 +49,19 @@ type SihPanelConfigEntry = ConfigEntry[PanelManager]
 ATTR_PANEL = "panel"
 ATTR_PAGE = "strona"
 ATTR_STEP = "krok"
+ATTR_PHOTO = "zdjecie"
+
+
+def _zrodlo_zdjecia(v: Any) -> str:
+    """Pole „zdjęcie”: wybór z multimediów ({media_content_id: …}) albo tekst (media-source://… lub http…)."""
+    if isinstance(v, dict):
+        v = v.get("media_content_id")
+    if not isinstance(v, str) or not v.strip():
+        raise vol.Invalid("Wybierz zdjęcie")
+    v = v.strip()
+    if not v.startswith(("media-source://", "http://", "https://")):
+        raise vol.Invalid("Zdjęcie: media-source://… albo adres http(s)")
+    return v
 
 
 def _managers(hass: HomeAssistant, call: ServiceCall) -> list[PanelManager]:
@@ -96,6 +111,14 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     hass.services.async_register(
         DOMAIN, SERVICE_SHOW_PAGE, _show,
         vol.Schema({panel_field: vol.All(cv.ensure_list, [cv.string]), vol.Required(ATTR_PAGE): cv.string}),
+    )
+    async def _photo(call: ServiceCall) -> None:
+        for m in _managers(hass, call):
+            await m.async_pokaz_zdjecie(call.data[ATTR_PHOTO])
+
+    hass.services.async_register(
+        DOMAIN, SERVICE_SHOW_PHOTO, _photo,
+        vol.Schema({panel_field: vol.All(cv.ensure_list, [cv.string]), vol.Required(ATTR_PHOTO): _zrodlo_zdjecia}),
     )
     hass.services.async_register(
         DOMAIN, SERVICE_NEXT_PAGE, _next,

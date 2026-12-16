@@ -30,3 +30,17 @@ nastepna_strona:
           min: -10
           max: 10
           mode: box
+
+pokaz_zdjecie:
+  fields:
+    panel:
+      selector:
+        config_entry:
+          integration: sih_panel
+    zdjecie:
+      required: true
+      selector:
+        media:
+          accept:
+            - image/*
+          image_upload: true

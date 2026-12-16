@@ -103,6 +103,8 @@ class DanePanelu:
     historie: dict[str, list[tuple[float, float]]] = field(default_factory=dict)
     # Teksty z szablonów HA ({{ … }}) już wyliczone: id elementu → tekst
     teksty: dict[str, str] = field(default_factory=dict)
+    # Zdjęcia wczytane z multimediów HA: źródło → obraz w odcieniach szarości (tryb „L”)
+    zdjecia: dict[str, Image.Image] = field(default_factory=dict)
 
 
 # ── Słowniki ─────────────────────────────────────────────────────────────────
@@ -210,12 +212,39 @@ def _png(img: Image.Image) -> bytes:
     return buf.getvalue()
 
 
+class _RysikSzary:
+    """ImageDraw dla płótna 8-bitowego, w którym elementy rysują kolorem WHITE (1) z trybu 1-bit.
+
+    Elementy układu znają tylko BLACK (0) i WHITE (1); na płótnie szarym biel to 255.
+    Odcienie (CIEMNY, JASNY) przechodzą bez zmian.
+    """
+
+    def __init__(self, d: ImageDraw.ImageDraw) -> None:
+        object.__setattr__(self, "_d", d)
+
+    def __getattr__(self, nazwa: str):
+        atr = getattr(self._d, nazwa)
+        if not callable(atr):
+            return atr
+
+        def wywolaj(*args, **kw):
+            for k in ("fill", "outline"):
+                if kw.get(k) == WHITE:
+                    kw[k] = BIALY
+            return atr(*args, **kw)
+
+        return wywolaj
+
+    def __setattr__(self, nazwa: str, wartosc) -> None:
+        setattr(self._d, nazwa, wartosc)
+
+
 class Plotno:
     def __init__(self, szary: bool = False) -> None:
         self.szary = szary
         # W trybie szarym płótno 8-bitowe; przy zapisie sprowadzamy je do 4 poziomów
         self.img = Image.new("L" if szary else "1", (WIDTH, HEIGHT), BIALY if szary else WHITE)
-        self.d = ImageDraw.Draw(self.img)
+        self.d = _RysikSzary(ImageDraw.Draw(self.img)) if szary else ImageDraw.Draw(self.img)
         self.d.fontmode = "1"  # bez wygładzania – ostre krawędzie na e-papierze
 
     def szer(self, tekst: str, font) -> int:

@@ -22,7 +22,7 @@ import voluptuous as vol
 
 from .render import HEIGHT, WIDTH
 
-TYPY = ("tekst", "encja", "czas", "pogoda", "zadania", "kalendarz", "ikona", "linia", "prostokat", "wifi", "kropki")
+TYPY = ("tekst", "encja", "czas", "pogoda", "zadania", "kalendarz", "zdjecie", "ikona", "linia", "prostokat", "wifi", "kropki")
 WIDOKI_KALENDARZA = ("dni", "lista", "najblizsze", "tydzien", "miesiac")
 WYGLADY_POGODY = ("opis", "duzy", "kompakt", "dni", "godziny")
 TLO = {"tlo": "brak", "promien": 8, "grubosc": 1}
@@ -60,6 +60,10 @@ DOMYSLNE: dict[str, dict[str, Any]] = {
     "kalendarz": {
         "w": 184, "h": 84, "encja": "", "widok": "dni", "filtr": "", "rozmiar": 16, "etykieta": "",
         "kiedy": "auto", "ile": 0, "zakres_dni": 0, "ikony": False, "wyroznij": False, "pokaz_godziny": True, **TLO,
+    },
+    "zdjecie": {
+        "w": 200, "h": 150, "zrodlo": "", "dopasowanie": "wypelnij", "dithering": "atkinson",
+        "jasnosc": 0, "kontrast": 0, "autokontrast": True,
     },
     "ikona": {"w": 32, "h": 32, "ikona": "mdi:home", "wyrownanie": "s"},
     "linia": {"w": 120, "h": 1, "grubosc": 1},
@@ -122,6 +126,12 @@ ELEMENT = vol.Schema(
         vol.Optional("ikony"): bool,
         vol.Optional("wyroznij"): bool,
         vol.Optional("pokaz_godziny"): bool,
+        vol.Optional("zrodlo"): _txt(500),
+        vol.Optional("dopasowanie"): vol.In(["wypelnij", "zmiesc"]),
+        vol.Optional("dithering"): vol.In(["atkinson", "fs", "brak"]),
+        vol.Optional("jasnosc"): vol.All(_INT, vol.Range(min=-100, max=100)),
+        vol.Optional("kontrast"): vol.All(_INT, vol.Range(min=-100, max=100)),
+        vol.Optional("autokontrast"): bool,
     },
     extra=vol.REMOVE_EXTRA,
 )
@@ -241,6 +251,27 @@ def wykresy(strona: dict) -> set[tuple[str, int]]:
 
 def klucz_wykresu(encja: str, godziny: int) -> str:
     return f"{encja}|{godziny}"
+
+
+def zdjecia(strona: dict) -> set[str]:
+    """Źródła zdjęć (media-source://… albo adres http) potrzebne stronie."""
+    return {el["zrodlo"] for el in strona.get("elementy", []) if el.get("typ") == "zdjecie" and el.get("zrodlo")}
+
+
+def ma_zdjecie(strona: dict) -> bool:
+    """Strona ze zdjęciem rysuje się w 4 odcieniach szarości."""
+    return any(el.get("typ") == "zdjecie" for el in strona.get("elementy", []))
+
+
+ID_STRONY_ZDJECIA = "zdjecie"
+
+
+def strona_zdjecia(zrodlo: str) -> dict:
+    """Strona „Zdjęcie” na cały ekran – tworzona przez akcję pokaż zdjęcie i wgranie z modułu."""
+    return {
+        "id": ID_STRONY_ZDJECIA, "nazwa": "Zdjęcie", "typ": "uklad", "aktywna": True,
+        "elementy": [{"id": "zdjecie1", "typ": "zdjecie", "x": 0, "y": 0, "w": WIDTH, "h": HEIGHT, "zrodlo": zrodlo}],
+    }
 
 
 def szablony(strona: dict) -> dict[str, str]:

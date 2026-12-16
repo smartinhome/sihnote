@@ -9,6 +9,7 @@ Serwuje webui/index.html i udaje API modułu (stan, Wi-Fi, Home Assistant, ekran
 """
 import json
 import sys
+import tempfile
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -18,6 +19,7 @@ T0 = time.time()
 AP = "--ap" in sys.argv
 STAN = {"sparowany": not AP and "--wolny" not in sys.argv, "obrot": True, "vcom": 0, "producent": False, "roznicowe": False, "temp": 0, "pelne_co": 30, "sen": False, "rozladowanie": True, "przebieg_otp": False, "klatki": 15, "wifi_oszczedzanie": True, "wifi_moc": 20, "pelne_gx": False, "przerwij_ms": 0, "pelne_ms": 3420, "pelne_biel": True, "przycisk_podwojny": False, "temp_czujnik": 27, "temp_przebieg": 42, "pelnych": 3, "szybkich": 41,
         "ostatnie": time.time() - 40, "obraz": time.time() - 40, "upd_auto": True}
+ZDJECIE = Path(tempfile.gettempdir()) / "sih-note-zdjecie.jpg"
 NETS = [
     {"ssid": "Dom", "rssi": -48, "auth": 3, "ch": 6},
     {"ssid": "Dom_IoT", "rssi": -61, "auth": 3, "ch": 6},
@@ -80,6 +82,18 @@ class H(BaseHTTPRequestHandler):
 
     def do_POST(self):
         p = self.path.split("?")[0]
+        if p == "/api/zdjecie":
+            # Jak firmware: bez HA 409, za duże 413; ostatnie zdjęcie zostaje w pliku obok (do podglądu)
+            n = int(self.headers.get("Content-Length") or 0)
+            dane = self.rfile.read(n)
+            if not STAN["sparowany"]:
+                self._json({"ok": False, "error": "Moduł nie jest połączony z Home Assistant - dodaj go w HA (integracja SIH Note)"}, 409)
+            elif n > 120 * 1024:
+                self._json({"ok": False, "error": "Zdjęcie za duże (maks. 120 KB po zmniejszeniu)"}, 413)
+            else:
+                ZDJECIE.write_bytes(dane)
+                self._json({"ok": True})
+            return
         d = self._body()
         if p == "/api/ha" and d.get("akcja") == "odlacz":
             STAN["sparowany"] = False

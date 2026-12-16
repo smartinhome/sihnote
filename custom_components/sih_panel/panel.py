@@ -3,18 +3,25 @@
 from __future__ import annotations
 
 import asyncio
+import copy
 import hashlib
 from collections.abc import Callable
 from datetime import datetime, timedelta
 import logging
+from pathlib import Path
 import time
 from typing import Any
+
+import aiohttp
+from PIL import Image
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_HOST, STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import CALLBACK_TYPE, Event, EventStateChangedData, HassJob, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr, entity_registry as er
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.importlib import async_import_module
 from homeassistant.helpers.event import (
     async_call_later,
     async_track_state_change_event,
@@ -37,7 +44,7 @@ from .const import (
     EVENT_BUTTON,
     NAZWA,
 )
-from . import uklad
+from . import uklad, zdjecia
 from .klient import BladModulu, KlientNote, ZlyKlucz
 from .pages import renderuj
 from .render import DanePanelu, Pogoda, Prognoza, StanEncji, Wydarzenie
@@ -48,6 +55,11 @@ _LOGGER = logging.getLogger(__name__)
 # włącza 5 świateł), a odstęp chroni e-papier przed czujnikami raportującymi co sekundę.
 ZWLOKA_ZMIANY = 0.5
 MIN_ODSTEP_ZMIAN = 5.0
+
+FOLDER_ZDJEC = "sihnote"          # podfolder lokalnych multimediów HA na zdjęcia z modułu i edytora
+MAKS_ZDJECIE = 30 * 1024 * 1024
+PONOW_ZDJECIE_S = 300             # nieudane wczytanie zdjęcia – następna próba po 5 min
+ODSWIEZ_KAMERE_S = 900            # obraz z kamery / encji image: nowa klatka co 15 min (pełne odświeżenie ekranu)
 
 
 def _float(v: Any) -> float | None:
@@ -87,6 +99,8 @@ class PanelManager:
         self._kalendarze: dict[str, list[Wydarzenie]] = {}                # encja calendar → wydarzenia
         self._kal_unsub: CALLBACK_TYPE | None = None
         self._historie: dict[str, list[tuple[float, float]]] = {}       # „encja|godziny” → punkty
+        self._zdjecia: dict[str, tuple[Image.Image, float]] = {}        # źródło → (obraz „L”, znacznik pliku)
+        self._zdjecia_bledy: dict[str, float] = {}                      # źródło → kiedy się nie udało
         self._encje_unsub: CALLBACK_TYPE | None = None   # stany encji z bieżącej strony
         self._zmiana_cancel: CALLBACK_TYPE | None = None
         self._ostatnia_zmiana = 0.0                       # time.monotonic() ostatniej wysyłki po zmianie
@@ -106,6 +120,7 @@ class PanelManager:
     # ── Cykl życia ──────────────────────────────────────────────────────────
     async def async_start(self) -> None:
         await self._load_pages()
+        await self.hass.async_add_executor_job(self._utworz_folder_zdjec)
         self._zarejestruj_urzadzenie()
         hass = self.hass
         self._unsub.append(async_track_time_change(hass, self._on_minute, second=0))
@@ -242,6 +257,124 @@ class PanelManager:
         for encja, godz in self._charts(strony):
             if uklad.klucz_wykresu(encja, godz) not in self._historie:
                 await self._refresh_history(encja, godz)
+
+    # ── Zdjęcia ─────────────────────────────────────────────────────────────
+    def _folder_zdjec(self) -> tuple[str, Path] | None:
+        """(id katalogu multimediów, ścieżka podfolderu sihnote)."""
+        katalogi = self.hass.config.media_dirs
+        if not katalogi:
+            return None
+        klucz = "local" if "local" in katalogi else next(iter(katalogi))
+        return klucz, Path(katalogi[klucz]) / FOLDER_ZDJEC
+
+    def _utworz_folder_zdjec(self) -> None:
+        if (f := self._folder_zdjec()) is None:
+            return
+        try:
+            f[1].mkdir(parents=True, exist_ok=True)
+        except OSError as err:
+            _LOGGER.debug("Nie utworzono folderu zdjęć %s: %s", f[1], err)
+
+    async def _zaladuj_zdjecia(self, strona: dict) -> None:
+        potrzebne = uklad.zdjecia(strona)
+        for zrodlo in potrzebne:
+            await self._zaladuj_zdjecie(zrodlo)
+        # Pamięć: zostają zdjęcia z zapisanych stron i bieżącego podglądu
+        uzywane = potrzebne.union(*(uklad.zdjecia(s) for s in self.strony))
+        for zrodlo in [z for z in self._zdjecia if z not in uzywane][: max(0, len(self._zdjecia) - 6)]:
+            self._zdjecia.pop(zrodlo, None)
+
+    async def _zaladuj_zdjecie(self, zrodlo: str) -> None:
+        teraz = time.monotonic()
+        if teraz - self._zdjecia_bledy.get(zrodlo, -PONOW_ZDJECIE_S) < PONOW_ZDJECIE_S:
+            return
+        try:
+            sciezka: Path | None = None
+            url = zrodlo
+            # Kamera i encja image dają w multimediach strumień – bierzemy z encji pojedynczą klatkę
+            for domena in ("camera", "image"):
+                if zrodlo.startswith(f"media-source://{domena}/"):
+                    if (w := self._zdjecia.get(zrodlo)) and teraz - w[1] < ODSWIEZ_KAMERE_S:
+                        return
+                    modul = await async_import_module(self.hass, f"homeassistant.components.{domena}")
+                    klatka = await modul.async_get_image(self.hass, zrodlo.split("/", 3)[3])
+                    img = await self.hass.async_add_executor_job(zdjecia.wczytaj_bajty, klatka.content)
+                    self._zdjecia_bledy.pop(zrodlo, None)
+                    self._zdjecia[zrodlo] = (img, teraz)
+                    return
+            if zrodlo.startswith("media-source://"):
+                from homeassistant.components import media_source  # noqa: PLC0415 – tylko gdy są zdjęcia
+                media = await media_source.async_resolve_media(self.hass, zrodlo, None)
+                sciezka = getattr(media, "path", None)
+                url = media.url
+            if sciezka is not None:
+                znacznik = await self.hass.async_add_executor_job(lambda: Path(sciezka).stat().st_mtime)
+                if (w := self._zdjecia.get(zrodlo)) and w[1] == znacznik:
+                    return
+                img = await self.hass.async_add_executor_job(zdjecia.wczytaj_plik, sciezka)
+            else:
+                if zrodlo in self._zdjecia:
+                    return
+                znacznik = 0.0
+                img = await self.hass.async_add_executor_job(zdjecia.wczytaj_bajty, await self._pobierz(url))
+        except Exception as err:  # noqa: BLE001 – złe zdjęcie nie może zatrzymać panelu
+            self._zdjecia_bledy[zrodlo] = teraz
+            self._zdjecia.pop(zrodlo, None)
+            _LOGGER.warning("Nie wczytano zdjęcia %s: %s", zrodlo, err)
+            return
+        self._zdjecia_bledy.pop(zrodlo, None)
+        self._zdjecia[zrodlo] = (img, znacznik)
+
+    async def _pobierz(self, url: str) -> bytes:
+        if url.startswith("/"):
+            from homeassistant.components.media_player.browse_media import (  # noqa: PLC0415
+                async_process_play_media_url,
+            )
+            url = async_process_play_media_url(self.hass, url)
+        sesja = async_get_clientsession(self.hass)
+        async with sesja.get(url, timeout=aiohttp.ClientTimeout(total=30)) as r:
+            r.raise_for_status()
+            dane = await r.content.read(MAKS_ZDJECIE + 1)
+        if len(dane) > MAKS_ZDJECIE:
+            raise HomeAssistantError("Zdjęcie jest za duże")
+        return dane
+
+    async def async_pokaz_zdjecie(self, zrodlo: str) -> None:
+        """Strona „Zdjęcie” na cały ekran z tym zdjęciem (tworzona przy pierwszym użyciu) i przejście na nią."""
+        strony = copy.deepcopy(self.strony)
+        for s in strony:
+            if s["id"] == uklad.ID_STRONY_ZDJECIA:
+                s["aktywna"] = True
+                el = next((e for e in s["elementy"] if e.get("typ") == "zdjecie"), None)
+                if el:
+                    el["zrodlo"] = zrodlo
+                else:
+                    s["elementy"].insert(0, uklad.strona_zdjecia(zrodlo)["elementy"][0])
+                break
+        else:
+            if len(strony) >= uklad.MAX_STRON:
+                raise HomeAssistantError(f"Panel ma już {uklad.MAX_STRON} stron – usuń którąś w edytorze")
+            strony.append(uklad.strona_zdjecia(zrodlo))
+        await self.async_save_pages(strony)
+        await self.async_show_page(uklad.ID_STRONY_ZDJECIA)
+
+    async def _zdjecie_z_modulu(self) -> None:
+        """Zdjęcie wgrane na stronie modułu: zapis w multimediach HA (folder sihnote) i pokazanie."""
+        if not self.klient or (folder := self._folder_zdjec()) is None:
+            return
+        try:
+            dane = await self.klient.pobierz_zdjecie()
+            await self.hass.async_add_executor_job(zdjecia.wczytaj_bajty, dane)   # czy to w ogóle obraz
+            nazwa = f"sihnote-{dt_util.now().strftime('%Y%m%d-%H%M%S')}.jpg"
+
+            def zapisz() -> None:
+                folder[1].mkdir(parents=True, exist_ok=True)
+                (folder[1] / nazwa).write_bytes(dane)
+
+            await self.hass.async_add_executor_job(zapisz)
+            await self.async_pokaz_zdjecie(f"media-source://media_source/{folder[0]}/{FOLDER_ZDJEC}/{nazwa}")
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.warning("Nie udało się odebrać zdjęcia z SIH Note: %s", err)
 
     def _charts(self, strony: list[dict]) -> set[tuple[str, int]]:
         wynik: set[tuple[str, int]] = set()
@@ -525,6 +658,7 @@ class PanelManager:
             domyslne_zadania=self.todo,
             kalendarze={k: list(self._kalendarze.get(k, [])) for k in uklad.kalendarze(strona)},
             teksty=self._szablony(strona),
+            zdjecia={z: self._zdjecia[z][0] for z in uklad.zdjecia(strona) if z in self._zdjecia},
             historie={
                 uklad.klucz_wykresu(e, g): list(self._historie.get(uklad.klucz_wykresu(e, g), []))
                 for e, g in uklad.wykresy(strona)
@@ -540,6 +674,7 @@ class PanelManager:
         """Podgląd strony z edytora (bez zapisu i bez wysyłki na panel)."""
         strona = uklad.waliduj([strona])[0]
         await self._ensure_sources([strona])
+        await self._zaladuj_zdjecia(strona)
         dane = self._snapshot(strona)
         if pozycja:
             dane.strona, dane.stron = pozycja[0], max(1, pozycja[1])
@@ -549,6 +684,7 @@ class PanelManager:
     async def async_render(self) -> bytes:
         """Rysuje bieżącą stronę; zwraca dane dla modułu, podgląd PNG zostaje w last_png."""
         async with self._render_lock:
+            await self._zaladuj_zdjecia(self.current_page)
             dane = self._snapshot()
             obraz = await self.hass.async_add_executor_job(renderuj, self.current_page, dane)
             self.last_png = obraz.podglad
@@ -642,6 +778,8 @@ class PanelManager:
             self._powiadom()
         elif typ == "przycisk" and isinstance(dane.get("akcja"), str):
             await self._przycisk(dane["akcja"])
+        elif typ == "zdjecie":
+            self.entry.async_create_task(self.hass, self._zdjecie_z_modulu(), f"{DOMAIN} zdjęcie")
 
     async def _przycisk(self, typ: str) -> None:
         self.hass.bus.async_fire(

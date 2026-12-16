@@ -10,6 +10,7 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from .elementy import rysuj_uklad
+from .uklad import ma_zdjecie
 from .render import (
     BIALY,
     CIEMNY,
@@ -104,7 +105,7 @@ def renderuj(strona: dict, dane: DanePanelu) -> Obraz:
         c = Plotno(szary)
         rysuj(c, dane)
         return c.png()
-    c = Plotno()
+    c = Plotno(ma_zdjecie(strona))   # zdjęcie → cała strona w 4 odcieniach
     rysuj_uklad(c, strona, dane)
     return c.png()
 

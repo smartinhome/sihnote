@@ -20,6 +20,14 @@ static esp_timer_handle_t s_stan_timer;
 
 #define STAN_CO_S 60
 
+// Zdjęcie wgrane na stronie modułu czeka w RAM, aż HA je pobierze (GET /api/zdjecie).
+// Przeglądarka zmniejsza je wcześniej do JPEG ~640 px, więc mieści się w kilkudziesięciu KB.
+#define ZDJECIE_MAKS   (120 * 1024)
+#define ZDJECIE_WAZNE_US (120LL * 1000000LL)  // HA nie pobrało w 2 min – zwalniamy pamięć
+static uint8_t *s_zdj;
+static size_t   s_zdj_len;
+static int64_t  s_zdj_us;
+
 // ── pomocnicze ─────────────────────────────────────────────────────────────
 
 static esp_err_t json(httpd_req_t *req, const char *status, const char *body) {
@@ -186,6 +194,50 @@ static esp_err_t h_obraz(httpd_req_t *req) {
     return json(req, NULL, "{\"ok\":true}");
 }
 
+static void zdjecie_zwolnij(void) {
+    free(s_zdj);
+    s_zdj = NULL;
+    s_zdj_len = 0;
+}
+
+// POST /api/zdjecie (strona modułu): JPEG/PNG do przekazania Home Assistant
+static esp_err_t h_zdjecie_wgraj(httpd_req_t *req) {
+    if (!ha_link_polaczony())
+        return blad(req, "409 Conflict", "Moduł nie jest połączony z Home Assistant - dodaj go w HA (integracja SIH Note)");
+    size_t len = req->content_len;
+    if (len < 100 || len > ZDJECIE_MAKS) return blad(req, "413 Payload Too Large", "Zdjęcie za duże (maks. 120 KB po zmniejszeniu)");
+    zdjecie_zwolnij();
+    uint8_t *buf = malloc(len);
+    if (!buf) return blad(req, "503 Service Unavailable", "Brak pamięci na zdjęcie");
+    size_t got = 0;
+    while (got < len) {
+        int r = httpd_req_recv(req, (char *)buf + got, len - got);
+        if (r == HTTPD_SOCK_ERR_TIMEOUT) continue;
+        if (r <= 0) { free(buf); return ESP_FAIL; }
+        got += r;
+    }
+    s_zdj = buf;
+    s_zdj_len = len;
+    s_zdj_us = esp_timer_get_time();
+    char b[64];
+    snprintf(b, sizeof(b), "{\"typ\":\"zdjecie\",\"rozmiar\":%u}", (unsigned)len);
+    wyslij(b);
+    ESP_LOGI(TAG, "Zdjęcie %u B czeka na Home Assistant", (unsigned)len);
+    return json(req, NULL, "{\"ok\":true}");
+}
+
+// GET /api/zdjecie (Home Assistant, z kluczem): pobranie i zwolnienie pamięci
+static esp_err_t h_zdjecie_pobierz(httpd_req_t *req) {
+    if (!klucz_ok(req)) return blad(req, "401 Unauthorized", "Zły klucz Home Assistant");
+    if (s_zdj && esp_timer_get_time() - s_zdj_us > ZDJECIE_WAZNE_US) zdjecie_zwolnij();
+    if (!s_zdj) return blad(req, "404 Not Found", "Brak zdjęcia");
+    httpd_resp_set_type(req, "application/octet-stream");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    esp_err_t r = httpd_resp_send(req, (const char *)s_zdj, s_zdj_len);
+    if (r == ESP_OK) zdjecie_zwolnij();
+    return r;
+}
+
 static esp_err_t h_zdarzenia(httpd_req_t *req) {
     if (req->method == HTTP_GET) {
         if (!klucz_ok(req)) {
@@ -331,6 +383,8 @@ void ha_link_register(httpd_handle_t server) {
         { .uri = "/api/ha",         .method = HTTP_GET,  .handler = h_ha },
         { .uri = "/api/ha",         .method = HTTP_POST, .handler = h_ha },
         { .uri = "/api/ekran",      .method = HTTP_POST, .handler = h_ekran },
+        { .uri = "/api/zdjecie",    .method = HTTP_POST, .handler = h_zdjecie_wgraj },
+        { .uri = "/api/zdjecie",    .method = HTTP_GET,  .handler = h_zdjecie_pobierz },
         { .uri = "/api/zdarzenia",  .method = HTTP_GET,  .handler = h_zdarzenia, .is_websocket = true },
     };
     for (size_t i = 0; i < sizeof(uris) / sizeof(uris[0]); i++)

@@ -11,7 +11,7 @@ from datetime import date, timedelta
 
 from PIL import Image, ImageChops, ImageDraw
 
-from . import ikony
+from . import ikony, zdjecia
 from .render import (
     BLACK,
     DNI,
@@ -207,6 +207,8 @@ def _z_tlem(c: Plotno, el: dict, d: DanePanelu, rysuj: Callable[[Plotno, dict, D
         rysuj(c, el, d)
         return 0
     promien = min(wartosc(el, "promien") or 0, el["w"] // 2, el["h"] // 2)
+    # Kafelek zakrywa to, co pod nim (np. zdjęcie w tle)
+    c.d.rounded_rectangle((el["x"], el["y"], el["x"] + el["w"] - 1, el["y"] + el["h"] - 1), radius=promien, fill=WHITE)
     # Treść z marginesem wewnątrz ramki albo czarnego tła
     g = wartosc(el, "grubosc") if tlo == "ramka" else 0
     m = max(5, promien // 2 + 2) + g
@@ -855,6 +857,29 @@ def _kalendarz_miesiac(c: Plotno, el: dict, d: DanePanelu) -> None:
                 c.d.line((cx - 5, ky, cx + 5, ky), fill=WHITE if dzien == dzis else BLACK, width=2)
 
 
+def _zdjecie(c: Plotno, el: dict, d: DanePanelu) -> None:
+    x0, y0, w, h = el["x"], el["y"], el["w"], el["h"]
+    zrodlo = wartosc(el, "zrodlo") or ""
+    img = d.zdjecia.get(zrodlo)
+    if img is None:
+        # Brak zdjęcia: ramka z ikoną i podpowiedzią
+        c.d.rectangle((x0, y0, x0 + w - 1, y0 + h - 1), outline=BLACK)
+        px = max(16, min(64, h // 3, w // 3))
+        c.tekst((x0 + w // 2, y0 + h // 2 - 4), ikony.znak("mdi:image-outline") or "", font_ikony(px), anchor="mb")
+        f = font_tekst(16 if w >= 140 else 12)
+        napis = "wybierz zdjęcie" if not zrodlo else "nie można wczytać zdjęcia"
+        c.tekst((x0 + w // 2, y0 + h // 2 + 2), c.przytnij(napis, f, w - 8), f, anchor="ma")
+        return
+    ramka = zdjecia.przetworz_pamiec(
+        img, w, h, dopasowanie=wartosc(el, "dopasowanie"), dithering=wartosc(el, "dithering"),
+        jasnosc=wartosc(el, "jasnosc") or 0, kontrast=wartosc(el, "kontrast") or 0,
+        autokontrast=bool(wartosc(el, "autokontrast")),
+    )
+    if not c.szary:
+        ramka = ramka.convert("1", dither=Image.Dither.FLOYDSTEINBERG)
+    c.img.paste(ramka, (x0, y0))
+
+
 def _ikona(c: Plotno, el: dict, d: DanePanelu) -> None:
     znak = ikony.znak(wartosc(el, "ikona")) or ikony.znak("mdi:help-circle-outline")
     if not znak:
@@ -899,7 +924,7 @@ RYSUJ: dict[str, Callable[[Plotno, dict, DanePanelu], None]] = {
     "tekst": _tekst, "encja": _encja, "czas": _czas, "pogoda": lambda c, el, d: _z_tlem(c, el, d, _pogoda),
     "zadania": lambda c, el, d: _z_tlem(c, el, d, _zadania),
     "kalendarz": lambda c, el, d: _z_tlem(c, el, d, _kalendarz),
-    "ikona": _ikona, "linia": _linia, "prostokat": _prostokat, "wifi": _wifi, "kropki": _kropki,
+    "zdjecie": _zdjecie, "ikona": _ikona, "linia": _linia, "prostokat": _prostokat, "wifi": _wifi, "kropki": _kropki,
 }
 
 

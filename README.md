@@ -129,11 +129,21 @@ ESPHome można potem usunąć.
 Każde dotknięcie zmienia też encję zdarzeń **Przycisk** i wysyła zdarzenie `sih_panel_przycisk`
 (`typ`, `strona`). Oba nadają się do własnych automatyzacji.
 
+## Zdjęcie z telefonu lub komputera
+
+Na stronie modułu (adres modułu w przeglądarce → **Pulpit → Zdjęcie**) wybierz albo upuść zdjęcie.
+Przeglądarka pokazuje podgląd w 4 odcieniach, a po **Wyślij na ekran** moduł przekazuje zdjęcie do
+Home Assistant. HA zapisuje je w Multimediach (`sihnote`) i pokazuje na stronie „Zdjęcie”, tak samo
+jak akcja `sih_panel.pokaz_zdjecie`. Moduł musi być połączony z HA – sam zdjęcia nie przerabia.
+
 ## Akcje
 
 - `sih_panel.odswiez` – narysuj i wyślij teraz, z pełnym odświeżeniem ekranu
 - `sih_panel.pokaz_strone` – `strona: Pulpit` (nazwa z edytora, numer od 0 albo `test`)
 - `sih_panel.nastepna_strona` – `krok: 1` / `-1`
+- `sih_panel.pokaz_zdjecie` – zdjęcie z **Multimediów HA** (w oknie akcji można je wybrać albo od razu
+  wgrać) na cały ekran w 4 odcieniach szarości. Akcja tworzy stronę „Zdjęcie” i przełącza na nią panel;
+  kolejne zdjęcia podmieniają zdjęcie na tej stronie.
 
 Bieżącą stronę pokazuje i zmienia encja **Strona** (`select`), na przykład z karty na pulpicie
 albo w automatyzacji `select.select_option`. Panel pamięta stronę po restarcie HA.
@@ -163,6 +173,7 @@ z e-papierem piksel w piksel.
 | Wiele encji naraz | w edytorze zaznacz encje na liście (filtr po **obszarze** i wyszukiwarka), wybierz styl, liczbę kolumn i tło, kliknij **Dodaj jako kafelki** – powstaje równa siatka pod istniejącymi elementami, jak karta w dashboardzie |
 | Kalendarz | wydarzenia z encji `calendar`: **za ile dni** (najbliższy termin każdego rodzaju, np. „Plastik … za 3 dni” – do wywozu śmieci), **lista** najbliższych wydarzeń z datą albo **siatka miesiąca** (dziś w czarnym polu, dni z wydarzeniami podkreślone). Do tego widoki **najbliższe wydarzenie – duże** (z kolejnymi pod spodem) i **tydzień** (7 kolumn od dziś). Opcje: nagłówek, filtr słów (np. `plastik, papier`), format terminu (za ile dni / data / oba), limit wydarzeń i dni naprzód, godzina wydarzenia, **ikony wydarzeń** dobierane po tytule (plastik, papier, szkło, bio, zmieszane, gabaryty, urodziny, lekarz…) i wyróżnienie dziś/jutro białym na czarnym |
 | Tło kafelka | ramka albo czarne tło z zaokrąglonymi rogami także dla pogody, kalendarza i listy zadań |
+| Zdjęcie | zdjęcie z Multimediów HA (przycisk **Wybierz z multimediów**) albo wgrane z komputera (trafia do Multimedia → `sihnote`). Zdjęcie przechodzi na szarość i jest rozpraszane (dithering Atkinsona albo Floyda–Steinberga) do 4 odcieni panelu. Opcje: wypełnij / zmieść w ramce, automatyczny kontrast, jasność, kontrast. Strona ze zdjęciem wyświetla się w 4 odcieniach (pełne odświeżenie, ok. 5 s); inne elementy rysują się na zdjęciu, a kafelki z tłem je zakrywają |
 | Ikona, Linia, Prostokąt | grafika (ikony Material Design po nazwie) |
 | Sygnał Wi-Fi, Kropki stron | stan modułu |
 
