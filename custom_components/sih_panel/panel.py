@@ -9,6 +9,7 @@ from collections.abc import Callable
 from datetime import datetime, timedelta
 import logging
 from pathlib import Path
+import random
 import time
 from typing import Any
 
@@ -99,8 +100,10 @@ class PanelManager:
         self._kalendarze: dict[str, list[Wydarzenie]] = {}                # encja calendar → wydarzenia
         self._kal_unsub: CALLBACK_TYPE | None = None
         self._historie: dict[str, list[tuple[float, float]]] = {}       # „encja|godziny” → punkty
-        self._zdjecia: dict[str, tuple[Image.Image, float]] = {}        # źródło → (obraz „L”, znacznik pliku)
+        self._zdjecia: dict[str, tuple[Image.Image, Any]] = {}          # źródło → (obraz „L”, znacznik pliku)
         self._zdjecia_bledy: dict[str, float] = {}                      # źródło → kiedy się nie udało
+        self._powrot_cancel: CALLBACK_TYPE | None = None   # powrót na stronę domyślną po bezczynności
+        self._chwila_cancel: CALLBACK_TYPE | None = None   # koniec strony pokazanej „na chwilę”
         self._encje_unsub: CALLBACK_TYPE | None = None   # stany encji z bieżącej strony
         self._zmiana_cancel: CALLBACK_TYPE | None = None
         self._ostatnia_zmiana = 0.0                       # time.monotonic() ostatniej wysyłki po zmianie
@@ -120,6 +123,7 @@ class PanelManager:
     # ── Cykl życia ──────────────────────────────────────────────────────────
     async def async_start(self) -> None:
         await self._load_pages()
+        self._planuj_powrot()
         await self.hass.async_add_executor_job(self._utworz_folder_zdjec)
         self._zarejestruj_urzadzenie()
         hass = self.hass
@@ -184,6 +188,10 @@ class PanelManager:
         if self._zmiana_cancel:
             self._zmiana_cancel()
             self._zmiana_cancel = None
+        self._anuluj_chwile()
+        if self._powrot_cancel:
+            self._powrot_cancel()
+            self._powrot_cancel = None
 
     # ── Strony z edytora ────────────────────────────────────────────────────
     async def _load_pages(self) -> None:
@@ -217,6 +225,7 @@ class PanelManager:
         self.page_index = aktywne.index(biezaca) if biezaca in aktywne else 0
         await self._store.async_save(self._do_zapisu())
         self._powiadom_strona()
+        self._planuj_powrot()
         self._subscribe_todo()
         self._subscribe_entities()
         await self._ensure_sources(self.strony)
@@ -277,12 +286,68 @@ class PanelManager:
 
     async def _zaladuj_zdjecia(self, strona: dict) -> None:
         potrzebne = uklad.zdjecia(strona)
+        pokazy = uklad.pokazy(strona)
         for zrodlo in potrzebne:
-            await self._zaladuj_zdjecie(zrodlo)
+            if not await self._zaladuj_pokaz(zrodlo, *pokazy.get(zrodlo, (60, False))):
+                await self._zaladuj_zdjecie(zrodlo)
         # Pamięć: zostają zdjęcia z zapisanych stron i bieżącego podglądu
         uzywane = potrzebne.union(*(uklad.zdjecia(s) for s in self.strony))
         for zrodlo in [z for z in self._zdjecia if z not in uzywane][: max(0, len(self._zdjecia) - 6)]:
             self._zdjecia.pop(zrodlo, None)
+
+    def _folder_lokalny(self, zrodlo: str) -> Path | None:
+        """media-source://media_source/<katalog>/<ścieżka> → ścieżka na dysku (bez sprawdzania, czy to folder)."""
+        if not zrodlo.startswith("media-source://media_source/"):
+            return None
+        if Path(zrodlo).suffix.lower() in zdjecia.ROZSZERZENIA:
+            return None
+        katalog, _, rel = zrodlo.removeprefix("media-source://media_source/").partition("/")
+        if (baza := self.hass.config.media_dirs.get(katalog)) is None:
+            return None
+        sciezka = (Path(baza) / rel).resolve()
+        if Path(baza).resolve() not in (sciezka, *sciezka.parents):
+            return None   # poza folderem multimediów
+        return sciezka
+
+    async def _zaladuj_pokaz(self, zrodlo: str, co_ile: int, losowo: bool) -> bool:
+        """Pokaz slajdów: źródło to folder – co co_ile minut inne zdjęcie. False = to nie folder."""
+        if (folder := self._folder_lokalny(zrodlo)) is None:
+            return False
+
+        def wybierz() -> tuple[Path, float] | None:
+            if not folder.is_dir():
+                return None
+            pliki = sorted(
+                (p for p in folder.iterdir() if p.is_file() and p.suffix.lower() in zdjecia.ROZSZERZENIA),
+                key=lambda p: p.name.lower(),
+            )
+            if not pliki:
+                return None
+            slot = int(time.time() // (max(1, co_ile) * 60))
+            # losowo: ta sama kolejność w obrębie slotu (nie skacze przy każdym rysowaniu)
+            i = random.Random(slot).randrange(len(pliki)) if losowo else slot % len(pliki)
+            return pliki[i], pliki[i].stat().st_mtime
+
+        try:
+            wybor = await self.hass.async_add_executor_job(wybierz)
+        except OSError as err:
+            _LOGGER.warning("Nie odczytano folderu zdjęć %s: %s", folder, err)
+            return True
+        if wybor is None:
+            if not await self.hass.async_add_executor_job(folder.is_dir):
+                return False   # nie folder – zwykły plik bez rozszerzenia
+            self._zdjecia.pop(zrodlo, None)   # pusty folder – ramka z podpowiedzią
+            return True
+        plik, mtime = wybor
+        if (w := self._zdjecia.get(zrodlo)) and w[1] == (str(plik), mtime):
+            return True
+        try:
+            img = await self.hass.async_add_executor_job(zdjecia.wczytaj_plik, plik)
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.warning("Nie wczytano zdjęcia %s: %s", plik, err)
+            return True
+        self._zdjecia[zrodlo] = (img, (str(plik), mtime))
+        return True
 
     async def _zaladuj_zdjecie(self, zrodlo: str) -> None:
         teraz = time.monotonic()
@@ -339,7 +404,7 @@ class PanelManager:
             raise HomeAssistantError("Zdjęcie jest za duże")
         return dane
 
-    async def async_pokaz_zdjecie(self, zrodlo: str) -> None:
+    async def async_pokaz_zdjecie(self, zrodlo: str, na_ile: timedelta | None = None) -> None:
         """Strona „Zdjęcie” na cały ekran z tym zdjęciem (tworzona przy pierwszym użyciu) i przejście na nią."""
         strony = copy.deepcopy(self.strony)
         for s in strony:
@@ -355,8 +420,9 @@ class PanelManager:
             if len(strony) >= uklad.MAX_STRON:
                 raise HomeAssistantError(f"Panel ma już {uklad.MAX_STRON} stron – usuń którąś w edytorze")
             strony.append(uklad.strona_zdjecia(zrodlo))
+        poprzednia = self.current_page["id"] if self.strony else None
         await self.async_save_pages(strony)
-        await self.async_show_page(uklad.ID_STRONY_ZDJECIA)
+        await self.async_show_page(uklad.ID_STRONY_ZDJECIA, na_ile, wroc_do=poprzednia)
 
     async def _zdjecie_z_modulu(self) -> None:
         """Zdjęcie wgrane na stronie modułu: zapis w multimediach HA (folder sihnote) i pokazanie."""
@@ -792,12 +858,49 @@ class PanelManager:
         elif typ == "double":
             await self.async_next_page(-1)
         elif typ == "long":
-            await self.async_show_page(0)
+            await self.async_show_page(self._indeks_domyslnej())
 
     # ── Strony ──────────────────────────────────────────────────────────────
-    async def async_show_page(self, page: str | int) -> None:
-        """Strona po numerze, identyfikatorze, nazwie albo kluczu strony wbudowanej."""
+    def _indeks_domyslnej(self) -> int:
+        """Numer strony domyślnej wśród przełączanych (bez zaznaczonej – pierwsza)."""
+        return next((i for i, s in enumerate(self.pages) if s.get("domyslna")), 0)
+
+    @callback
+    def _anuluj_chwile(self) -> None:
+        if self._chwila_cancel:
+            self._chwila_cancel()
+            self._chwila_cancel = None
+
+    @callback
+    def _planuj_powrot(self) -> None:
+        """Po każdej zmianie strony: odlicz od nowa czas do powrotu na stronę domyślną."""
+        if self._powrot_cancel:
+            self._powrot_cancel()
+            self._powrot_cancel = None
+        if not self.strony:
+            return
+        dom = self._indeks_domyslnej()
+        minuty = self.pages[dom].get("powrot_min", 0)
+        if not minuty or self.page_index % len(self.pages) == dom:
+            return
+
+        async def wroc(_now: datetime) -> None:
+            self._powrot_cancel = None
+            await self.async_show_page(self._indeks_domyslnej())
+
+        self._powrot_cancel = async_call_later(
+            self.hass, minuty * 60, HassJob(wroc, "sih_panel powrót na stronę domyślną", cancel_on_shutdown=True)
+        )
+
+    async def async_show_page(
+        self, page: str | int, na_ile: timedelta | None = None, wroc_do: str | None = None
+    ) -> None:
+        """Strona po numerze, identyfikatorze, nazwie albo kluczu strony wbudowanej.
+
+        na_ile: po tym czasie panel wraca na stronę sprzed zmiany (wroc_do: jej id, gdy znana wcześniej).
+        """
         pages = self.pages
+        poprzednia = wroc_do or (self.current_page["id"] if pages else None)
         if isinstance(page, str) and page.strip().lstrip("-").isdigit():
             page = int(page)
         if isinstance(page, int):
@@ -811,6 +914,19 @@ class PanelManager:
             else:
                 _LOGGER.warning("Nie ma aktywnej strony „%s”", page)
                 return
+        # Każda zmiana strony (przycisk, akcja, edytor) kończy poprzednie „na chwilę”
+        self._anuluj_chwile()
+        if na_ile and na_ile.total_seconds() > 0 and poprzednia and poprzednia != self.current_page["id"]:
+
+            async def koniec(_now: datetime) -> None:
+                self._chwila_cancel = None
+                if poprzednia in [s["id"] for s in self.pages]:
+                    await self.async_show_page(poprzednia)
+
+            self._chwila_cancel = async_call_later(
+                self.hass, na_ile.total_seconds(), HassJob(koniec, "sih_panel koniec strony na chwilę", cancel_on_shutdown=True)
+            )
+        self._planuj_powrot()
         self._subscribe_entities()
         await self._store.async_save(self._do_zapisu())   # strona po restarcie HA
         self._powiadom_strona()

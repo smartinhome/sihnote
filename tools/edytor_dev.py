@@ -120,6 +120,15 @@ def _sciezka_mediow(uri: str) -> Path:
     return p
 
 
+def _plik_zdjecia(uri: str) -> Path | None:
+    """Plik albo (pokaz slajdów) pierwsze zdjęcie z folderu."""
+    p = _sciezka_mediow(uri)
+    if p.is_dir():
+        pliki = sorted(c for c in p.iterdir() if c.suffix.lower() in zdjecia.ROZSZERZENIA)
+        return pliki[0] if pliki else None
+    return p if p.is_file() else None
+
+
 def przegladaj(uri: str) -> dict:
     if not uri:
         return {"title": "Multimedia", "media_content_id": "", "can_expand": True, "children": [
@@ -145,8 +154,8 @@ def dane(strona: dict) -> render.DanePanelu:
         stany=STANY, pogody={"weather.forecast_dom": POGODA}, listy={"todo.lista_zakupow": ZADANIA},
         domyslna_pogoda="weather.forecast_dom", domyslne_zadania="todo.lista_zakupow",
         kalendarze=KALENDARZE, historie=historie(strona),
-        zdjecia={z: zdjecia.wczytaj_plik(_sciezka_mediow(z)) for z in uklad.zdjecia(strona)
-                 if z.startswith(LOKALNE) and _sciezka_mediow(z).is_file()},
+        zdjecia={z: zdjecia.wczytaj_plik(p) for z in uklad.zdjecia(strona)
+                 if z.startswith(LOKALNE) and (p := _plik_zdjecia(z)) is not None},
     )
 
 

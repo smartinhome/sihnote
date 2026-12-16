@@ -50,6 +50,7 @@ ATTR_PANEL = "panel"
 ATTR_PAGE = "strona"
 ATTR_STEP = "krok"
 ATTR_PHOTO = "zdjecie"
+ATTR_DURATION = "na_ile"
 
 
 def _zrodlo_zdjecia(v: Any) -> str:
@@ -99,7 +100,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
     async def _show(call: ServiceCall) -> None:
         for m in _managers(hass, call):
-            await m.async_show_page(call.data[ATTR_PAGE])
+            await m.async_show_page(call.data[ATTR_PAGE], call.data.get(ATTR_DURATION))
 
     async def _next(call: ServiceCall) -> None:
         for m in _managers(hass, call):
@@ -110,15 +111,21 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     )
     hass.services.async_register(
         DOMAIN, SERVICE_SHOW_PAGE, _show,
-        vol.Schema({panel_field: vol.All(cv.ensure_list, [cv.string]), vol.Required(ATTR_PAGE): cv.string}),
+        vol.Schema({
+            panel_field: vol.All(cv.ensure_list, [cv.string]), vol.Required(ATTR_PAGE): cv.string,
+            vol.Optional(ATTR_DURATION): cv.positive_time_period,
+        }),
     )
     async def _photo(call: ServiceCall) -> None:
         for m in _managers(hass, call):
-            await m.async_pokaz_zdjecie(call.data[ATTR_PHOTO])
+            await m.async_pokaz_zdjecie(call.data[ATTR_PHOTO], call.data.get(ATTR_DURATION))
 
     hass.services.async_register(
         DOMAIN, SERVICE_SHOW_PHOTO, _photo,
-        vol.Schema({panel_field: vol.All(cv.ensure_list, [cv.string]), vol.Required(ATTR_PHOTO): _zrodlo_zdjecia}),
+        vol.Schema({
+            panel_field: vol.All(cv.ensure_list, [cv.string]), vol.Required(ATTR_PHOTO): _zrodlo_zdjecia,
+            vol.Optional(ATTR_DURATION): cv.positive_time_period,
+        }),
     )
     hass.services.async_register(
         DOMAIN, SERVICE_NEXT_PAGE, _next,

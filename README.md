@@ -123,11 +123,14 @@ ESPHome można potem usunąć.
 |---|---|
 | krótkie dotknięcie | następna strona – od razu przy dotknięciu |
 | podwójne | poprzednia strona – tylko po włączeniu w panelu modułu (System → Serwis); wtedy krótkie dotknięcie działa dopiero po puszczeniu przycisku i krótkiej przerwie |
-| długie (≥ 0,8 s) | powrót do pierwszej strony |
+| długie (≥ 0,8 s) | powrót na stronę domyślną (w edytorze **strona domyślna**; bez niej – pierwsza) |
 | 10 s (albo BOOT 5 s) | zapomnienie Wi-Fi i powrót do konfiguracji |
 
 Każde dotknięcie zmienia też encję zdarzeń **Przycisk** i wysyła zdarzenie `sih_panel_przycisk`
 (`typ`, `strona`). Oba nadają się do własnych automatyzacji.
+
+Przy stronie domyślnej można ustawić **wracaj na nią po … min**: jeśli nikt nie dotknie przycisku
+przez ten czas, panel sam wraca na stronę domyślną.
 
 ## Zdjęcie z telefonu lub komputera
 
@@ -144,6 +147,10 @@ jak akcja `sih_panel.pokaz_zdjecie`. Moduł musi być połączony z HA – sam z
 - `sih_panel.pokaz_zdjecie` – zdjęcie z **Multimediów HA** (w oknie akcji można je wybrać albo od razu
   wgrać) na cały ekran w 4 odcieniach szarości. Akcja tworzy stronę „Zdjęcie” i przełącza na nią panel;
   kolejne zdjęcia podmieniają zdjęcie na tej stronie.
+
+`pokaz_strone` i `pokaz_zdjecie` mają opcjonalne pole `na_ile` (np. `00:02:00`): po tym czasie panel
+wraca na stronę sprzed zmiany. Dotknięcie przycisku w tym czasie kończy to wcześniej. Przykład:
+po dzwonku klatka z kamery (`media-source://camera/camera.brama`) na 2 minuty.
 
 Bieżącą stronę pokazuje i zmienia encja **Strona** (`select`), na przykład z karty na pulpicie
 albo w automatyzacji `select.select_option`. Panel pamięta stronę po restarcie HA.
@@ -173,7 +180,7 @@ z e-papierem piksel w piksel.
 | Wiele encji naraz | w edytorze zaznacz encje na liście (filtr po **obszarze** i wyszukiwarka), wybierz styl, liczbę kolumn i tło, kliknij **Dodaj jako kafelki** – powstaje równa siatka pod istniejącymi elementami, jak karta w dashboardzie |
 | Kalendarz | wydarzenia z encji `calendar`: **za ile dni** (najbliższy termin każdego rodzaju, np. „Plastik … za 3 dni” – do wywozu śmieci), **lista** najbliższych wydarzeń z datą albo **siatka miesiąca** (dziś w czarnym polu, dni z wydarzeniami podkreślone). Do tego widoki **najbliższe wydarzenie – duże** (z kolejnymi pod spodem) i **tydzień** (7 kolumn od dziś). Opcje: nagłówek, filtr słów (np. `plastik, papier`), format terminu (za ile dni / data / oba), limit wydarzeń i dni naprzód, godzina wydarzenia, **ikony wydarzeń** dobierane po tytule (plastik, papier, szkło, bio, zmieszane, gabaryty, urodziny, lekarz…) i wyróżnienie dziś/jutro białym na czarnym |
 | Tło kafelka | ramka albo czarne tło z zaokrąglonymi rogami także dla pogody, kalendarza i listy zadań |
-| Zdjęcie | zdjęcie z Multimediów HA (przycisk **Wybierz z multimediów**) albo wgrane z komputera (trafia do Multimedia → `sihnote`). Zdjęcie przechodzi na szarość i jest rozpraszane (dithering Atkinsona albo Floyda–Steinberga) do 4 odcieni panelu. Opcje: wypełnij / zmieść w ramce, automatyczny kontrast, jasność, kontrast. Strona ze zdjęciem wyświetla się w 4 odcieniach (pełne odświeżenie, ok. 5 s); inne elementy rysują się na zdjęciu, a kafelki z tłem je zakrywają |
+| Zdjęcie | zdjęcie z Multimediów HA (przycisk **Wybierz z multimediów**) albo wgrane z komputera (trafia do Multimedia → `sihnote`). Zdjęcie przechodzi na szarość i jest rozpraszane (dithering Atkinsona albo Floyda–Steinberga) do 4 odcieni panelu. Opcje: wypełnij / zmieść w ramce, automatyczny kontrast, jasność, kontrast. Strona ze zdjęciem wyświetla się w 4 odcieniach (pełne odświeżenie, ok. 5 s); inne elementy rysują się na zdjęciu, a kafelki z tłem je zakrywają. **Pokaz slajdów:** w oknie multimediów przycisk **Pokaz slajdów z folderu** – element pokazuje kolejno zdjęcia z folderu (co minutę … raz dziennie, po kolei albo losowo) |
 | Ikona, Linia, Prostokąt | grafika (ikony Material Design po nazwie) |
 | Sygnał Wi-Fi, Kropki stron | stan modułu |
 
@@ -190,6 +197,14 @@ Skróty: strzałki (z Shift o 10 px), Delete, Ctrl+D, Ctrl+Z / Ctrl+Y, Ctrl+S.
   zmian naraz, a kolejne wysyłki dzieli co najmniej 5 s.
 
 Zmiana niewidoczna na ekranie (np. ta sama wartość po zaokrągleniu) niczego nie wysyła.
+
+### Widoczność elementu
+
+Każdy element ma na dole ustawień **Widoczność elementu** – jak karta warunkowa w HA: zawsze,
+gdy encja ma stan (kilka stanów po przecinku, np. `on, triggered`), gdy go nie ma, albo gdy wartość
+jest większa / mniejsza niż podana liczba. Ukryty element nie rysuje się na panelu, a zmiana stanu
+encji warunku od razu odświeża ekran. Przykłady: alert pogodowy tylko przy ostrzeżeniu, prognoza
+na jutro w miejscu listy zadań, gdy lista jest pusta (`todo.zakupy` ma stan `0`).
 
 ## Firmware
 

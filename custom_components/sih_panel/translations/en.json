@@ -114,6 +114,10 @@
         "strona": {
           "name": "Page",
           "description": "Page name from the editor (e.g. Pulpit), its number from 0, or a built-in page key (test)."
+        },
+        "na_ile": {
+          "name": "For how long",
+          "description": "Optional: after this time the panel returns to the previous page (e.g. a camera frame for 2 minutes after the doorbell). Touching the button ends it earlier."
         }
       }
     },
@@ -142,6 +146,10 @@
         "zdjecie": {
           "name": "Photo",
           "description": "Photo from media (you can also upload a new one)."
+        },
+        "na_ile": {
+          "name": "For how long",
+          "description": "Optional: after this time the panel returns to the previous page (e.g. a camera frame for 2 minutes after the doorbell). Touching the button ends it earlier."
         }
       }
     }

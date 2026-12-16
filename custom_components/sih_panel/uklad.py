@@ -22,6 +22,9 @@ import voluptuous as vol
 
 from .render import HEIGHT, WIDTH
 
+POKAZ_CO_MIN = (1, 5, 10, 15, 30, 60, 120, 180, 360, 720, 1440)
+WARUNKI = ("zawsze", "rowny", "rozny", "powyzej", "ponizej")
+
 TYPY = ("tekst", "encja", "czas", "pogoda", "zadania", "kalendarz", "zdjecie", "ikona", "linia", "prostokat", "wifi", "kropki")
 WIDOKI_KALENDARZA = ("dni", "lista", "najblizsze", "tydzien", "miesiac")
 WYGLADY_POGODY = ("opis", "duzy", "kompakt", "dni", "godziny")
@@ -63,7 +66,7 @@ DOMYSLNE: dict[str, dict[str, Any]] = {
     },
     "zdjecie": {
         "w": 200, "h": 150, "zrodlo": "", "dopasowanie": "wypelnij", "dithering": "atkinson",
-        "jasnosc": 0, "kontrast": 0, "autokontrast": True,
+        "jasnosc": 0, "kontrast": 0, "autokontrast": True, "pokaz_co": 60, "losowo": False,
     },
     "ikona": {"w": 32, "h": 32, "ikona": "mdi:home", "wyrownanie": "s"},
     "linia": {"w": 120, "h": 1, "grubosc": 1},
@@ -132,9 +135,36 @@ ELEMENT = vol.Schema(
         vol.Optional("jasnosc"): vol.All(_INT, vol.Range(min=-100, max=100)),
         vol.Optional("kontrast"): vol.All(_INT, vol.Range(min=-100, max=100)),
         vol.Optional("autokontrast"): bool,
+        # Pokaz slajdów (źródło = folder multimediów): co ile minut następne zdjęcie
+        vol.Optional("pokaz_co"): vol.All(_INT, vol.In(POKAZ_CO_MIN)),
+        vol.Optional("losowo"): bool,
+        # Widoczność jak karta warunkowa HA – dla każdego elementu
+        vol.Optional("pokaz_gdy"): vol.In(WARUNKI),
+        vol.Optional("pokaz_encja"): _txt(255),
+        vol.Optional("pokaz_wartosc"): _txt(200),
     },
     extra=vol.REMOVE_EXTRA,
 )
+
+def widoczny(el: dict, stany: dict) -> bool:
+    """Warunek widoczności elementu (stany: encja → obiekt z polem .stan)."""
+    tryb = el.get("pokaz_gdy") or "zawsze"
+    if tryb == "zawsze":
+        return True
+    st = stany.get(el.get("pokaz_encja") or "")
+    wzor = str(el.get("pokaz_wartosc") or "")
+    if tryb in ("rowny", "rozny"):
+        lista = [x.strip().lower() for x in wzor.split(",") if x.strip()]
+        trafia = st is not None and str(st.stan).lower() in lista
+        return trafia if tryb == "rowny" else not trafia
+    if st is None:
+        return False
+    try:
+        a, b = float(st.stan), float(wzor.replace(",", "."))
+    except ValueError:
+        return False
+    return a > b if tryb == "powyzej" else a < b
+
 
 STRONA = vol.Schema(
     {
@@ -143,6 +173,9 @@ STRONA = vol.Schema(
         vol.Optional("typ", default="uklad"): vol.In(["uklad", "wbudowana"]),
         vol.Optional("klucz"): vol.In(list(WBUDOWANE)),
         vol.Optional("aktywna", default=True): bool,
+        # Strona domyślna: przytrzymanie przycisku wraca na nią; po powrot_min bez dotknięcia – też
+        vol.Optional("domyslna", default=False): bool,
+        vol.Optional("powrot_min", default=0): vol.All(_INT, vol.Range(min=0, max=1440)),
         vol.Optional("elementy", default=list): vol.All([ELEMENT], vol.Length(max=MAX_ELEMENTOW)),
     },
     extra=vol.REMOVE_EXTRA,
@@ -155,6 +188,10 @@ def waliduj(strony: Any) -> list[dict]:
     ids = [s["id"] for s in wynik]
     if len(set(ids)) != len(ids):
         raise vol.Invalid("Powtórzony identyfikator strony")
+    # Tylko jedna strona domyślna (pierwsza zaznaczona)
+    domyslna = next((s for s in wynik if s["domyslna"]), None)
+    for s in wynik:
+        s["domyslna"] = s is domyslna
     for s in wynik:
         if s["typ"] == "wbudowana" and "klucz" not in s:
             raise vol.Invalid(f"Strona wbudowana „{s['nazwa']}” bez klucza")
@@ -231,6 +268,8 @@ def zrodla(strona: dict) -> tuple[set[str], set[str], set[str]]:
     listy: set[str] = set()
     for el in strona.get("elementy", []):
         typ = el.get("typ")
+        if (el.get("pokaz_gdy") or "zawsze") != "zawsze" and el.get("pokaz_encja"):
+            encje.add(el["pokaz_encja"])   # warunek widoczności – zmiana stanu od razu odświeża panel
         if typ == "encja" and el.get("encja"):
             encje.add(el["encja"])
         elif typ == "pogoda":
@@ -256,6 +295,15 @@ def klucz_wykresu(encja: str, godziny: int) -> str:
 def zdjecia(strona: dict) -> set[str]:
     """Źródła zdjęć (media-source://… albo adres http) potrzebne stronie."""
     return {el["zrodlo"] for el in strona.get("elementy", []) if el.get("typ") == "zdjecie" and el.get("zrodlo")}
+
+
+def pokazy(strona: dict) -> dict[str, tuple[int, bool]]:
+    """Źródło zdjęcia → (co ile minut, losowo) – używane, gdy źródło jest folderem (pokaz slajdów)."""
+    wynik: dict[str, tuple[int, bool]] = {}
+    for el in strona.get("elementy", []):
+        if el.get("typ") == "zdjecie" and el.get("zrodlo"):
+            wynik.setdefault(el["zrodlo"], (int(wartosc(el, "pokaz_co")), bool(wartosc(el, "losowo"))))
+    return wynik
 
 
 def ma_zdjecie(strona: dict) -> bool:

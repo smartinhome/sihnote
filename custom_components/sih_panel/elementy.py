@@ -32,7 +32,7 @@ from .render import (
     poziom_wifi,
     stopnie,
 )
-from .uklad import klucz_wykresu, wartosc
+from .uklad import klucz_wykresu, wartosc, widoczny
 
 # ── Wartości encji po polsku ─────────────────────────────────────────────────
 STANY_PL = {
@@ -931,7 +931,7 @@ RYSUJ: dict[str, Callable[[Plotno, dict, DanePanelu], None]] = {
 def rysuj_uklad(c: Plotno, strona: dict, d: DanePanelu) -> None:
     for el in strona.get("elementy", []):
         rysuj = RYSUJ.get(el.get("typ", ""))
-        if rysuj is None:
+        if rysuj is None or not widoczny(el, d.stany):
             continue
         try:
             rysuj(c, el, d)

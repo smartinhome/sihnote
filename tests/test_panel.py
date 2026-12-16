@@ -740,3 +740,98 @@ def _jpeg(img) -> bytes:
     b = io.BytesIO()
     img.save(b, "JPEG", quality=90)
     return b.getvalue()
+
+
+async def test_strona_domyslna_powrot_i_na_chwile(hass: HomeAssistant, modul) -> None:
+    from pytest_homeassistant_custom_component.common import async_fire_time_changed
+
+    from custom_components.sih_panel import uklad
+
+    await _dane_ha(hass)
+    entry = _wpis()
+    manager = await _uruchom(hass, entry)
+    a, b, c = (uklad.szablon_pusty(n) for n in ("A", "B", "C"))
+    b["domyslna"], b["powrot_min"] = True, 2
+    c["domyslna"] = True                       # druga zaznaczona – zostaje tylko pierwsza
+    strony = await manager.async_save_pages([a, b, c])
+    assert [s["domyslna"] for s in strony] == [False, True, False]
+
+    async def czekaj(s: float) -> None:
+        async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=s))
+        await hass.async_block_till_done()
+
+    # Przytrzymanie → strona domyślna (B), nie pierwsza
+    await manager.async_show_page("C")
+    await modul.wyslij({"typ": "przycisk", "akcja": "long"})
+    await hass.async_block_till_done()
+    assert manager.current_page["nazwa"] == "B"
+
+    # Bez dotknięcia przez 2 min → powrót na B; dotknięcie odlicza od nowa
+    await manager.async_show_page("A")
+    await czekaj(90)
+    assert manager.current_page["nazwa"] == "A"
+    await modul.wyslij({"typ": "przycisk", "akcja": "single"})   # A → B, potem ręcznie na C
+    await manager.async_show_page("C")
+    await czekaj(150)
+    assert manager.current_page["nazwa"] == "B"
+
+    # Strona na chwilę: akcja z na_ile wraca na poprzednią
+    await hass.services.async_call(DOMAIN, "pokaz_strone", {"strona": "A", "na_ile": {"seconds": 30}}, blocking=True)
+    assert manager.current_page["nazwa"] == "A"
+    await czekaj(35)
+    assert manager.current_page["nazwa"] == "B"
+    # …a dotknięcie przycisku w trakcie kończy „chwilę” (nie wraca)
+    await hass.services.async_call(DOMAIN, "pokaz_strone", {"strona": "A", "na_ile": "00:00:30"}, blocking=True)
+    await modul.wyslij({"typ": "przycisk", "akcja": "single"})   # A → B
+    await manager.async_show_page("C")
+    await czekaj(40)
+    assert manager.current_page["nazwa"] == "C"
+    await _zakoncz(hass, entry)
+
+
+async def test_widocznosc_i_pokaz_slajdow(hass: HomeAssistant, modul, tmp_path) -> None:
+    import io
+
+    from PIL import Image
+
+    from custom_components.sih_panel import uklad
+
+    hass.config.media_dirs = {"local": str(tmp_path)}
+    album = tmp_path / "album"
+    album.mkdir()
+    for i, kolor in enumerate((0, 255)):
+        Image.new("RGB", (80, 60), (kolor,) * 3).save(album / f"{i}.jpg")
+    await _dane_ha(hass)
+    entry = _wpis()
+    manager = await _uruchom(hass, entry)
+
+    # Warunek widoczności: czarny prostokąt tylko gdy alarm „on”
+    hass.states.async_set("binary_sensor.alarm", "off")
+    s = uklad.szablon_pusty("W")
+    s["elementy"] = [uklad.element("prostokat", 0, 0, w=400, h=300, wypelniony=True,
+                                   pokaz_gdy="rowny", pokaz_encja="binary_sensor.alarm", pokaz_wartosc="on, triggered")]
+
+    def czarnych(png: bytes) -> int:
+        return dict((v, n) for n, v in Image.open(io.BytesIO(png)).convert("L").getcolors()).get(0, 0)
+
+    assert czarnych(await manager.async_preview(s)) == 0
+    hass.states.async_set("binary_sensor.alarm", "triggered")
+    assert czarnych(await manager.async_preview(s)) == 400 * 300
+    s["elementy"][0].update(pokaz_gdy="powyzej", pokaz_encja="sensor.t", pokaz_wartosc="20,5")
+    hass.states.async_set("sensor.t", "21")
+    assert czarnych(await manager.async_preview(s)) == 400 * 300
+    hass.states.async_set("sensor.t", "19")
+    assert czarnych(await manager.async_preview(s)) == 0
+    assert uklad.zrodla(s)[0] == {"sensor.t"}   # encja warunku jest śledzona
+
+    # Pokaz slajdów: folder → co minutę następne zdjęcie (czarne / białe na zmianę)
+    s["elementy"] = [uklad.element("zdjecie", 0, 0, w=400, h=300, pokaz_co=1, dithering="brak",
+                                   zrodlo="media-source://media_source/local/album")]
+    wyniki = set()
+    for minuta in range(2):
+        with patch("custom_components.sih_panel.panel.time.time", return_value=60.0 * (1000 + minuta)):
+            wyniki.add(czarnych(await manager.async_preview(s)))
+    assert wyniki == {0, 400 * 300}
+    # Folder poza multimediami jest odrzucany
+    assert manager._folder_lokalny("media-source://media_source/local/../..") is None
+    await _zakoncz(hass, entry)

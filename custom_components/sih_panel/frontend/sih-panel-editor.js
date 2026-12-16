@@ -26,6 +26,15 @@ const POLA_TLA = [
   ["promien", "int:0:40", "Zaokrąglenie rogów", (el, w) => w(el, "tlo") !== "brak"],
   ["grubosc", "int:1:6", "Grubość ramki", (el, w) => w(el, "tlo") === "ramka"],
 ];
+// Widoczność – wspólna dla wszystkich elementów (jak karta warunkowa w HA)
+const WARUNEK = (el, w) => (w(el, "pokaz_gdy") || "zawsze") !== "zawsze";
+const POLA_WIDOCZNOSC = [
+  ["pokaz_gdy", "pokaz_gdy", "Widoczność elementu"],
+  ["pokaz_encja", "encja", "Encja warunku", WARUNEK],
+  ["pokaz_wartosc", "text", "Stan albo liczba (kilka stanów po przecinku, np. on, home)", WARUNEK],
+];
+const ROZSZ_ZDJEC = /\.(jpe?g|png|webp|gif|bmp)$/i;
+const FOLDER = (el) => /^media-source:\/\/media_source\//.test(el.zrodlo || "") && !ROZSZ_ZDJEC.test(el.zrodlo || "");
 const PROGNOZA = (el, w) => ["dni", "godziny"].includes(w(el, "wyglad"));
 const BIEZACA = (el, w) => !PROGNOZA(el, w);
 const LISTA_KAL = (el, w) => ["dni", "lista"].includes(w(el, "widok"));
@@ -97,6 +106,8 @@ const POLA = {
   ],
   zdjecie: [
     ["zrodlo", "zdjecie", "Zdjęcie"],
+    ["pokaz_co", "pokaz_co", "Pokaz slajdów: następne zdjęcie", FOLDER],
+    ["losowo", "bool", "Pokaz slajdów: losowa kolejność", FOLDER],
     ["dopasowanie", "dopasowanie", "Dopasowanie do ramki"],
     ["dithering", "dithering", "Przejścia między 4 odcieniami szarości"],
     ["autokontrast", "bool", "Automatyczny kontrast (pełny zakres od czerni do bieli)"],
@@ -129,6 +140,12 @@ const WYGLADY = [["opis", "Ikona i opis"], ["duzy", "Duża temperatura"], ["komp
   ["dni", "Prognoza na kolejne dni"], ["godziny", "Prognoza godzinowa"]];
 const KIEDY = [["auto", "automatycznie"], ["za_ile", "za ile dni (jutro, za 3 dni)"], ["data", "data (pt 18.12)"], ["oba", "data i za ile dni"]];
 const CO_ILE = [[1, "co godzinę"], [2, "co 2 godziny"], [3, "co 3 godziny"], [6, "co 6 godzin"]];
+const POKAZ_CO = [[1, "co minutę"], [5, "co 5 min"], [10, "co 10 min"], [15, "co 15 min"], [30, "co 30 min"], [60, "co godzinę"],
+  [120, "co 2 godziny"], [180, "co 3 godziny"], [360, "co 6 godzin"], [720, "co 12 godzin"], [1440, "raz dziennie"]];
+const WARUNKI = [["zawsze", "zawsze widoczny"], ["rowny", "gdy encja ma stan…"], ["rozny", "gdy encja NIE ma stanu…"],
+  ["powyzej", "gdy wartość jest większa niż…"], ["ponizej", "gdy wartość jest mniejsza niż…"]];
+const POWROT = [[0, "nie wracaj"], [1, "po 1 min"], [2, "po 2 min"], [5, "po 5 min"], [10, "po 10 min"], [15, "po 15 min"],
+  [30, "po 30 min"], [60, "po godzinie"], [180, "po 3 godzinach"]];
 const DOPASOWANIE = [["wypelnij", "wypełnij ramkę (przytnij brzegi)"], ["zmiesc", "zmieść całe (białe pasy)"]];
 const DITHERING = [["atkinson", "Atkinson – kontrastowe, czyste światła"], ["fs", "Floyd–Steinberg – więcej szczegółów"],
   ["brak", "bez rozpraszania – plakat (4 płaskie kolory)"]];
@@ -509,7 +526,7 @@ class SihPanelEditor extends HTMLElement {
       ...this._meta.wbudowane.map((w) => [w.klucz, "Wbudowana: " + w.nazwa])];
     box.innerHTML = this._strony.map((s, i) =>
       `<button data-i="${i}" class="${i === this._i ? "akt" : ""} ${s.aktywna === false ? "wyl" : ""} ${s.id === this._naPanelu ? "naPanelu" : ""}"
-        title="${s.aktywna === false ? "Wyłączona – przycisk ją pomija" : ""}${s.id === this._naPanelu ? " Teraz na panelu" : ""}">${esc(s.nazwa)}</button>`).join("")
+        title="${s.aktywna === false ? "Wyłączona – przycisk ją pomija" : ""}${s.id === this._naPanelu ? " Teraz na panelu" : ""}${s.domyslna ? " Strona domyślna" : ""}">${s.domyslna ? "⌂ " : ""}${esc(s.nazwa)}</button>`).join("")
       + `<select id="nowa" title="Dodaj stronę"><option value="">+ Dodaj stronę…</option>${opcje.map(([v, n]) => `<option value="${v}">${esc(n)}</option>`).join("")}</select>`;
     box.querySelectorAll("button[data-i]").forEach((b) => b.addEventListener("click", () => {
       this._i = Number(b.dataset.i); this._sel = null; this._rysujWszystko();
@@ -532,6 +549,9 @@ class SihPanelEditor extends HTMLElement {
     box.innerHTML = `
       <input type="text" id="nazwa" value="${esc(s.nazwa)}" maxlength="60" title="Nazwa strony">
       <label title="Wyłączona strona nie pojawia się przy przełączaniu przyciskiem"><input type="checkbox" id="aktywna" ${s.aktywna !== false ? "checked" : ""}>przełączana przyciskiem</label>
+      <label title="Przytrzymanie przycisku wraca na tę stronę (bez zaznaczenia – na pierwszą)"><input type="checkbox" id="domyslna" ${s.domyslna ? "checked" : ""}>strona domyślna</label>
+      ${s.domyslna ? `<label title="Bez dotknięcia przycisku przez ten czas panel sam wraca na stronę domyślną">wracaj na nią
+        <select id="powrot">${POWROT.map(([k, n]) => `<option value="${k}" ${k === (s.powrot_min || 0) ? "selected" : ""}>${n}</option>`).join("")}</select></label>` : ""}
       <button id="wlewo" title="Przesuń wcześniej" ${this._i === 0 ? "disabled" : ""}>◀</button>
       <button id="wprawo" title="Przesuń dalej" ${this._i === this._strony.length - 1 ? "disabled" : ""}>▶</button>
       <button id="duplikuj">Duplikuj stronę</button>
@@ -539,6 +559,11 @@ class SihPanelEditor extends HTMLElement {
     const $ = (id) => box.querySelector("#" + id);
     $("nazwa").addEventListener("change", (e) => this._zmiana(() => { s.nazwa = e.target.value.trim() || "Strona"; }, true));
     $("aktywna").addEventListener("change", (e) => this._zmiana(() => { s.aktywna = e.target.checked; }, true));
+    $("domyslna").addEventListener("change", (e) => this._zmiana(() => {
+      this._strony.forEach((x) => { x.domyslna = false; });
+      s.domyslna = e.target.checked;
+    }, true));
+    $("powrot")?.addEventListener("change", (e) => this._zmiana(() => { s.powrot_min = Number(e.target.value); }, true));
     $("wlewo").addEventListener("click", () => this._przesunStrone(-1));
     $("wprawo").addEventListener("click", () => this._przesunStrone(1));
     $("duplikuj").addEventListener("click", () => this._zmiana(() => {
@@ -787,7 +812,7 @@ class SihPanelEditor extends HTMLElement {
         Zmiany trafiają na panel po zapisaniu.</div>`;
       return;
     }
-    const pola = POLA[el.typ] || [];
+    const pola = [...(POLA[el.typ] || []), ...POLA_WIDOCZNOSC];
     prawa.innerHTML = `
       <h2>${esc(TYPY[el.typ]?.[0] || el.typ)}</h2>
       <div class="przyciski">
@@ -872,11 +897,13 @@ class SihPanelEditor extends HTMLElement {
     okno.className = "okno";
     okno.innerHTML = `<div class="okno-w"><div class="okno-g"><button data-o="gora" title="Folder wyżej">◀</button>
       <b>Multimedia</b><span class="sciezka"></span><span class="odstep"></span>
+      <button data-o="folder" title="Element pokazuje kolejno wszystkie zdjęcia z tego folderu">Pokaz slajdów z folderu</button>
       <button data-o="wgraj">Wgraj tutaj…</button><input type="file" accept="image/*" hidden><button data-o="x">Zamknij</button></div>
       <div class="media"></div></div>`;
     this.shadowRoot.appendChild(okno);
     const siatka = okno.querySelector(".media"), sciezka = okno.querySelector(".sciezka");
     const btnGora = okno.querySelector('[data-o="gora"]'), btnWgraj = okno.querySelector('[data-o="wgraj"]');
+    const btnFolder = okno.querySelector('[data-o="folder"]');
     const plik = okno.querySelector("input[type=file]");
     const stos = [];          // [id, tytuł] otwartych folderów
     const zamknij = () => okno.remove();
@@ -897,6 +924,7 @@ class SihPanelEditor extends HTMLElement {
       sciezka.textContent = stos.map(([, t]) => t).join(" › ");
       btnGora.disabled = stos.length < 2;
       btnWgraj.hidden = !lokalny();
+      btnFolder.hidden = !lokalny();
       const dzieci = (w.children || []).filter((c) => c.can_expand || c.media_class === "image" || String(c.media_content_type || "").startsWith("image/"));
       if (!dzieci.length) { siatka.innerHTML = `<div class="info">Brak zdjęć w tym folderze${lokalny() ? " – wgraj je przyciskiem „Wgraj tutaj”" : ""}.</div>`; return; }
       siatka.innerHTML = dzieci.map((c, i) => `<div class="poz" data-i="${i}"><div class="min">${
@@ -917,6 +945,7 @@ class SihPanelEditor extends HTMLElement {
     };
     btnGora.addEventListener("click", () => { if (stos.length > 1) { stos.pop(); const [id, t] = stos.at(-1); otworz(id, t, false); } });
     btnWgraj.addEventListener("click", () => plik.click());
+    btnFolder.addEventListener("click", () => { const id = stos.at(-1)[0]; zamknij(); this._ustawZdjecie(el, id); });
     plik.addEventListener("change", async () => {
       const f = plik.files[0];
       plik.value = "";
@@ -976,6 +1005,11 @@ class SihPanelEditor extends HTMLElement {
       wej = sel(STYLE);
     } else if (rodzaj === "precyzja") {
       wej = sel(PRECYZJA);
+    } else if (rodzaj === "pokaz_co") {
+      wej = sel(POKAZ_CO);
+    } else if (rodzaj === "pokaz_gdy") {
+      wej = sel(WARUNKI) + `<div class="pomoc">Ukryty element nie rysuje się na panelu (ramka zostaje w edytorze).
+        Np. alert tylko przy ostrzeżeniu, pogoda na jutro gdy lista zadań ma stan 0.</div>`;
     } else if (rodzaj === "dopasowanie") {
       wej = sel(DOPASOWANIE);
     } else if (rodzaj === "dithering") {
@@ -1023,7 +1057,7 @@ class SihPanelEditor extends HTMLElement {
       if (rodzaj === "int") return Math.round(Number(inp.value) || 0);
       if (inp.tagName === "SELECT") {
         const v = inp.value;
-        return ["rozmiar", "rozmiar_maly", "rozmiar_kal", "precyzja", "godziny", "co_ile"].includes(rodzaj) ? Number(v) : v;
+        return ["rozmiar", "rozmiar_maly", "rozmiar_kal", "precyzja", "godziny", "co_ile", "pokaz_co"].includes(rodzaj) ? Number(v) : v;
       }
       return inp.value;
     };
@@ -1055,7 +1089,7 @@ class SihPanelEditor extends HTMLElement {
       przed = JSON.stringify(this._strony);
       this._ustawDirty(true);
       this._rysujScene();
-      if (["encja", "styl", "kierunek", "tlo", "widok", "wyglad"].includes(rodzaj)) this._rysujPrawa();
+      if (["encja", "styl", "kierunek", "tlo", "widok", "wyglad", "pokaz_gdy"].includes(rodzaj)) this._rysujPrawa();
       this._podglad();
     });
   }

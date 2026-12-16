@@ -114,6 +114,10 @@
         "strona": {
           "name": "Strona",
           "description": "Nazwa strony z edytora (np. Pulpit), jej numer od 0 albo klucz strony wbudowanej (test)."
+        },
+        "na_ile": {
+          "name": "Na ile",
+          "description": "Opcjonalnie: po tym czasie panel wraca na stronę sprzed zmiany (np. obraz z kamery po dzwonku na 2 minuty). Dotknięcie przycisku kończy wcześniej."
         }
       }
     },
@@ -142,6 +146,10 @@
         "zdjecie": {
           "name": "Zdjęcie",
           "description": "Zdjęcie z multimediów (można też od razu wgrać nowe)."
+        },
+        "na_ile": {
+          "name": "Na ile",
+          "description": "Opcjonalnie: po tym czasie panel wraca na stronę sprzed zmiany (np. obraz z kamery po dzwonku na 2 minuty). Dotknięcie przycisku kończy wcześniej."
         }
       }
     }

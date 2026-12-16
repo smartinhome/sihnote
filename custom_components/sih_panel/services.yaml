@@ -16,6 +16,9 @@ pokaz_strone:
       example: Pulpit
       selector:
         text:
+    na_ile:
+      selector:
+        duration:
 
 nastepna_strona:
   fields:
@@ -44,3 +47,6 @@ pokaz_zdjecie:
           accept:
             - image/*
           image_upload: true
+    na_ile:
+      selector:
+        duration:
