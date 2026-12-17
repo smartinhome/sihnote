@@ -126,6 +126,10 @@ ESPHome można potem usunąć.
 | długie (≥ 0,8 s) | powrót na stronę domyślną (w edytorze **strona domyślna**; bez niej – pierwsza) |
 | 10 s (albo BOOT 5 s) | zapomnienie Wi-Fi i powrót do konfiguracji |
 
+**Ustawienia fabryczne:** strona modułu → **System → Serwis → Ustawienia fabryczne** (podwójne potwierdzenie).
+Kasuje sieć Wi-Fi, parowanie z Home Assistant i wszystkie ustawienia ekranu i modułu; firmware zostaje.
+Moduł uruchamia się jako punkt dostępowy, a w HA trzeba usunąć SIH Note i dodać go ponownie.
+
 Każde dotknięcie zmienia też encję zdarzeń **Przycisk** i wysyła zdarzenie `sih_panel_przycisk`
 (`typ`, `strona`). Oba nadają się do własnych automatyzacji.
 
@@ -176,6 +180,8 @@ z e-papierem piksel w piksel.
 | Encja – styl „wykres” | jak kafelek HA z wykresem: ikona i nazwa, wartość, a pod nimi wykres historii z recordera (1 h – tydzień) z jasnoszarym wypełnieniem z kropek – obraz zostaje czarno-biały, więc działa szybkie odświeżanie |
 | Encja – alerty | czujniki alarmowe (bezpieczeństwo, dym, gaz, czad, zalanie, problem…) po polsku; **MeteoAlarm** opisany z kodów poziomu i rodzaju (np. „Żółte ostrzeżenie: śnieg i oblodzenie”, „brak ostrzeżeń”), niezależnie od języka kanału. Przy aktywnym alercie element rysuje się białym na czarnym (opcja „Alert: białe na czarnym”) |
 | Encja – kafelek | **Tło kafelka**: ramka (obrys o wybranej grubości) albo czarne tło z białymi napisami, z **zaokrąglonymi rogami** – dla każdego stylu encji (wartość, wiersz, kafel, wykres) |
+| Pasek / bateria | liczba z encji (albo atrybutu) jako wypełnienie: postęp pralki, poziom wody, szambo, stan naładowania magazynu energii. Wygląd **pasek** albo **bateria** (z biegunem), poziomo lub pionowo, ciągły albo w segmentach, czarny albo jasnoszary. Zakres min–max dowolny (np. 0–10 m³), napis: procent, wartość z jednostką albo bez. Opcje: nazwa, **znacznik progu** (np. cel ładowania 90%), **ładowanie** – błyskawica, gdy wskazana encja ma stan `on`/`charging` albo moc > 0, **alarm** – element białym na czarnym, gdy wartość spadnie poniżej / przekroczy próg |
+| Baterie czujników | wszystkie encje z klasą *battery* (termometry, czujniki drzwi, piloty…), od najsłabszej: mała ikona baterii, nazwa bez dopisku „Bateria”, procent. Można pokazać tylko słabe (np. ≤ 30%), filtrować po nazwie, w 1 lub 2 kolumnach; baterie poniżej progu są białym na czarnym, nadmiar jako „+N więcej” |
 | Szablony w tekście | element Tekst przyjmuje szablony Home Assistanta, np. `{{ states('sensor.temperatura') }} °C` – liczone przy każdym rysowaniu |
 | Wiele encji naraz | w edytorze zaznacz encje na liście (filtr po **obszarze** i wyszukiwarka), wybierz styl, liczbę kolumn i tło, kliknij **Dodaj jako kafelki** – powstaje równa siatka pod istniejącymi elementami, jak karta w dashboardzie |
 | Kalendarz | wydarzenia z encji `calendar`: **za ile dni** (najbliższy termin każdego rodzaju, np. „Plastik … za 3 dni” – do wywozu śmieci), **lista** najbliższych wydarzeń z datą albo **siatka miesiąca** (dziś w czarnym polu, dni z wydarzeniami podkreślone). Do tego widoki **najbliższe wydarzenie – duże** (z kolejnymi pod spodem) i **tydzień** (7 kolumn od dziś). Opcje: nagłówek, filtr słów (np. `plastik, papier`), format terminu (za ile dni / data / oba), limit wydarzeń i dni naprzód, godzina wydarzenia, **ikony wydarzeń** dobierane po tytule (plastik, papier, szkło, bio, zmieszane, gabaryty, urodziny, lekarz…) i wyróżnienie dziś/jutro białym na czarnym |

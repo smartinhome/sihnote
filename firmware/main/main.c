@@ -91,6 +91,7 @@ void app_main(void) {
     tzset();
     ESP_LOGI(TAG, "SIH Note v%s - start", esp_app_get_description()->version);
 
+    nvs_config_wykonaj_fabryczne();      // zlecone z panelu przed restartem
     esp_err_t ret = nvs_flash_init();
     if (ret == ESP_ERR_NVS_NO_FREE_PAGES || ret == ESP_ERR_NVS_NEW_VERSION_FOUND) {
         ESP_ERROR_CHECK(nvs_flash_erase());

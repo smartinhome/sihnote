@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from datetime import date, timedelta
+import re
 
 from PIL import Image, ImageChops, ImageDraw
 
@@ -17,6 +18,7 @@ from .render import (
     DNI,
     IKONA,
     IKONA_BRAK,
+    JASNY,
     MIESIACE,
     MIESIACE_M,
     WHITE,
@@ -361,6 +363,305 @@ def _wykres(c: Plotno, el: dict, d: DanePanelu, st: StanEncji | None, xa: int, y
         c.d.line(linia, fill=BLACK, width=2, joint="curve")
     else:
         c.d.point(linia, fill=BLACK)
+
+
+# ── Pasek postępu i baterie ──────────────────────────────────────────────────
+STANY_LADOWANIA = {"on", "true", "charging", "ładowanie", "laduje", "ładuje"}
+NAZWA_BATERII = re.compile(r"[\s:–-]*(battery( level)?|poziom baterii|stan baterii|bateria|akumulator)\s*$", re.I)
+
+
+def liczba_encji(st: StanEncji | None, el: dict) -> float | None:
+    """Stan (albo atrybut) jako liczba; None gdy nie jest liczbą."""
+    if st is None:
+        return None
+    atrybut = wartosc(el, "atrybut")
+    v = st.atrybuty.get(atrybut) if atrybut else st.stan
+    if isinstance(v, bool):
+        return None
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return None
+
+
+def laduje(st: StanEncji | None) -> bool:
+    """Ładowanie z encji: stan on/charging albo dodatnia moc (prąd płynie do magazynu)."""
+    if st is None:
+        return False
+    s = str(st.stan).strip().lower()
+    if s in STANY_LADOWANIA:
+        return True
+    try:
+        return float(s) > 0
+    except ValueError:
+        return False
+
+
+def _w_alarmie(el: dict, v: float | None) -> bool:
+    tryb, prog = wartosc(el, "alarm"), wartosc(el, "prog")
+    if v is None or tryb == "brak" or prog is None:
+        return False
+    return v < prog if tryb == "ponizej" else v > prog
+
+
+def _kolor_bialy(c: Plotno) -> int:
+    return 255 if c.szary else WHITE
+
+
+def _napis_na_wypelnieniu(c: Plotno, xy: tuple[int, int], czesci: list[tuple[str, object]], wyp: tuple | None) -> None:
+    """Napis (ikona + tekst) wyśrodkowany w xy: czarny na tle, biały na czarnym wypełnieniu."""
+    maska = Image.new("1", c.img.size, 0)
+    md = ImageDraw.Draw(maska)
+    md.fontmode = "1"
+    szer = sum(int(md.textlength(t, font=f)) for t, f in czesci) + 2 * (len(czesci) - 1)
+    x = xy[0] - szer // 2
+    for t, f in czesci:
+        md.text((x, xy[1]), t, font=f, anchor="lm", fill=1)
+        x += int(md.textlength(t, font=f)) + 2
+    na_wyp = Image.new("1", c.img.size, 0)
+    if wyp:
+        ImageDraw.Draw(na_wyp).rectangle(wyp, fill=1)
+    poza = ImageChops.logical_and(maska, ImageChops.invert(na_wyp.convert("L")).convert("1"))
+    c.img.paste(BLACK, mask=poza)
+    c.img.paste(_kolor_bialy(c), mask=ImageChops.logical_and(maska, na_wyp))
+
+
+def _wypelnij(c: Plotno, box: tuple[int, int, int, int], promien: int, szare: bool) -> None:
+    x0, y0, x1, y1 = box
+    if x1 < x0 or y1 < y0:
+        return
+    promien = max(0, min(promien, (x1 - x0) // 2, (y1 - y0) // 2))
+    if not szare:
+        c.d.rounded_rectangle(box, radius=promien, fill=BLACK)
+    elif c.szary:
+        c.d.rounded_rectangle(box, radius=promien, fill=JASNY)
+    else:
+        # Jasnoszare jak w wykresie: co drugi piksel w co drugim wierszu (zostaje 1-bit, szybkie odświeżanie)
+        px = c.img.load()
+        for yy in range(y0, y1 + 1, 2):
+            for xx in range(x0 + (yy // 2) % 2, x1 + 1, 2):
+                px[xx, yy] = BLACK
+
+
+def rysuj_pasek(c: Plotno, box: tuple[int, int, int, int], p: float | None, *, pionowo: bool = False,
+                bateria: bool = False, segmenty: int = 0, promien: int = 99, szare: bool = False,
+                znacznik: float | None = None, grubosc: int = 2) -> tuple[int, int, int, int] | None:
+    """Obrys z wypełnieniem p (0…1); zwraca prostokąt czarnego wypełnienia (do napisu) albo None."""
+    x0, y0, x1, y1 = box
+    if bateria:
+        # Korpus i biegun baterii (z prawej, a pionowo – u góry)
+        if pionowo:
+            bw = max(4, (x1 - x0) // 2)
+            bh = max(2, (y1 - y0) // 14)
+            bx = (x0 + x1) // 2
+            c.d.rectangle((bx - bw // 2, y0, bx + bw // 2, y0 + bh), fill=BLACK)
+            y0 += bh + 1
+        else:
+            bw = max(2, (x1 - x0) // 16)
+            bh = max(4, (y1 - y0) // 2)
+            by = (y0 + y1) // 2
+            c.d.rectangle((x1 - bw, by - bh // 2, x1, by + bh // 2), fill=BLACK)
+            x1 -= bw + 1
+        promien = min(promien, max(2, min(x1 - x0, y1 - y0) // 5))
+    promien = max(0, min(promien, (x1 - x0) // 2, (y1 - y0) // 2))
+    c.d.rounded_rectangle((x0, y0, x1, y1), radius=promien, fill=WHITE, outline=BLACK, width=grubosc)
+    m = grubosc + 1
+    ix0, iy0, ix1, iy1 = x0 + m, y0 + m, x1 - m, y1 - m
+    if ix1 <= ix0 or iy1 <= iy0 or p is None:
+        return None
+    p = max(0.0, min(1.0, p))
+    dl = (iy1 - iy0) if pionowo else (ix1 - ix0)
+    wyp: tuple[int, int, int, int] | None = None
+    if segmenty > 0:
+        przerwa = 2
+        ile = max(0, min(segmenty, round(p * segmenty)))
+        for k in range(ile):
+            a = k * (dl + przerwa) // segmenty
+            b = (k + 1) * (dl + przerwa) // segmenty - przerwa
+            seg = (ix0, iy1 - b, ix1, iy1 - a) if pionowo else (ix0 + a, iy0, ix0 + b, iy1)
+            _wypelnij(c, seg, 1, szare)
+        if ile and not szare:
+            b = ile * (dl + przerwa) // segmenty - przerwa
+            wyp = (ix0, iy1 - b, ix1, iy1) if pionowo else (ix0, iy0, ix0 + b, iy1)
+    else:
+        n = int(round(dl * p))
+        if n > 0:
+            wyp = (ix0, iy1 - n, ix1, iy1) if pionowo else (ix0, iy0, ix0 + n, iy1)
+            _wypelnij(c, wyp, promien - m, szare)
+            if szare:
+                wyp = None
+    if znacznik is not None:
+        z = max(0.0, min(1.0, znacznik))
+        if pionowo:
+            yz = iy1 - int(round((iy1 - iy0) * z))
+            c.d.polygon([(x1 + 2, yz), (x1 + 7, yz - 4), (x1 + 7, yz + 4)], fill=BLACK)
+            kolor = _kolor_bialy(c) if wyp and wyp[1] <= yz else BLACK
+            c.d.line((ix0, yz, ix1, yz), fill=kolor, width=2)
+        else:
+            xz = ix0 + int(round((ix1 - ix0) * z))
+            c.d.polygon([(xz - 4, y0 - 7), (xz + 4, y0 - 7), (xz, y0 - 2)], fill=BLACK)
+            kolor = _kolor_bialy(c) if wyp and wyp[2] >= xz else BLACK
+            c.d.line((xz, iy0, xz, iy1), fill=kolor, width=2)
+    return wyp
+
+
+def _pasek(c: Plotno, el: dict, d: DanePanelu) -> None:
+    encja = wartosc(el, "encja") or ""
+    st = d.stany.get(encja)
+    v = liczba_encji(st, el)
+    mn, mx = float(wartosc(el, "min") or 0), float(wartosc(el, "max") if wartosc(el, "max") is not None else 100)
+    if mx == mn:
+        mx = mn + 1
+    p = None if v is None else (v - mn) / (mx - mn)
+    zn = wartosc(el, "znacznik")
+    znacznik = None if zn is None else (float(zn) - mn) / (mx - mn)
+    bateria = wartosc(el, "wyglad_paska") == "bateria"
+    pionowo = (wartosc(el, "kierunek") or "poziomo") == "pionowo"
+    napis = wartosc(el, "napis")
+    if v is None:
+        tekst = "brak encji" if st is None else "—"
+    elif napis == "procent":
+        tekst = f"{round(max(0.0, min(1.0, p)) * 100)}%"
+    elif napis == "wartosc":
+        tekst = _z_jednostka(*wartosc_encji(st, el))
+    else:
+        tekst = ""
+    ikona = ikony.znak("mdi:lightning-bolt") if wartosc(el, "ladowanie") and laduje(d.stany.get(wartosc(el, "ladowanie"))) else None
+    nazwa = (wartosc(el, "etykieta") or (st.nazwa if st else encja)) if wartosc(el, "nazwa") else ""
+    rozm = wartosc(el, "rozmiar")
+    opcje = {
+        "pionowo": pionowo, "bateria": bateria, "segmenty": int(wartosc(el, "segmenty") or 0),
+        "promien": int(wartosc(el, "promien")), "szare": wartosc(el, "wypelnienie_paska") == "szare",
+        "znacznik": znacznik,
+    }
+    x0, y0, w, h = el["x"], el["y"], el["w"], el["h"]
+    f_n = font_tekst(16 if rozm >= 16 else 12)
+    f_w = font_dla(rozm, True)
+    if not pionowo:
+        y_pas = y0
+        if nazwa or (tekst and h >= 34):
+            # Wiersz nad paskiem: nazwa po lewej, wartość po prawej
+            wys = max(f_n.size, f_w.size) + 4
+            ym = y0 + wys // 2
+            xx = x0 + w
+            if tekst:
+                c.tekst((xx, ym), tekst, f_w, anchor="rm")
+                xx -= c.szer(tekst, f_w) + 4
+            if ikona:
+                c.tekst((xx, ym), ikona, font_ikony(f_w.size + 2), anchor="rm")
+                xx -= f_w.size + 4
+            if nazwa and xx - x0 > 10:
+                c.tekst((x0, ym), c.przytnij(nazwa, f_n, xx - x0 - 6), f_n, anchor="lm")
+            y_pas = y0 + wys + (6 if znacznik is not None else 2)
+            tekst, ikona = "", None
+        box = (x0, y_pas, x0 + w - 1, y0 + h - 1)
+        wyp = rysuj_pasek(c, box, p, **opcje)
+        if tekst or ikona:
+            # Napis w pasku (wyśrodkowany w korpusie baterii)
+            wn = box[3] - box[1] - 4
+            f = font_dla(21 if wn >= 24 and rozm >= 21 else 16 if wn >= 17 and rozm >= 16 else 12, True)
+            czesci = ([(ikona, font_ikony(f.size))] if ikona else []) + ([(tekst, f)] if tekst else [])
+            xs = (box[0] + box[2] - (max(2, w // 16) if bateria else 0)) // 2
+            _napis_na_wypelnieniu(c, (xs, (box[1] + box[3]) // 2), czesci, wyp)
+    else:
+        # Pionowo: „rurka”, obok nazwa i duża wartość; wąski element – wartość pod spodem
+        bw = min(w, max(18, min(36, w // 3))) if w >= 70 else w
+        dol = 0 if bw < w or not (tekst or nazwa) else f_w.size + 4
+        box = (x0, y0 + (0 if znacznik is None else 0), x0 + bw - 1, y0 + h - 1 - dol)
+        wyp = rysuj_pasek(c, box, p, **opcje)
+        if bw < w:
+            xx = x0 + bw + (12 if znacznik is not None else 8)
+            szer = x0 + w - xx
+            y = y0 + 2
+            if nazwa:
+                for linia in c.zawin(nazwa, f_n, szer, 2):
+                    c.tekst((xx, y), linia, f_n, anchor="la")
+                    y += f_n.size + 2
+                y += 4
+            if ikona:
+                c.tekst((xx, y), ikona, font_ikony(f_w.size), anchor="la")
+                xx += f_w.size + 2
+            if tekst:
+                c.tekst((xx, y), c.przytnij(tekst, f_w, x0 + w - xx), f_w, anchor="la")
+        elif tekst or ikona:
+            czesci = ([(ikona, font_ikony(f_w.size))] if ikona else []) + ([(tekst, f_w)] if tekst else [])
+            _napis_na_wypelnieniu(c, (x0 + w // 2, y0 + h - dol // 2), czesci, None)
+    if _w_alarmie(el, v):
+        _odwroc(c, el, 4)
+
+
+def nazwa_baterii(st: StanEncji) -> str:
+    """„Termometr salon Bateria” → „Termometr salon”."""
+    return NAZWA_BATERII.sub("", st.nazwa).strip() or st.nazwa
+
+
+def lista_baterii(el: dict, d: DanePanelu) -> list[tuple[str, float, StanEncji]]:
+    slowa = [s.strip().lower() for s in str(wartosc(el, "filtr") or "").split(",") if s.strip()]
+    ponizej = wartosc(el, "ponizej")
+    wynik = []
+    for encja, st in d.stany.items():
+        if st.domena != "sensor" or st.klasa != "battery":
+            continue
+        try:
+            v = float(st.stan)
+        except ValueError:
+            continue
+        nazwa = nazwa_baterii(st)
+        if v > ponizej:
+            continue
+        if slowa and not any(s in nazwa.lower() or s in encja.lower() for s in slowa):
+            continue
+        wynik.append((nazwa, v, st))
+    if wartosc(el, "sortuj") == "nazwa":
+        wynik.sort(key=lambda t: t[0].lower())
+    else:
+        wynik.sort(key=lambda t: (t[1], t[0].lower()))
+    return wynik
+
+
+def _baterie(c: Plotno, el: dict, d: DanePanelu) -> None:
+    rozm = 12 if wartosc(el, "rozmiar") <= 12 else 16
+    f, fb = font_tekst(rozm), font_tekst(rozm, True)
+    x0, y0, w, h = el["x"], el["y"], el["w"], el["h"]
+    y = y0
+    if naglowek := wartosc(el, "etykieta"):
+        c.tekst((x0, y), c.przytnij(naglowek, fb, w), fb, anchor="la")
+        y += rozm + 6
+    baterie = lista_baterii(el, d)
+    if not baterie:
+        tekst = "Baterie w porządku" if wartosc(el, "ponizej") < 100 else "Brak czujników baterii"
+        c.tekst((x0 + w // 2, (y + y0 + h) // 2), c.przytnij(tekst, f, w), f, anchor="mm")
+        return
+    krok = rozm + 6
+    kolumny = int(wartosc(el, "kolumny"))
+    wiersze = max(1, (y0 + h - y) // krok)
+    miejsc = wiersze * kolumny
+    ile = wartosc(el, "ile") or miejsc
+    ile = min(ile, miejsc)
+    reszta = len(baterie) - ile
+    if reszta > 0:
+        ile -= 1            # ostatnie miejsce na „+N więcej”
+        reszta += 1
+    prog = wartosc(el, "prog")
+    szer_k = (w - (kolumny - 1) * 10) // kolumny
+    bw = rozm + 8
+    for i, (nazwa, v, _st) in enumerate(baterie[:ile]):
+        k, r = divmod(i, wiersze)
+        x = x0 + k * (szer_k + 10)
+        yy = y + r * krok
+        ym = yy + krok // 2 - 1
+        rysuj_pasek(c, (x, ym - rozm // 3, x + bw, ym + rozm // 3), v / 100, bateria=True, grubosc=1)
+        tekst = f"{round(v)}%"
+        c.tekst((x + szer_k, ym), tekst, fb, anchor="rm")
+        miejsce = szer_k - bw - 6 - c.szer(tekst, fb) - 6
+        if miejsce > 10:
+            c.tekst((x + bw + 6, ym), c.przytnij(nazwa, f, miejsce), f, anchor="lm")
+        if prog is not None and v <= prog:
+            # Słaba bateria: wiersz białym na czarnym
+            _odwroc(c, {"x": x - 2, "y": yy, "w": szer_k + 4, "h": krok - 2}, 3)
+    if reszta > 0:
+        k, r = divmod(ile, wiersze)
+        c.tekst((x0 + k * (szer_k + 10), y + r * krok + krok // 2 - 1), f"+{reszta} więcej", f, anchor="lm")
 
 
 def formatuj_czas(fmt: str, d: DanePanelu) -> str:
@@ -921,7 +1222,8 @@ def _kropki(c: Plotno, el: dict, d: DanePanelu) -> None:
 
 
 RYSUJ: dict[str, Callable[[Plotno, dict, DanePanelu], None]] = {
-    "tekst": _tekst, "encja": _encja, "czas": _czas, "pogoda": lambda c, el, d: _z_tlem(c, el, d, _pogoda),
+    "tekst": _tekst, "encja": _encja, "pasek": _pasek, "baterie": lambda c, el, d: _z_tlem(c, el, d, _baterie),
+    "czas": _czas, "pogoda": lambda c, el, d: _z_tlem(c, el, d, _pogoda),
     "zadania": lambda c, el, d: _z_tlem(c, el, d, _zadania),
     "kalendarz": lambda c, el, d: _z_tlem(c, el, d, _kalendarz),
     "zdjecie": _zdjecie, "ikona": _ikona, "linia": _linia, "prostokat": _prostokat, "wifi": _wifi, "kropki": _kropki,

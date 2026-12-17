@@ -8,6 +8,8 @@
 const TYPY = {
   tekst: ["Tekst", "mdi:format-text"],
   encja: ["Encja", "mdi:eye-outline"],
+  pasek: ["Pasek / bateria", "mdi:battery-70"],
+  baterie: ["Baterie czujników", "mdi:battery-alert-variant-outline"],
   czas: ["Zegar / data", "mdi:clock-outline"],
   pogoda: ["Pogoda", "mdi:weather-partly-cloudy"],
   zadania: ["Lista zadań", "mdi:format-list-bulleted"],
@@ -63,6 +65,38 @@ const POLA = {
     ["negacja_alert", "bool", "Alert (meteoalarm, dym, zalanie…): odwróć kolory"],
     ["godziny", "godziny", "Wykres: zakres historii", (el, w) => w(el, "styl") === "wykres"],
     ["wypelnienie", "bool", "Wykres: jasnoszare wypełnienie pod linią", (el, w) => w(el, "styl") === "wykres"],
+  ],
+  pasek: [
+    ["encja", "encja", "Encja (liczba: procent, poziom, postęp…)"],
+    ["atrybut", "atrybut", "Atrybut zamiast stanu (opcjonalnie)"],
+    ["wyglad_paska", "wyglad_paska", "Wygląd"],
+    ["kierunek", "kierunek", "Kierunek"],
+    ["min", "liczba", "Wartość pustego paska"],
+    ["max", "liczba", "Wartość pełnego paska"],
+    ["segmenty", "int:0:20", "Segmenty (0 = pasek ciągły)"],
+    ["wypelnienie_paska", "wypelnienie_paska", "Wypełnienie"],
+    ["napis", "napis", "Napis"],
+    ["nazwa", "bool", "Pokaż nazwę"],
+    ["etykieta", "text", "Nazwa (puste = nazwa encji)", (el, w) => w(el, "nazwa")],
+    ["rozmiar", "rozmiar", "Rozmiar wartości"],
+    ["promien", "int:0:99", "Zaokrąglenie rogów", (el, w) => w(el, "wyglad_paska") === "pasek"],
+    ["znacznik", "liczba", "Znacznik progu (np. cel ładowania; puste = bez)"],
+    ["ladowanie", "encja", "Ładowanie: encja (stan on/charging albo moc > 0 → błyskawica)"],
+    ["alarm", "alarm", "Alarm: odwróć kolory"],
+    ["prog", "liczba", "Próg alarmu", (el, w) => w(el, "alarm") !== "brak"],
+    ["jednostka", "bool", "Pokaż jednostkę", (el, w) => w(el, "napis") === "wartosc"],
+    ["precyzja", "precyzja", "Miejsca po przecinku", (el, w) => w(el, "napis") === "wartosc"],
+  ],
+  baterie: [
+    ["etykieta", "text", "Nagłówek (puste = bez)"],
+    ["ponizej", "int:0:100", "Pokaż baterie do (%) – 100 = wszystkie, np. 30 = tylko słabe"],
+    ["prog", "liczba", "Słaba bateria (%) – wiersz białym na czarnym"],
+    ["sortuj", "sortuj", "Kolejność"],
+    ["filtr", "text", "Tylko zawierające (np. termometr, czujnik; puste = wszystkie)"],
+    ["ile", "int:0:20", "Ile pozycji (0 = ile się zmieści)"],
+    ["kolumny", "kolumny", "Kolumny"],
+    ["rozmiar", "rozmiar_maly", "Rozmiar"],
+    ...POLA_TLA,
   ],
   czas: [
     ["format", "format", "Format"],
@@ -1007,6 +1041,20 @@ class SihPanelEditor extends HTMLElement {
       wej = sel(PRECYZJA);
     } else if (rodzaj === "pokaz_co") {
       wej = sel(POKAZ_CO);
+    } else if (rodzaj === "wyglad_paska") {
+      wej = sel([["pasek", "pasek"], ["bateria", "bateria (z biegunem)"]]);
+    } else if (rodzaj === "napis") {
+      wej = sel([["procent", "procent (65%)"], ["wartosc", "wartość z jednostką (7,8 m³)"], ["brak", "bez napisu"]]);
+    } else if (rodzaj === "wypelnienie_paska") {
+      wej = sel([["czarne", "czarne"], ["szare", "jasnoszare (kropki)"]]);
+    } else if (rodzaj === "alarm") {
+      wej = sel([["brak", "nie"], ["ponizej", "gdy wartość poniżej progu (np. słaba bateria)"], ["powyzej", "gdy wartość powyżej progu (np. pełne szambo)"]]);
+    } else if (rodzaj === "sortuj") {
+      wej = sel([["poziom", "od najsłabszej"], ["nazwa", "po nazwie"]]);
+    } else if (rodzaj === "kolumny") {
+      wej = sel([[1, "1"], [2, "2"]]);
+    } else if (rodzaj === "liczba") {
+      wej = `<input type="number" step="any" data-pole="${pole}" data-rodzaj="liczba" value="${v === null || v === undefined ? "" : esc(v)}">`;
     } else if (rodzaj === "pokaz_gdy") {
       wej = sel(WARUNKI) + `<div class="pomoc">Ukryty element nie rysuje się na panelu (ramka zostaje w edytorze).
         Np. alert tylko przy ostrzeżeniu, pogoda na jutro gdy lista zadań ma stan 0.</div>`;
@@ -1055,9 +1103,10 @@ class SihPanelEditor extends HTMLElement {
     const odczyt = () => {
       if (rodzaj === "bool") return inp.checked;
       if (rodzaj === "int") return Math.round(Number(inp.value) || 0);
+      if (rodzaj === "liczba") return inp.value.trim() === "" ? null : Number(inp.value.replace(",", "."));
       if (inp.tagName === "SELECT") {
         const v = inp.value;
-        return ["rozmiar", "rozmiar_maly", "rozmiar_kal", "precyzja", "godziny", "co_ile", "pokaz_co"].includes(rodzaj) ? Number(v) : v;
+        return ["rozmiar", "rozmiar_maly", "rozmiar_kal", "precyzja", "godziny", "co_ile", "pokaz_co", "kolumny"].includes(rodzaj) ? Number(v) : v;
       }
       return inp.value;
     };
@@ -1089,7 +1138,7 @@ class SihPanelEditor extends HTMLElement {
       przed = JSON.stringify(this._strony);
       this._ustawDirty(true);
       this._rysujScene();
-      if (["encja", "styl", "kierunek", "tlo", "widok", "wyglad", "pokaz_gdy"].includes(rodzaj)) this._rysujPrawa();
+      if (["encja", "styl", "kierunek", "tlo", "widok", "wyglad", "pokaz_gdy", "wyglad_paska", "napis", "alarm"].includes(rodzaj) || pole === "nazwa") this._rysujPrawa();
       this._podglad();
     });
   }

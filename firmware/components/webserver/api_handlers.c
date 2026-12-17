@@ -301,6 +301,33 @@ static esp_err_t h_reboot(httpd_req_t *req) {
     return ESP_OK;
 }
 
+// Ustawienia fabryczne: cała pamięć NVS (Wi-Fi, parowanie z HA, ustawienia ekranu
+// i modułu) – firmware zostaje. Najpierw komunikat na ekranie, potem kasowanie i restart.
+static void fabryczne_task(void *arg) {
+    (void)arg;
+    char t[140];
+    snprintf(t, sizeof(t), "Moduł uruchomi się ponownie jako punkt dostępowy %s. Połącz się z nim, żeby ustawić Wi-Fi.",
+             wifi_manager_ap_ssid());
+    ekran_stan_tekst("Przywracam ustawienia fabryczne", t);
+    vTaskDelay(pdMS_TO_TICKS(6000));     // czas na pełne odświeżenie ekranu
+    // Kasowanie po restarcie, zanim Wi-Fi otworzy swoje uchwyty NVS
+    nvs_config_fabryczne_po_restarcie();
+    esp_restart();
+}
+
+static esp_err_t h_fabryczne(httpd_req_t *req) {
+    // Potwierdzenie w treści zapytania – przypadkowe wywołanie adresu nic nie kasuje
+    cJSON *j = read_json(req);
+    const cJSON *p = j ? cJSON_GetObjectItem(j, "potwierdz") : NULL;
+    bool ok = cJSON_IsString(p) && strcmp(p->valuestring, "fabryczne") == 0;
+    cJSON_Delete(j);
+    if (!ok) return send_err(req, "400 Bad Request", "Brak potwierdzenia");
+    send_json(req, "{\"ok\":true}");
+    ESP_LOGW(TAG, "Ustawienia fabryczne z panelu");
+    xTaskCreate(fabryczne_task, "fabryczne", 3072, NULL, 5, NULL);
+    return ESP_OK;
+}
+
 static esp_err_t h_favicon(httpd_req_t *req) {
     httpd_resp_set_status(req, "204 No Content");
     return httpd_resp_send(req, NULL, 0);
@@ -325,6 +352,8 @@ static esp_err_t h_any(httpd_req_t *req) {
 // --------------------------------------------------------------------------
 
 void api_register_handlers(httpd_handle_t server) {
+    // Czujnik w krzemie ESP32-C3 (nie powietrza): zakres -10…80 °C ma najmniejszy błąd (< 1 °C).
+    // Przy włączonym Wi-Fi układ jest zwykle o 20–35 °C cieplejszy niż otoczenie.
     temperature_sensor_config_t tc = TEMPERATURE_SENSOR_CONFIG_DEFAULT(-10, 80);
     if (temperature_sensor_install(&tc, &s_tsens) == ESP_OK) temperature_sensor_enable(s_tsens);
     else s_tsens = NULL;
@@ -335,6 +364,7 @@ void api_register_handlers(httpd_handle_t server) {
         { .uri = "/api/wifi/connect", .method = HTTP_POST, .handler = h_wifi_connect },
         { .uri = "/api/wifi/test",    .method = HTTP_GET,  .handler = h_wifi_test },
         { .uri = "/api/reboot",       .method = HTTP_POST, .handler = h_reboot },
+        { .uri = "/api/fabryczne",    .method = HTTP_POST, .handler = h_fabryczne },
         { .uri = "/api/ota/github",   .method = HTTP_POST, .handler = h_ota_github },
         { .uri = "/api/ota/url",      .method = HTTP_POST, .handler = h_ota_url },
         { .uri = "/api/ota/upload",   .method = HTTP_POST, .handler = h_ota_upload },

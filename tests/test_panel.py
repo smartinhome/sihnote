@@ -835,3 +835,42 @@ async def test_widocznosc_i_pokaz_slajdow(hass: HomeAssistant, modul, tmp_path) 
     # Folder poza multimediami jest odrzucany
     assert manager._folder_lokalny("media-source://media_source/local/../..") is None
     await _zakoncz(hass, entry)
+
+
+async def test_pasek_i_baterie(hass: HomeAssistant, modul) -> None:
+    import io
+
+    from PIL import Image
+
+    from custom_components.sih_panel import elementy, uklad
+
+    await _dane_ha(hass)
+    hass.states.async_set("sensor.termometr_bateria", "12", {"device_class": "battery", "unit_of_measurement": "%",
+                                                            "friendly_name": "Termometr balkon Bateria"})
+    hass.states.async_set("sensor.pilot_bateria", "80", {"device_class": "battery", "unit_of_measurement": "%",
+                                                        "friendly_name": "Pilot Battery"})
+    hass.states.async_set("sensor.magazyn_moc", "-300", {"unit_of_measurement": "W"})
+    entry = _wpis()
+    manager = await _uruchom(hass, entry)
+
+    # Lista baterii: tylko słabe (≤ 30%), nazwa bez „Bateria”
+    s = uklad.szablon_pusty("B")
+    s["elementy"] = [uklad.element("baterie", 0, 0, ponizej=30)]
+    s = uklad.waliduj([s])[0]
+    dane = manager._snapshot(s)
+    assert [(n, v) for n, v, _ in elementy.lista_baterii(s["elementy"][0], dane)] == [("Termometr balkon", 12.0)]
+    await manager.async_preview(s)
+
+    # Pasek z alarmem poniżej progu: cały element białym na czarnym
+    def czarnych(png: bytes) -> int:
+        return dict((v, n) for n, v in Image.open(io.BytesIO(png)).convert("L").getcolors()).get(0, 0)
+
+    s["elementy"] = [uklad.element("pasek", 0, 0, w=400, h=300, encja="sensor.termometr_bateria",
+                                   wyglad_paska="bateria", alarm="ponizej", prog=20, ladowanie="sensor.magazyn_moc")]
+    s = uklad.waliduj([s])[0]
+    assert {"sensor.termometr_bateria", "sensor.magazyn_moc"} <= uklad.zrodla(s)[0]
+    assert czarnych(await manager.async_preview(s)) > 400 * 300 // 2
+    s["elementy"][0]["prog"] = 10
+    assert czarnych(await manager.async_preview(s)) < 400 * 300 // 2
+    assert not elementy.laduje(dane.stany.get("sensor.magazyn_moc") or manager._stan("sensor.magazyn_moc"))
+    await _zakoncz(hass, entry)

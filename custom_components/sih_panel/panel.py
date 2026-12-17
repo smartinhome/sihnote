@@ -478,6 +478,8 @@ class PanelManager:
             return
         encje, pogody, _ = uklad.zrodla(self.current_page)
         encje |= {p or self.weather or "" for p in pogody}
+        if uklad.ma_baterie(self.current_page):
+            encje |= self._encje_baterii()
         encje.discard("")
         if encje:
             self._encje_unsub = async_track_state_change_event(self.hass, sorted(encje), self._on_entity_changed)
@@ -667,6 +669,14 @@ class PanelManager:
         return pogoda
 
     @callback
+    @callback
+    def _encje_baterii(self) -> set[str]:
+        """Czujniki baterii (procent) – dla elementu „Baterie”."""
+        return {
+            s.entity_id for s in self.hass.states.async_all("sensor")
+            if s.attributes.get("device_class") == "battery"
+        }
+
     def _stan(self, encja: str) -> StanEncji | None:
         st = self.hass.states.get(encja)
         if st is None:
@@ -717,7 +727,10 @@ class PanelManager:
             wifi_dbm=float(self.rssi) if self.online and self.rssi is not None else None,
             strona=aktywne.index(strona["id"]) if strona.get("id") in aktywne else self.page_index,
             stron=len(self.pages),
-            stany={e: s for e in encje if (s := self._stan(e)) is not None},
+            stany={
+                e: s for e in (encje | self._encje_baterii() if uklad.ma_baterie(strona) else encje)
+                if (s := self._stan(e)) is not None
+            },
             pogody={p: self._pogoda(p, teraz) for p in pogody},
             listy={t: list(self._listy.get(t, [])) for t in listy},
             domyslna_pogoda=self.weather,

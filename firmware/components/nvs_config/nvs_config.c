@@ -1,7 +1,12 @@
 #include "nvs_config.h"
 #include "nvs.h"
+#include "nvs_flash.h"
+#include "esp_attr.h"
 #include "esp_log.h"
 #include <string.h>
+
+#define FABRYCZNE_ZNACZNIK 0x46414252u   // "FABR"
+static RTC_NOINIT_ATTR uint32_t s_fabryczne;   // przetrwa esp_restart(), nie wylaczenie zasilania
 
 static const char *TAG = "CFG";
 static sih_config_t g_cfg;
@@ -64,4 +69,16 @@ void nvs_config_forget_wifi(void) {
     memset(c.wifi_ssid, 0, sizeof(c.wifi_ssid));
     memset(c.wifi_pass, 0, sizeof(c.wifi_pass));
     nvs_config_save(&c);
+}
+
+void nvs_config_fabryczne_po_restarcie(void) {
+    s_fabryczne = FABRYCZNE_ZNACZNIK;
+}
+
+bool nvs_config_wykonaj_fabryczne(void) {
+    if (s_fabryczne != FABRYCZNE_ZNACZNIK) return false;
+    s_fabryczne = 0;
+    esp_err_t e = nvs_flash_erase();
+    ESP_LOGW(TAG, "Ustawienia fabryczne: kasowanie NVS %s", esp_err_to_name(e));
+    return e == ESP_OK;
 }

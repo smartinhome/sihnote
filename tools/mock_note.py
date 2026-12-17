@@ -95,6 +95,14 @@ class H(BaseHTTPRequestHandler):
                 self._json({"ok": True})
             return
         d = self._body()
+        if p == "/api/fabryczne":
+            # Jak firmware: bez potwierdzenia 400; z nim tylko informacja (atrapa niczego nie kasuje)
+            if d.get("potwierdz") == "fabryczne":
+                print("[atrapa] ustawienia fabryczne – moduł skasowałby NVS i uruchomił się jako AP")
+                self._json({"ok": True})
+            else:
+                self._json({"ok": False, "error": "Brak potwierdzenia"}, 400)
+            return
         if p == "/api/ha" and d.get("akcja") == "odlacz":
             STAN["sparowany"] = False
             self._json({"ha": status()["ha"]})

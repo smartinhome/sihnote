@@ -38,3 +38,8 @@ bool                nvs_config_save(const sih_config_t *cfg);
 void                nvs_config_forget_wifi(void);
 // Kasuje parowanie z Home Assistant - kolejna instancja HA moze przejac modul.
 void                nvs_config_forget_ha(void);
+// Ustawienia fabryczne: zaznacza w pamieci RTC i po restarcie (przed nvs_flash_init,
+// gdy nic nie trzyma otwartych uchwytow NVS) kasuje cala partycje NVS.
+void                nvs_config_fabryczne_po_restarcie(void);
+// Wywolywane na poczatku app_main; true = pamiec NVS zostala skasowana.
+bool                nvs_config_wykonaj_fabryczne(void);

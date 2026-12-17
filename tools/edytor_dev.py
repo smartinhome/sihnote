@@ -49,6 +49,12 @@ STANY: dict[str, S] = {
     "person.maciek": S("home", "Maciek", domena="person"),
     "weather.forecast_dom": S("cloudy", "Prognoza dom", domena="weather", atrybuty={"temperature": 2.4, "humidity": 87}),
     "todo.lista_zakupow": S("3", "Lista zakupów", domena="todo"),
+    "sensor.magazyn_soc": S("82", "Magazyn energii SOC", "%", "battery", domena="sensor"),
+    "sensor.magazyn_moc": S("1250", "Magazyn moc ładowania", "W", "power", domena="sensor"),
+    "sensor.termometr_balkon_bateria": S("12", "Termometr balkon Bateria", "%", "battery", domena="sensor"),
+    "sensor.termometr_salon_bateria": S("87", "Termometr salon Battery", "%", "battery", domena="sensor"),
+    "sensor.czujnik_drzwi_bateria": S("45", "Czujnik drzwi bateria", "%", "battery", domena="sensor"),
+    "sensor.zalanie_lazienka_bateria": S("18", "Czujnik zalania łazienka", "%", "battery", domena="sensor"),
     "calendar.wywoz_smieci": S("off", "Wywóz śmieci", domena="calendar"),
     "binary_sensor.meteoalarm": S("on", "meteoalarm", klasa="safety", domena="binary_sensor", atrybuty={
         "event": "Yellow snow-ice warning", "severity": "Moderate", "urgency": "Expected",

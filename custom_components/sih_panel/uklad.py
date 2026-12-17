@@ -25,7 +25,7 @@ from .render import HEIGHT, WIDTH
 POKAZ_CO_MIN = (1, 5, 10, 15, 30, 60, 120, 180, 360, 720, 1440)
 WARUNKI = ("zawsze", "rowny", "rozny", "powyzej", "ponizej")
 
-TYPY = ("tekst", "encja", "czas", "pogoda", "zadania", "kalendarz", "zdjecie", "ikona", "linia", "prostokat", "wifi", "kropki")
+TYPY = ("tekst", "encja", "pasek", "baterie", "czas", "pogoda", "zadania", "kalendarz", "zdjecie", "ikona", "linia", "prostokat", "wifi", "kropki")
 WIDOKI_KALENDARZA = ("dni", "lista", "najblizsze", "tydzien", "miesiac")
 WYGLADY_POGODY = ("opis", "duzy", "kompakt", "dni", "godziny")
 TLO = {"tlo": "brak", "promien": 8, "grubosc": 1}
@@ -53,6 +53,18 @@ DOMYSLNE: dict[str, dict[str, Any]] = {
         "godziny": 24, "wypelnienie": True, "negacja_alert": True,
         "tlo": "brak", "promien": 8, "grubosc": 1,
     },
+    # Pasek postępu / poziomu: liczba z encji jako wypełnienie (też w kształcie baterii)
+    "pasek": {
+        "w": 184, "h": 40, "encja": "", "atrybut": "", "min": 0, "max": 100, "wyglad_paska": "pasek",
+        "kierunek": "poziomo", "segmenty": 0, "napis": "procent", "nazwa": True, "etykieta": "",
+        "rozmiar": 16, "wypelnienie_paska": "czarne", "promien": 99, "znacznik": None,
+        "alarm": "brak", "prog": 20, "ladowanie": "", "jednostka": True, "precyzja": -1,
+    },
+    # Baterie czujników: wszystkie encje z klasą „battery”, najsłabsze na górze
+    "baterie": {
+        "w": 184, "h": 110, "etykieta": "Baterie", "ponizej": 100, "prog": 20, "ile": 0, "filtr": "",
+        "sortuj": "poziom", "kolumny": 1, "rozmiar": 16, **TLO,
+    },
     "czas": {"w": 220, "h": 76, "format": "{HH}:{MM}", "rozmiar": 64, "gruby": True, "wyrownanie": "s"},
     "pogoda": {
         "w": 184, "h": 88, "encja": "", "wyglad": "opis", "ile": 4, "co_ile": 3, "rozmiar": 48,
@@ -77,6 +89,7 @@ DOMYSLNE: dict[str, dict[str, Any]] = {
 
 _ID = vol.All(str, vol.Length(min=1, max=32))
 _INT = vol.Coerce(int)
+_LICZBA = vol.All(vol.Coerce(float), vol.Range(min=-1e9, max=1e9))
 
 
 def _txt(n: int):
@@ -139,6 +152,21 @@ ELEMENT = vol.Schema(
         vol.Optional("pokaz_co"): vol.All(_INT, vol.In(POKAZ_CO_MIN)),
         vol.Optional("losowo"): bool,
         # Widoczność jak karta warunkowa HA – dla każdego elementu
+        # Pasek i baterie
+        vol.Optional("min"): _LICZBA,
+        vol.Optional("max"): _LICZBA,
+        vol.Optional("wyglad_paska"): vol.In(["pasek", "bateria"]),
+        vol.Optional("segmenty"): vol.All(_INT, vol.Range(min=0, max=20)),
+        vol.Optional("napis"): vol.In(["procent", "wartosc", "brak"]),
+        vol.Optional("nazwa"): bool,
+        vol.Optional("wypelnienie_paska"): vol.In(["czarne", "szare"]),
+        vol.Optional("znacznik"): vol.Any(None, _LICZBA),
+        vol.Optional("alarm"): vol.In(["brak", "ponizej", "powyzej"]),
+        vol.Optional("prog"): _LICZBA,
+        vol.Optional("ladowanie"): _txt(255),
+        vol.Optional("ponizej"): vol.All(_INT, vol.Range(min=0, max=100)),
+        vol.Optional("sortuj"): vol.In(["poziom", "nazwa"]),
+        vol.Optional("kolumny"): vol.All(_INT, vol.In([1, 2])),
         vol.Optional("pokaz_gdy"): vol.In(WARUNKI),
         vol.Optional("pokaz_encja"): _txt(255),
         vol.Optional("pokaz_wartosc"): _txt(200),
@@ -270,8 +298,10 @@ def zrodla(strona: dict) -> tuple[set[str], set[str], set[str]]:
         typ = el.get("typ")
         if (el.get("pokaz_gdy") or "zawsze") != "zawsze" and el.get("pokaz_encja"):
             encje.add(el["pokaz_encja"])   # warunek widoczności – zmiana stanu od razu odświeża panel
-        if typ == "encja" and el.get("encja"):
+        if typ in ("encja", "pasek") and el.get("encja"):
             encje.add(el["encja"])
+        if typ == "pasek" and el.get("ladowanie"):
+            encje.add(el["ladowanie"])
         elif typ == "pogoda":
             pogody.add(el.get("encja") or "")
         elif typ == "zadania":
@@ -304,6 +334,11 @@ def pokazy(strona: dict) -> dict[str, tuple[int, bool]]:
         if el.get("typ") == "zdjecie" and el.get("zrodlo"):
             wynik.setdefault(el["zrodlo"], (int(wartosc(el, "pokaz_co")), bool(wartosc(el, "losowo"))))
     return wynik
+
+
+def ma_baterie(strona: dict) -> bool:
+    """Strona z listą baterii potrzebuje stanów wszystkich czujników baterii."""
+    return any(el.get("typ") == "baterie" for el in strona.get("elementy", []))
 
 
 def ma_zdjecie(strona: dict) -> bool:
