@@ -8,6 +8,10 @@
     "todo",
     "weather"
   ],
+  "categories": [
+    "productivity_information",
+    "diy_makers.boards_hardware"
+  ],
   "codeowners": [
     "@smartinhome"
   ],
