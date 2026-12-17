@@ -102,9 +102,6 @@
     "update": {
       "firmware": {
         "name": "Firmware"
-      },
-      "integracja": {
-        "name": "Integracja"
       }
     }
   },
@@ -168,12 +165,6 @@
           "description": "Opcjonalnie: po tym czasie panel wraca na stronę sprzed zmiany (np. obraz z kamery po dzwonku na 2 minuty). Dotknięcie przycisku kończy wcześniej."
         }
       }
-    }
-  },
-  "issues": {
-    "restart_po_aktualizacji": {
-      "title": "Uruchom ponownie Home Assistant",
-      "description": "Zainstalowano integrację SIH Note {wersja}. Zacznie działać po ponownym uruchomieniu Home Assistant (Ustawienia → System → przycisk zasilania → Uruchom ponownie)."
     }
   }
 }

@@ -102,9 +102,6 @@
     "update": {
       "firmware": {
         "name": "Firmware"
-      },
-      "integracja": {
-        "name": "Integration"
       }
     }
   },
@@ -168,12 +165,6 @@
           "description": "Optional: after this time the panel returns to the previous page (e.g. a camera frame for 2 minutes after the doorbell). Touching the button ends it earlier."
         }
       }
-    }
-  },
-  "issues": {
-    "restart_po_aktualizacji": {
-      "title": "Restart Home Assistant",
-      "description": "SIH Note integration {wersja} has been installed. It takes effect after restarting Home Assistant (Settings → System → power button → Restart)."
     }
   }
 }

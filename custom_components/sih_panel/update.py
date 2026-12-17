@@ -1,30 +1,24 @@
-"""Aktualizacje z poziomu HA: firmware modułu i sama integracja (wydania z GitHub)."""
+"""Aktualizacja firmware modułu z poziomu HA (wydania z GitHub).
+
+Integrację aktualizuje Marketplace (dawniej HACS) – własna encja aktualizacji integracji
+została usunięta, żeby SIH Note nie pojawiał się w Aktualizacjach dwa razy.
+"""
 
 from __future__ import annotations
 
 import asyncio
-from pathlib import Path
-import json
 import logging
 from typing import Any
 
 from homeassistant.components.update import UpdateDeviceClass, UpdateEntity, UpdateEntityFeature
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from . import WERSJA, SihPanelConfigEntry
-from .aktualizacje import (
-    KoordynatorWydan,
-    Wydanie,
-    klucz_wersji,
-    nowsza,
-    pliki_integracji,
-    pobierz_archiwum,
-    podmien_integracje,
-)
+from . import SihPanelConfigEntry
+from .aktualizacje import KoordynatorWydan, Wydanie, klucz_wersji, nowsza
 from .const import CONF_BETA, DOMAIN
 from .encja import urzadzenie
 from .klient import BladModulu
@@ -32,9 +26,6 @@ from .panel import PanelManager
 
 _LOGGER = logging.getLogger(__name__)
 
-KATALOG = Path(__file__).parent
-WLASCICIEL = f"{DOMAIN}_integracja"   # hass.data: wpis, przy którym jest encja aktualizacji integracji
-ISSUE_RESTART = "restart_po_aktualizacji"
 CZAS_OTA = 600   # s – pobranie, zapis i restart modułu
 ODSTEP = 2.0     # s – co tyle pytamy moduł o postęp
 
@@ -44,20 +35,13 @@ async def async_setup_entry(
 ) -> None:
     m = entry.runtime_data
     koordynator = KoordynatorWydan(hass, entry)
-    encje: list[UpdateEntity] = []
-    if m.klient:
-        encje.append(FirmwareModulu(koordynator, m))
-    # Integracja jest jedna na cały HA – encja przy pierwszym module
-    if hass.data.get(WLASCICIEL) in (None, entry.entry_id):
-        hass.data[WLASCICIEL] = entry.entry_id
-
-        @callback
-        def _zwolnij() -> None:
-            hass.data.pop(WLASCICIEL, None)
-
-        entry.async_on_unload(_zwolnij)
-        encje.append(IntegracjaSihNote(koordynator, m))
-    async_add_entities(encje)
+    # Dawna encja aktualizacji integracji (do 0.12.0) – teraz robi to Marketplace
+    rejestr = er.async_get(hass)
+    if stara := rejestr.async_get_entity_id("update", DOMAIN, f"{entry.entry_id}_integracja"):
+        rejestr.async_remove(stara)
+    if not m.klient:
+        return
+    async_add_entities([FirmwareModulu(koordynator, m)])
     # Lista wydań w tle – start HA nie czeka na GitHub
     entry.async_create_background_task(hass, koordynator.async_refresh(), f"{DOMAIN} wydania")
 
@@ -183,62 +167,3 @@ class FirmwareModulu(_Aktualizacja):
         self._attr_update_percentage = max(0, min(100, procent))
         self.async_write_ha_state()
 
-
-class IntegracjaSihNote(_Aktualizacja):
-    _attr_translation_key = "integracja"
-    _attr_supported_features = UpdateEntityFeature.INSTALL | UpdateEntityFeature.RELEASE_NOTES
-
-    def __init__(self, koordynator: KoordynatorWydan, m: PanelManager) -> None:
-        super().__init__(koordynator, m, "integracja")
-        self._zainstalowana: str | None = None   # czeka na restart HA
-
-    @property
-    def _wydanie(self) -> Wydanie | None:
-        dane = self.coordinator.data
-        return dane.najnowsze(self._beta) if dane else None
-
-    @property
-    def installed_version(self) -> str:
-        return self._zainstalowana or WERSJA
-
-    @property
-    def latest_version(self) -> str:
-        w = self._wydanie
-        if w and w.integracja and nowsza(w.integracja, self.installed_version):
-            return w.integracja
-        return self.installed_version
-
-    async def async_install(self, version: str | None, backup: bool, **kwargs: Any) -> None:
-        w = self._wydanie
-        if not w or not w.integracja or not nowsza(w.integracja, self.installed_version):
-            raise HomeAssistantError("Brak nowszej wersji integracji do zainstalowania")
-        self._attr_in_progress = True
-        self.async_write_ha_state()
-        hass = self.hass
-        try:
-            try:
-                archiwum = await pobierz_archiwum(hass, w.tag)
-            except Exception as err:  # noqa: BLE001 – każdy błąd sieci to „nie pobrano”
-                raise HomeAssistantError(f"Nie pobrano wydania {w.tag}: {err}") from err
-            try:
-                pliki = await hass.async_add_executor_job(pliki_integracji, archiwum)
-                nowa = json.loads(pliki["manifest.json"]).get("version")
-                await hass.async_add_executor_job(
-                    podmien_integracje, pliki, KATALOG, Path(hass.config.config_dir)
-                )
-            except (OSError, ValueError) as err:
-                raise HomeAssistantError(f"Nie zainstalowano integracji: {err}") from err
-            _LOGGER.info("Zainstalowano integrację SIH Note %s (%s) – potrzebny restart HA", nowa, w.tag)
-            self._zainstalowana = nowa or w.integracja
-            ir.async_create_issue(
-                hass,
-                DOMAIN,
-                ISSUE_RESTART,
-                is_fixable=False,
-                severity=ir.IssueSeverity.WARNING,
-                translation_key=ISSUE_RESTART,
-                translation_placeholders={"wersja": self._zainstalowana},
-            )
-        finally:
-            self._attr_in_progress = False
-            self.async_write_ha_state()

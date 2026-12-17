@@ -90,10 +90,11 @@ wgraj plik `sih-note.bin`.
 
 ## Aktualizacje z Home Assistant
 
-Urządzenie SIH Note w HA ma dwie encje aktualizacji. Obie pojawiają się też w Ustawienia → Aktualizacje:
-- **Firmware**: moduł sam pobiera nowe wydanie z GitHub, a HA pokazuje postęp i czeka, aż moduł wróci po restarcie;
-- **Integracja**: HA pobiera kod integracji z tego samego wydania i podmienia go. Poprzednia wersja zostaje w `config/.sih_panel_poprzednia`.
-  Nowa wersja zacznie działać po ponownym uruchomieniu HA, o czym przypomni komunikat w Naprawach.
+Obie aktualizacje pojawiają się w Ustawienia → Aktualizacje:
+- **Firmware** (encja urządzenia SIH Note): moduł sam pobiera nowe wydanie z GitHub, a HA pokazuje postęp
+  i czeka, aż moduł wróci po restarcie;
+- **integracja**: aktualizuje ją Marketplace (repozytorium dodane przez *Dodaj z linku*). Nowa wersja
+  zacznie działać po ponownym uruchomieniu HA, o czym przypomni komunikat w Naprawach.
 
 Domyślnie proponowane są tylko wersje stabilne. Wersje beta włącza się w opcjach integracji:
 Ustawienia → Urządzenia i usługi → SIH Note → Konfiguruj → **Aktualizacje: także wersje beta**.

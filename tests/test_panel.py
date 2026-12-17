@@ -47,7 +47,6 @@ WYDANIA = [
     {"tag_name": "v0.1.0", "prerelease": False, "html_url": "", "body": "", "assets": [{"name": "sih-note.bin"}]},
     {"tag_name": "v9.9.9", "draft": True, "assets": [{"name": "sih-note.bin"}]},
 ]
-MANIFESTY = {"v0.1.1": {"version": "0.4.0"}, "v0.2.0-beta1": {"version": "9.0.0"}}
 
 
 class Modul:
@@ -90,16 +89,12 @@ def modul():
         m.restarty += 1
         return {"ok": True}
 
-    async def manifest(hass, tag):
-        return MANIFESTY.get(tag, {})
-
     with (
         patch.object(KlientNote, "nasluch", nasluch),
         patch.object(KlientNote, "wyslij", wyslij),
         patch.object(KlientNote, "status", status),
         patch.object(KlientNote, "restart", restart),
         patch("custom_components.sih_panel.aktualizacje.pobierz_wydania", wydania),
-        patch("custom_components.sih_panel.aktualizacje.pobierz_manifest", manifest),
     ):
         yield m
 
@@ -522,7 +517,13 @@ async def test_aktualizacja_firmware(hass: HomeAssistant, modul) -> None:
 
     await _dane_ha(hass)
     entry = _wpis()
-    manager = await _uruchom(hass, entry)
+    entry.add_to_hass(hass)
+    # Dawna encja aktualizacji integracji znika z rejestru (aktualizuje Marketplace)
+    stara = er.async_get(hass).async_get_or_create("update", DOMAIN, f"{entry.entry_id}_integracja", config_entry=entry)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    manager = entry.runtime_data
+    assert er.async_get(hass).async_get(stara.entity_id) is None
     await modul.wyslij({"typ": "witaj", "wersja": "v0.1.0", "rssi": -50})
     await hass.async_block_till_done()
 
@@ -576,83 +577,6 @@ async def test_aktualizacja_firmware(hass: HomeAssistant, modul) -> None:
         await hass.services.async_call("update", "install", {"entity_id": eid}, blocking=True)
     assert manager.wersja == "v0.1.1"
     await _zakoncz(hass, entry)
-
-
-async def test_aktualizacja_integracji(hass: HomeAssistant, modul) -> None:
-    from homeassistant.helpers import issue_registry as ir
-
-    from custom_components.sih_panel import WERSJA, update as upd
-
-    await _dane_ha(hass)
-    entry = _wpis()
-    await _uruchom(hass, entry)
-    eid, st = await _stan(hass, "update", "integracja", entry)
-    assert st.attributes["installed_version"] == WERSJA
-    # Stabilny v0.1.1 ma integrację 0.4.0 – nie nowszą niż zainstalowana
-    assert st.state == "off"
-
-    hass.config_entries.async_update_entry(entry, options={**entry.options, "beta": True})
-    await hass.async_block_till_done()
-    _, st = await _stan(hass, "update", "integracja", entry)
-    assert st.state == "on" and st.attributes["latest_version"] == "9.0.0"
-
-    podmiany = []
-
-    async def archiwum(hass_, tag):
-        return _zip_repo(tag, {"manifest.json": b'{"domain": "sih_panel", "version": "9.0.0"}', "__init__.py": b""})
-
-    with (
-        patch.object(upd, "pobierz_archiwum", archiwum),
-        patch.object(upd, "podmien_integracje", lambda pliki, cel, rob: podmiany.append(sorted(pliki))),
-    ):
-        await hass.services.async_call("update", "install", {"entity_id": eid}, blocking=True)
-    assert podmiany == [["__init__.py", "manifest.json"]]
-    st = hass.states.get(eid)
-    assert st.state == "off" and st.attributes["installed_version"] == "9.0.0"
-    assert ir.async_get(hass).async_get_issue(DOMAIN, "restart_po_aktualizacji")
-    await _zakoncz(hass, entry)
-
-
-def _zip_repo(tag: str, pliki: dict[str, bytes], obce: dict[str, bytes] | None = None) -> bytes:
-    import io
-    import zipfile
-
-    bufor = io.BytesIO()
-    with zipfile.ZipFile(bufor, "w") as z:
-        z.writestr(f"sihnote-{tag}/README.md", b"x")
-        z.writestr(f"sihnote-{tag}/firmware/main/main.c", b"x")
-        for sciezka, tresc in pliki.items():
-            z.writestr(f"sihnote-{tag}/custom_components/sih_panel/{sciezka}", tresc)
-        for sciezka, tresc in (obce or {}).items():
-            z.writestr(sciezka, tresc)
-    return bufor.getvalue()
-
-
-def test_podmiana_plikow_integracji(tmp_path) -> None:
-    from custom_components.sih_panel.aktualizacje import pliki_integracji, podmien_integracje
-
-    archiwum = _zip_repo(
-        "v1.0.0",
-        {"manifest.json": b'{"domain": "sih_panel", "version": "1.0.0"}', "__init__.py": b"nowy",
-         "frontend/edytor.js": b"js", "fonts/OFL.txt": b"licencja", "__pycache__/x.pyc": b"stary"},
-        {"sihnote-v1.0.0/custom_components/sih_panel/../../zle.py": b"zle"},
-    )
-    pliki = pliki_integracji(archiwum)
-    assert sorted(pliki) == ["__init__.py", "fonts/OFL.txt", "frontend/edytor.js", "manifest.json"]
-
-    cel = tmp_path / "custom_components" / "sih_panel"
-    (cel / "fonts").mkdir(parents=True)
-    (cel / "__init__.py").write_bytes(b"stary")
-    (cel / "fonts" / "Nunito.ttf").write_bytes(b"czcionka")   # pobrana przy pierwszym starcie
-    podmien_integracje(pliki, cel, tmp_path)
-    assert (cel / "__init__.py").read_bytes() == b"nowy"
-    assert (cel / "fonts" / "Nunito.ttf").read_bytes() == b"czcionka"
-    assert (cel / "frontend" / "edytor.js").exists()
-    assert (tmp_path / ".sih_panel_poprzednia" / "__init__.py").read_bytes() == b"stary"
-    assert not (tmp_path / ".sih_panel_nowa").exists()
-
-    with pytest.raises(ValueError):
-        pliki_integracji(_zip_repo("v1", {"manifest.json": b'{"domain": "inna"}', "__init__.py": b""}))
 
 
 async def test_wybor_strony(hass: HomeAssistant, modul, hass_storage) -> None:

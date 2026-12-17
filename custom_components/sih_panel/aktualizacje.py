@@ -1,22 +1,15 @@
-"""Wydania SIH Note na GitHub: firmware modułu i sama integracja.
+"""Wydania SIH Note na GitHub – firmware modułu (`sih-note.bin`).
 
-Każde wydanie (tag vX.Y.Z albo vX.Y.Z-betaN) zawiera firmware (`sih-note.bin`)
-i kod integracji w tym samym tagu repozytorium. Wersję integracji w wydaniu
-czytamy z jej manifest.json w danym tagu.
+Tagi vX.Y.Z (stabilne) i vX.Y.Z-betaN. Integrację aktualizuje Marketplace.
 """
 
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import timedelta
-import io
-import json
 import logging
-from pathlib import Path
 import re
-import shutil
-import zipfile
 
 import aiohttp
 
@@ -30,8 +23,6 @@ from .const import DOMAIN, GH_REPO
 _LOGGER = logging.getLogger(__name__)
 
 URL_WYDANIA = f"https://api.github.com/repos/{GH_REPO}/releases?per_page=20"
-URL_MANIFEST = f"https://raw.githubusercontent.com/{GH_REPO}/{{tag}}/custom_components/{DOMAIN}/manifest.json"
-URL_ARCHIWUM = f"https://github.com/{GH_REPO}/archive/refs/tags/{{tag}}.zip"
 PLIK_FIRMWARE = "sih-note.bin"
 CZAS = aiohttp.ClientTimeout(total=30)
 CO_ILE = timedelta(hours=6)
@@ -61,7 +52,6 @@ class Wydanie:
     url: str
     opis: str
     firmware: bool            # ma plik sih-note.bin do aktualizacji przez sieć
-    integracja: str | None    # wersja integracji w tym tagu (jeśli znana)
 
 
 @dataclass
@@ -87,19 +77,11 @@ async def pobierz_wydania(hass: HomeAssistant) -> list[dict]:
     return dane if isinstance(dane, list) else []
 
 
-async def pobierz_manifest(hass: HomeAssistant, tag: str) -> dict:
-    sesja = async_get_clientsession(hass)
-    async with sesja.get(URL_MANIFEST.format(tag=tag), timeout=CZAS) as r:
-        r.raise_for_status()
-        return json.loads(await r.text())
-
-
 class KoordynatorWydan(DataUpdateCoordinator[Wydania]):
     """Lista wydań z GitHub, odświeżana co 6 h (limit API bez logowania: 60 zapytań/h)."""
 
     def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
         super().__init__(hass, _LOGGER, config_entry=entry, name=f"{DOMAIN} wydania", update_interval=CO_ILE)
-        self._manifesty: dict[str, str | None] = {}
 
     async def _async_update_data(self) -> Wydania:
         try:
@@ -113,78 +95,9 @@ class KoordynatorWydan(DataUpdateCoordinator[Wydania]):
                 url=d.get("html_url") or "",
                 opis=d.get("body") or "",
                 firmware=any(a.get("name") == PLIK_FIRMWARE for a in d.get("assets") or []),
-                integracja=None,
             )
             for d in surowe
             if isinstance(d, dict) and d.get("tag_name") and not d.get("draft")
         ]
-        wydania = Wydania(lista)
-        # Wersja integracji tylko dla najnowszych wydań obu kanałów (najwyżej 2 pobrania)
-        for beta in (False, True):
-            w = wydania.najnowsze(beta)
-            if w and w.tag not in self._manifesty:
-                try:
-                    self._manifesty[w.tag] = (await pobierz_manifest(self.hass, w.tag)).get("version")
-                except (aiohttp.ClientError, asyncio.TimeoutError, ValueError) as err:
-                    _LOGGER.debug("Brak manifest.json integracji w %s: %s", w.tag, err)
-        wydania.lista = [replace(w, integracja=self._manifesty.get(w.tag)) for w in wydania.lista]
-        return wydania
+        return Wydania(lista)
 
-
-# ── Instalacja integracji ───────────────────────────────────────────────────
-
-async def pobierz_archiwum(hass: HomeAssistant, tag: str) -> bytes:
-    sesja = async_get_clientsession(hass)
-    async with sesja.get(URL_ARCHIWUM.format(tag=tag), timeout=aiohttp.ClientTimeout(total=180)) as r:
-        r.raise_for_status()
-        return await r.read()
-
-
-def pliki_integracji(archiwum: bytes) -> dict[str, bytes]:
-    """Pliki custom_components/sih_panel z archiwum repozytorium (ścieżki względne)."""
-    pliki: dict[str, bytes] = {}
-    with zipfile.ZipFile(io.BytesIO(archiwum)) as z:
-        for nazwa in z.namelist():
-            czesci = nazwa.split("/")
-            # <katalog-repo>/custom_components/sih_panel/<ścieżka>
-            if len(czesci) < 4 or czesci[1] != "custom_components" or czesci[2] != DOMAIN or not czesci[-1]:
-                continue
-            wzgledna = czesci[3:]
-            if any(c in ("", ".", "..", "__pycache__") for c in wzgledna) or "\\" in nazwa:
-                continue
-            pliki["/".join(wzgledna)] = z.read(nazwa)
-    if "manifest.json" not in pliki or "__init__.py" not in pliki:
-        raise ValueError("W archiwum nie ma integracji SIH Note")
-    manifest = json.loads(pliki["manifest.json"])
-    if manifest.get("domain") != DOMAIN:
-        raise ValueError("Archiwum zawiera inną integrację")
-    return pliki
-
-
-def podmien_integracje(pliki: dict[str, bytes], cel: Path, robocze: Path) -> None:
-    """Zapisuje nową wersję obok, przenosi pobrane czcionki i podmienia katalog.
-
-    Poprzednia wersja zostaje w <config>/.sih_panel_poprzednia (poza custom_components,
-    żeby HA nie wczytał jej jako drugiej integracji).
-    """
-    nowa = robocze / ".sih_panel_nowa"
-    kopia = robocze / ".sih_panel_poprzednia"
-    shutil.rmtree(nowa, ignore_errors=True)
-    for sciezka, tresc in pliki.items():
-        p = nowa / sciezka
-        p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_bytes(tresc)
-    # Czcionki pobierane przy pierwszym starcie nie są w repozytorium – zostają
-    stare_czcionki = cel / "fonts"
-    if stare_czcionki.is_dir():
-        for f in stare_czcionki.iterdir():
-            if f.is_file() and not (nowa / "fonts" / f.name).exists():
-                (nowa / "fonts").mkdir(exist_ok=True)
-                shutil.copy2(f, nowa / "fonts" / f.name)
-    shutil.rmtree(kopia, ignore_errors=True)
-    shutil.move(str(cel), str(kopia))
-    try:
-        shutil.move(str(nowa), str(cel))
-    except OSError:
-        shutil.move(str(kopia), str(cel))   # przywróć poprzednią wersję
-        raise

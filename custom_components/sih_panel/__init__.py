@@ -76,7 +76,7 @@ def _managers(hass: HomeAssistant, call: ServiceCall) -> list[PanelManager]:
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
-    # Po restarcie działa już nowa wersja integracji – komunikat o restarcie zbędny
+    # Komunikat o restarcie z dawnej, własnej aktualizacji integracji (do 0.12.0)
     ir.async_delete_issue(hass, DOMAIN, "restart_po_aktualizacji")
     websocket.async_register(hass)
 
