@@ -1,5 +1,12 @@
 # SIH Note
 
+> **English:** SIH Note is a 4.2″ black-and-white e-paper desk panel (WeAct 4.2″ + ESP32-C3).
+> Pages are designed entirely in Home Assistant with a drag-and-drop editor (entities, progress bars,
+> battery levels, weather, calendar, to-do lists, photos in 4 grey levels); the module only displays
+> them and reports touch-button events. This repository contains the Home Assistant integration
+> (`custom_components/sih_panel`, installable from the Marketplace) and the ESP-IDF firmware.
+> The documentation below is in Polish.
+
 Panel e-ink na biurko (WeAct 4,2″ czarno-biały + ESP32-C3). Wygląd stron układa się wyłącznie
 w Home Assistant, a moduł tylko je wyświetla i zgłasza dotknięcia przycisku.
 
@@ -257,6 +264,7 @@ Plik conftest odblokowuje też gniazda dla pętli asyncio.
 
 ## Licencje
 
+Kod SIH Note (integracja, firmware, panel modułu) jest na licencji [MIT](LICENSE).
 Czcionki Nunito i TRMNL12/16/21 (Heavyweight Digital Type Foundry) są na licencji SIL OFL 1.1,
 również w firmware (`firmware/components/ekran/OFL-TRMNL.txt`). Material Design Icons mają
 licencję Apache 2.0.

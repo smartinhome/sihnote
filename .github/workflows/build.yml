@@ -83,5 +83,6 @@ jobs:
             ## SIH Note ${{ github.ref_name }}
             - `sih-note-full.bin` - pierwsze wgranie przez USB (adres 0x0), np. https://espressif.github.io/esptool-js/
             - `sih-note.bin` - aktualizacja ze strony modulu (Aktualizacje -> Wgraj plik .bin)
+            - integracja Home Assistant: Marketplace -> SIH Note (folder `custom_components/sih_panel`)
           files: dist/**/*.bin
           prerelease: ${{ contains(github.ref_name, 'beta') }}

@@ -8,7 +8,9 @@
     "todo",
     "weather"
   ],
-  "codeowners": [],
+  "codeowners": [
+    "@smartinhome"
+  ],
   "config_flow": true,
   "dependencies": [
     "frontend",
