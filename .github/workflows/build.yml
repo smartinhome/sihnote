@@ -54,11 +54,40 @@ jobs:
           cp $B/sih-note.bin dist/
           ls -la dist
 
+      - name: Opis wydania z listy zmian
+        # To, co widać w oknie aktualizacji (Marketplace i encja aktualizacji modułu):
+        # tematy commitów od poprzedniego wydania. Wydanie stabilne liczy od poprzedniego
+        # stabilnego (pomija bety), beta – od poprzedniego taga.
+        if: github.ref_type == 'tag'
+        run: |
+          TAG="${{ github.ref_name }}"
+          case "$TAG" in
+            *beta*) POPRZEDNI=$(git describe --tags --abbrev=0 "$TAG^" 2>/dev/null || true) ;;
+            *)      POPRZEDNI=$(git describe --tags --abbrev=0 --exclude='*beta*' "$TAG^" 2>/dev/null || true) ;;
+          esac
+          {
+            if [ -n "$POPRZEDNI" ]; then
+              echo "## Zmiany od $POPRZEDNI"
+              git log --no-merges --format='- %s' "$POPRZEDNI..$TAG"
+            else
+              echo "## Zmiany"
+              git log --no-merges --format='- %s' -20 "$TAG"
+            fi
+            echo
+            echo "## Pliki"
+            echo '- `sih-note.bin` – aktualizacja firmware ze strony modułu (Aktualizacje → Wgraj plik .bin); moduł z włączoną automatyczną aktualizacją pobierze ją sam'
+            echo '- `sih-note-full.bin` – pierwsze wgranie przez USB (adres 0x0), np. https://espressif.github.io/esptool-js/'
+            echo '- integracja Home Assistant: Marketplace → SIH Note'
+          } > dist/OPIS.md
+          cat dist/OPIS.md
+
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
           name: firmware-${{ github.ref_name }}
-          path: dist/*.bin
+          path: |
+            dist/*.bin
+            dist/OPIS.md
           if-no-files-found: error
           retention-days: 30
 
@@ -79,10 +108,6 @@ jobs:
         uses: softprops/action-gh-release@v3
         with:
           name: SIH Note ${{ github.ref_name }}
-          body: |
-            ## SIH Note ${{ github.ref_name }}
-            - `sih-note-full.bin` - pierwsze wgranie przez USB (adres 0x0), np. https://espressif.github.io/esptool-js/
-            - `sih-note.bin` - aktualizacja ze strony modulu (Aktualizacje -> Wgraj plik .bin)
-            - integracja Home Assistant: Marketplace -> SIH Note (folder `custom_components/sih_panel`)
+          body_path: dist/OPIS.md
           files: dist/**/*.bin
           prerelease: ${{ contains(github.ref_name, 'beta') }}
