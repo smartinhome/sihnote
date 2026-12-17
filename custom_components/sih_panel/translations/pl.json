@@ -78,6 +78,11 @@
         "name": "Sygnał Wi-Fi"
       }
     },
+    "number": {
+      "zmiana_co": {
+        "name": "Zmiana strony co"
+      }
+    },
     "select": {
       "strona": {
         "name": "Strona"

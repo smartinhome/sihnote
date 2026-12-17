@@ -166,6 +166,12 @@ po dzwonku klatka z kamery (`media-source://camera/camera.brama`) na 2 minuty.
 Bieżącą stronę pokazuje i zmienia encja **Strona** (`select`), na przykład z karty na pulpicie
 albo w automatyzacji `select.select_option`. Panel pamięta stronę po restarcie HA.
 
+Encja **Zmiana strony co** (`number`, w minutach, na stronie urządzenia w sekcji Konfiguracja)
+włącza automatyczne przełączanie stron po kolei, jak pokaz slajdów; `0` wyłącza. Zmiana strony
+przyciskiem albo akcją liczy czas od nowa, a strona pokazana „na chwilę” ma pierwszeństwo.
+Przy włączonym przełączaniu panel nie wraca na stronę domyślną po bezczynności. Wartość można
+też ustawiać w automatyzacji, np. przełączanie w dzień, a wyłączenie w nocy (`number.set_value`).
+
 ## Edytor stron
 
 Strona to lista elementów w pikselach ekranu 400×300, zapisywana w `.storage/sih_panel.<entry_id>`.

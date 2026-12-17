@@ -874,3 +874,57 @@ async def test_pasek_i_baterie(hass: HomeAssistant, modul) -> None:
     assert czarnych(await manager.async_preview(s)) < 400 * 300 // 2
     assert not elementy.laduje(dane.stany.get("sensor.magazyn_moc") or manager._stan("sensor.magazyn_moc"))
     await _zakoncz(hass, entry)
+
+
+async def test_automatyczna_zmiana_strony(hass: HomeAssistant, modul, hass_storage) -> None:
+    from pytest_homeassistant_custom_component.common import async_fire_time_changed
+
+    from custom_components.sih_panel import uklad
+
+    await _dane_ha(hass)
+    entry = _wpis()
+    manager = await _uruchom(hass, entry)
+    a, b, c = (uklad.szablon_pusty(n) for n in ("A", "B", "C"))
+    b["domyslna"], b["powrot_min"] = True, 1   # przy automatycznej zmianie powrót się nie włącza
+    await manager.async_save_pages([a, b, c])
+    await manager.async_show_page("A")
+
+    async def czekaj(s: float) -> None:
+        async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=s))
+        await hass.async_block_till_done()
+
+    eid, st = await _stan(hass, "number", "zmiana_co", entry)
+    assert st.state == "0"
+    await czekaj(400)
+    assert manager.current_page["nazwa"] == "B"   # wyłączona – działa zwykły powrót na domyślną
+    await manager.async_show_page("A")
+
+    await hass.services.async_call("number", "set_value", {"entity_id": eid, "value": 5}, blocking=True)
+    assert hass.states.get(eid).state == "5"
+    await czekaj(200)
+    assert manager.current_page["nazwa"] == "A"   # przed czasem; powrót (1 min) nie działa
+    await czekaj(310)
+    assert manager.current_page["nazwa"] == "B"
+    await czekaj(310)
+    assert manager.current_page["nazwa"] == "C"
+    await czekaj(310)
+    assert manager.current_page["nazwa"] == "A"   # po ostatniej znowu pierwsza
+
+    # Strona „na chwilę” ma pierwszeństwo – zmiana dopiero po jej końcu
+    await hass.services.async_call(DOMAIN, "pokaz_strone", {"strona": "C", "na_ile": {"minutes": 8}}, blocking=True)
+    await czekaj(310)
+    assert manager.current_page["nazwa"] == "C"
+    await czekaj(490)
+    assert manager.current_page["nazwa"] == "A"   # koniec chwili → poprzednia, odliczanie od nowa
+
+    # Zapamiętane po ponownym uruchomieniu; 0 wyłącza
+    await _zakoncz(hass, entry)
+    assert hass_storage[f"{DOMAIN}.{entry.entry_id}"]["data"]["zmiana_co"] == 5
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert hass.states.get(eid).state == "5"
+    await hass.services.async_call("number", "set_value", {"entity_id": eid, "value": 0}, blocking=True)
+    await entry.runtime_data.async_show_page("B")   # domyślna – nic jej już nie zmienia
+    await czekaj(400)
+    assert entry.runtime_data.current_page["nazwa"] == "B"
+    await _zakoncz(hass, entry)

@@ -104,6 +104,8 @@ class PanelManager:
         self._zdjecia_bledy: dict[str, float] = {}                      # źródło → kiedy się nie udało
         self._powrot_cancel: CALLBACK_TYPE | None = None   # powrót na stronę domyślną po bezczynności
         self._chwila_cancel: CALLBACK_TYPE | None = None   # koniec strony pokazanej „na chwilę”
+        self._rotacja_cancel: CALLBACK_TYPE | None = None  # następna automatyczna zmiana strony
+        self.zmiana_co = 0                                 # automatyczna zmiana strony co tyle minut (0 – wyłączona)
         self._encje_unsub: CALLBACK_TYPE | None = None   # stany encji z bieżącej strony
         self._zmiana_cancel: CALLBACK_TYPE | None = None
         self._ostatnia_zmiana = 0.0                       # time.monotonic() ostatniej wysyłki po zmianie
@@ -124,6 +126,7 @@ class PanelManager:
     async def async_start(self) -> None:
         await self._load_pages()
         self._planuj_powrot()
+        self._planuj_rotacje()
         await self.hass.async_add_executor_job(self._utworz_folder_zdjec)
         self._zarejestruj_urzadzenie()
         hass = self.hass
@@ -192,6 +195,9 @@ class PanelManager:
         if self._powrot_cancel:
             self._powrot_cancel()
             self._powrot_cancel = None
+        if self._rotacja_cancel:
+            self._rotacja_cancel()
+            self._rotacja_cancel = None
 
     # ── Strony z edytora ────────────────────────────────────────────────────
     async def _load_pages(self) -> None:
@@ -207,6 +213,7 @@ class PanelManager:
             self.strony = strony
             await self._store.async_save(self._do_zapisu())
         self.strony = strony
+        self.zmiana_co = int((dane or {}).get("zmiana_co") or 0)
         # Strona sprzed restartu HA
         biezaca = (dane or {}).get("biezaca")
         aktywne = [s["id"] for s in self.pages]
@@ -214,7 +221,11 @@ class PanelManager:
         self._powiadom_strona()   # encje powstają przed wczytaniem stron
 
     def _do_zapisu(self) -> dict[str, Any]:
-        return {"strony": self.strony, "biezaca": self.current_page.get("id") if self.strony else None}
+        return {
+            "strony": self.strony,
+            "biezaca": self.current_page.get("id") if self.strony else None,
+            "zmiana_co": self.zmiana_co,
+        }
 
     async def async_save_pages(self, strony: list[dict]) -> list[dict]:
         """Zapis z edytora: walidacja, zapis na dysk, odświeżenie danych i panelu."""
@@ -226,6 +237,7 @@ class PanelManager:
         await self._store.async_save(self._do_zapisu())
         self._powiadom_strona()
         self._planuj_powrot()
+        self._planuj_rotacje()
         self._subscribe_todo()
         self._subscribe_entities()
         await self._ensure_sources(self.strony)
@@ -890,7 +902,7 @@ class PanelManager:
         if self._powrot_cancel:
             self._powrot_cancel()
             self._powrot_cancel = None
-        if not self.strony:
+        if not self.strony or self.zmiana_co:   # przy automatycznej zmianie stron powrót nie ma sensu
             return
         dom = self._indeks_domyslnej()
         minuty = self.pages[dom].get("powrot_min", 0)
@@ -904,6 +916,37 @@ class PanelManager:
         self._powrot_cancel = async_call_later(
             self.hass, minuty * 60, HassJob(wroc, "sih_panel powrót na stronę domyślną", cancel_on_shutdown=True)
         )
+
+    @callback
+    def _planuj_rotacje(self) -> None:
+        """Odlicz od nowa czas do następnej automatycznej zmiany strony.
+
+        Wołane po każdej zmianie strony, więc ręczna zmiana (przycisk, akcja) daje pełny czas.
+        """
+        if self._rotacja_cancel:
+            self._rotacja_cancel()
+            self._rotacja_cancel = None
+        if not self.zmiana_co or len(self.pages) < 2:
+            return
+
+        async def dalej(_now: datetime) -> None:
+            self._rotacja_cancel = None
+            if self._chwila_cancel:   # strona „na chwilę” ma pierwszeństwo – zmiana po jej końcu
+                self._planuj_rotacje()
+                return
+            await self.async_next_page(1)
+
+        self._rotacja_cancel = async_call_later(
+            self.hass, self.zmiana_co * 60, HassJob(dalej, "sih_panel automatyczna zmiana strony", cancel_on_shutdown=True)
+        )
+
+    async def async_ustaw_zmiane(self, minuty: int) -> None:
+        """Automatyczna zmiana strony co `minuty` (0 – wyłączona); zapamiętywana z układem stron."""
+        self.zmiana_co = max(0, int(minuty))
+        await self._store.async_save(self._do_zapisu())
+        self._planuj_rotacje()
+        self._planuj_powrot()
+        self._powiadom_strona()
 
     async def async_show_page(
         self, page: str | int, na_ile: timedelta | None = None, wroc_do: str | None = None
@@ -940,6 +983,7 @@ class PanelManager:
                 self.hass, na_ile.total_seconds(), HassJob(koniec, "sih_panel koniec strony na chwilę", cancel_on_shutdown=True)
             )
         self._planuj_powrot()
+        self._planuj_rotacje()
         self._subscribe_entities()
         await self._store.async_save(self._do_zapisu())   # strona po restarcie HA
         self._powiadom_strona()

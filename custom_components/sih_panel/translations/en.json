@@ -78,6 +78,11 @@
         "name": "Wi-Fi signal"
       }
     },
+    "number": {
+      "zmiana_co": {
+        "name": "Change page every"
+      }
+    },
     "select": {
       "strona": {
         "name": "Page"

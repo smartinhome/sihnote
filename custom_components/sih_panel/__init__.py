@@ -41,7 +41,7 @@ URL_STATIC = f"/{DOMAIN}_static"
 # Wersja z manifest.json – też w adresie edytora, żeby po aktualizacji przeglądarka nie wzięła starego JS
 WERSJA: str = json.loads((Path(__file__).parent / "manifest.json").read_text(encoding="utf-8"))["version"]
 
-PLATFORMS = [Platform.EVENT, Platform.IMAGE, Platform.SELECT, Platform.SENSOR, Platform.UPDATE]
+PLATFORMS = [Platform.EVENT, Platform.IMAGE, Platform.NUMBER, Platform.SELECT, Platform.SENSOR, Platform.UPDATE]
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 type SihPanelConfigEntry = ConfigEntry[PanelManager]
