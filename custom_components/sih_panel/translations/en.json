@@ -73,7 +73,18 @@
         }
       }
     },
+    "button": {
+      "restart": {
+        "name": "Restart"
+      }
+    },
     "sensor": {
+      "temp_uklad": {
+        "name": "Chip temperature"
+      },
+      "temp_ekran": {
+        "name": "Display temperature"
+      },
       "sygnal_wifi": {
         "name": "Wi-Fi signal"
       }

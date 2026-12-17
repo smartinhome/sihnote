@@ -73,7 +73,18 @@
         }
       }
     },
+    "button": {
+      "restart": {
+        "name": "Uruchom ponownie"
+      }
+    },
     "sensor": {
+      "temp_uklad": {
+        "name": "Temperatura układu"
+      },
+      "temp_ekran": {
+        "name": "Temperatura przy ekranie"
+      },
       "sygnal_wifi": {
         "name": "Sygnał Wi-Fi"
       }

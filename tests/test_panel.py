@@ -58,6 +58,8 @@ class Modul:
         self.wiadomosc = None
         self.polaczenie = None
         self.klucz_ok = True
+        self.restarty = 0
+        self.status = {"chip_temp": 46.4, "ekran": {"temp_czujnik": 25}}
 
     async def wyslij(self, dane: dict) -> None:
         await self.wiadomosc(dane)
@@ -81,12 +83,21 @@ def modul():
     async def wydania(hass):
         return WYDANIA
 
+    async def status(klient):
+        return m.status
+
+    async def restart(klient):
+        m.restarty += 1
+        return {"ok": True}
+
     async def manifest(hass, tag):
         return MANIFESTY.get(tag, {})
 
     with (
         patch.object(KlientNote, "nasluch", nasluch),
         patch.object(KlientNote, "wyslij", wyslij),
+        patch.object(KlientNote, "status", status),
+        patch.object(KlientNote, "restart", restart),
         patch("custom_components.sih_panel.aktualizacje.pobierz_wydania", wydania),
         patch("custom_components.sih_panel.aktualizacje.pobierz_manifest", manifest),
     ):
@@ -927,4 +938,31 @@ async def test_automatyczna_zmiana_strony(hass: HomeAssistant, modul, hass_stora
     await entry.runtime_data.async_show_page("B")   # domyślna – nic jej już nie zmienia
     await czekaj(400)
     assert entry.runtime_data.current_page["nazwa"] == "B"
+    await _zakoncz(hass, entry)
+
+
+async def test_temperatury_i_restart(hass: HomeAssistant, modul) -> None:
+    await _dane_ha(hass)
+    entry = _wpis()
+    await _uruchom(hass, entry)
+    await modul.wyslij({"typ": "witaj", "wersja": "v0.1.2", "rssi": -50})
+    await hass.async_block_till_done()
+
+    _, uklad = await _stan(hass, "sensor", "temp_uklad", entry)
+    _, ekran = await _stan(hass, "sensor", "temp_ekran", entry)
+    assert uklad.state == "46.4" and uklad.attributes["unit_of_measurement"] == "°C"
+    assert ekran.state == "25"
+
+    # Bez odczytu czujnika przy ekranie (-128) – niedostępny; kolejny stan co minutę odświeża
+    modul.status = {"chip_temp": 47.0, "ekran": {"temp_czujnik": -128}}
+    await modul.wyslij({"typ": "stan", "wersja": "v0.1.2", "rssi": -51})
+    await hass.async_block_till_done()
+    _, uklad = await _stan(hass, "sensor", "temp_uklad", entry)
+    _, ekran = await _stan(hass, "sensor", "temp_ekran", entry)
+    assert uklad.state == "47.0" and ekran.state == "unavailable"
+
+    eid, przycisk = await _stan(hass, "button", "restart", entry)
+    assert przycisk.attributes["device_class"] == "restart"
+    await hass.services.async_call("button", "press", {"entity_id": eid}, blocking=True)
+    assert modul.restarty == 1
     await _zakoncz(hass, entry)

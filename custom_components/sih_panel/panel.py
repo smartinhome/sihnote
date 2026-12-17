@@ -84,6 +84,9 @@ class PanelManager:
         self.device_id: str | None = entry.data.get(CONF_DEVICE_ID)
         self.online = False          # WebSocket zdarzeń z modułem otwarty
         self.rssi: int | None = None
+        self.temp_uklad: float | None = None   # czujnik w krzemie ESP32-C3
+        self.temp_ekran: int | None = None     # czujnik sterownika e-papieru (odczyt przy odświeżeniu)
+        self._status_task: asyncio.Task | None = None
         self.wersja: str | None = None
         self.weather: str | None = opts.get(CONF_WEATHER)
         self.todo: str | None = opts.get(CONF_TODO) or None
@@ -867,10 +870,35 @@ class PanelManager:
                 self.wersja = wersja
                 dr.async_get(self.hass).async_update_device(self.device_id, sw_version=wersja)
             self._powiadom()
+            # Moduł zgłasza stan co minutę – wtedy też temperatury (osobne zapytanie, nie blokuje zdarzeń)
+            if self.klient and not (self._status_task and not self._status_task.done()):
+                self._status_task = self.entry.async_create_background_task(
+                    self.hass, self._odczytaj_status(), f"{DOMAIN} stan modułu"
+                )
         elif typ == "przycisk" and isinstance(dane.get("akcja"), str):
             await self._przycisk(dane["akcja"])
         elif typ == "zdjecie":
             self.entry.async_create_task(self.hass, self._zdjecie_z_modulu(), f"{DOMAIN} zdjęcie")
+
+    async def _odczytaj_status(self) -> None:
+        try:
+            st = await self.klient.status()
+        except BladModulu as err:
+            _LOGGER.debug("Stan modułu %s niedostępny: %s", self.host, err)
+            return
+        t = st.get("chip_temp")
+        self.temp_uklad = round(float(t), 1) if isinstance(t, (int, float)) and -40 <= t <= 125 else None
+        e = (st.get("ekran") or {}).get("temp_czujnik")
+        self.temp_ekran = e if isinstance(e, int) and -40 <= e <= 85 else None   # -128 – jeszcze bez odczytu
+        self._powiadom()
+
+    async def async_restart_modulu(self) -> None:
+        if not self.klient:
+            raise HomeAssistantError("Panel nie ma modułu SIH Note")
+        try:
+            await self.klient.restart()
+        except BladModulu as err:
+            raise HomeAssistantError(f"Moduł nie odpowiada: {err}") from err
 
     async def _przycisk(self, typ: str) -> None:
         self.hass.bus.async_fire(

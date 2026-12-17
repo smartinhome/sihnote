@@ -8,6 +8,8 @@ Moduł ma proste API HTTP (firmware/components/ha_link):
   WS   /api/zdarzenia   – zdarzenia z modułu: przycisk, stan
   POST /api/ota/github  – aktualizacja firmware z wydania na GitHub (?channel=beta&tag=…)
   GET  /api/ota/status  – postęp aktualizacji
+  GET  /api/status      – stan modułu (temperatura układu, czujnik przy ekranie…)
+  POST /api/reboot      – ponowne uruchomienie
 
 HA łączy się do modułu, więc moduł nie musi znać adresu HA.
 """
@@ -112,6 +114,13 @@ class KlientNote:
         Wydanie oficjalne pobiera bez parametrów – z najnowszego wydania nie-beta."""
         params = {"channel": "beta", "tag": tag} if "beta" in tag else None
         await self._json("POST", "/api/ota/github", params=params)
+
+    async def status(self) -> dict:
+        """Stan modułu ze strony modułu: chip_temp, ekran.temp_czujnik, heap, uptime…"""
+        return await self._json("GET", "/api/status")
+
+    async def restart(self) -> None:
+        await self._json("POST", "/api/reboot")
 
     async def stan_aktualizacji(self) -> dict:
         """{"state": idle|downloading|writing|success|failed|uptodate, "progress": 0–100, "error": …}"""

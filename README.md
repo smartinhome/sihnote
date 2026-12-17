@@ -172,6 +172,15 @@ przyciskiem albo akcją liczy czas od nowa, a strona pokazana „na chwilę” m
 Przy włączonym przełączaniu panel nie wraca na stronę domyślną po bezczynności. Wartość można
 też ustawiać w automatyzacji, np. przełączanie w dzień, a wyłączenie w nocy (`number.set_value`).
 
+Na stronie urządzenia są też:
+- **Temperatura układu**: czujnik w krzemie ESP32-C3. Przy pracy Wi-Fi jest zwykle o 20–35 °C wyższa
+  niż w pomieszczeniu, więc nadaje się do pilnowania przegrzania, nie do mierzenia temperatury pokoju;
+- **Temperatura przy ekranie**: czujnik sterownika e-papieru, bliski temperaturze otoczenia,
+  odczytywany przy odświeżeniu ekranu;
+- **Uruchom ponownie**: restart modułu, np. w automatyzacji.
+
+Temperatury odświeżają się co minutę.
+
 ## Edytor stron
 
 Strona to lista elementów w pikselach ekranu 400×300, zapisywana w `.storage/sih_panel.<entry_id>`.
