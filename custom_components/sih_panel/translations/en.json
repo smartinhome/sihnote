@@ -74,6 +74,12 @@
       }
     },
     "button": {
+      "nastepna_strona": {
+        "name": "Next page"
+      },
+      "pelne_odswiezenie": {
+        "name": "Full refresh"
+      },
       "restart": {
         "name": "Restart"
       }
@@ -92,6 +98,10 @@
     "number": {
       "zmiana_co": {
         "name": "Change page every"
+      },
+      "pelne_co": {
+        "name": "Full refresh every",
+        "unit_of_measurement": "fast refreshes"
       }
     },
     "select": {

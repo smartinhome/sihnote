@@ -74,6 +74,12 @@
       }
     },
     "button": {
+      "nastepna_strona": {
+        "name": "Następna strona"
+      },
+      "pelne_odswiezenie": {
+        "name": "Pełne odświeżenie"
+      },
       "restart": {
         "name": "Uruchom ponownie"
       }
@@ -92,6 +98,10 @@
     "number": {
       "zmiana_co": {
         "name": "Zmiana strony co"
+      },
+      "pelne_co": {
+        "name": "Pełne odświeżenie co",
+        "unit_of_measurement": "szybkich"
       }
     },
     "select": {

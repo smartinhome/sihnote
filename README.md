@@ -178,6 +178,11 @@ Na stronie urządzenia są też:
   niż w pomieszczeniu, więc nadaje się do pilnowania przegrzania, nie do mierzenia temperatury pokoju;
 - **Temperatura przy ekranie**: czujnik sterownika e-papieru, bliski temperaturze otoczenia,
   odczytywany przy odświeżeniu ekranu;
+- **Następna strona**: jak dotknięcie przycisku na module, np. na karcie pulpitu albo w automatyzacji;
+- **Pełne odświeżenie**: bieżąca strona od nowa pełnym odświeżeniem, które czyści ślady poprzednich obrazów;
+- **Pełne odświeżenie co … szybkich**: co tyle szybkich odświeżeń moduł sam robi jedno pełne
+  (to samo ustawienie co na stronie modułu, zapisywane w module). Mniejsza liczba daje czystszy obraz,
+  ale ekran częściej miga;
 - **Uruchom ponownie**: restart modułu, np. w automatyzacji.
 
 Temperatury odświeżają się co minutę.

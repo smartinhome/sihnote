@@ -10,6 +10,7 @@ Moduł ma proste API HTTP (firmware/components/ha_link):
   GET  /api/ota/status  – postęp aktualizacji
   GET  /api/status      – stan modułu (temperatura układu, czujnik przy ekranie…)
   POST /api/reboot      – ponowne uruchomienie
+  POST /api/ekran       – ustawienia ekranu, np. {"pelne_co": 30}
 
 HA łączy się do modułu, więc moduł nie musi znać adresu HA.
 """
@@ -121,6 +122,9 @@ class KlientNote:
 
     async def restart(self) -> None:
         await self._json("POST", "/api/reboot")
+
+    async def ustaw_ekran(self, **ustawienia: Any) -> None:
+        await self._json("POST", "/api/ekran", json=ustawienia)
 
     async def stan_aktualizacji(self) -> dict:
         """{"state": idle|downloading|writing|success|failed|uptodate, "progress": 0–100, "error": …}"""

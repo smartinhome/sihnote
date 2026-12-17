@@ -58,7 +58,8 @@ class Modul:
         self.polaczenie = None
         self.klucz_ok = True
         self.restarty = 0
-        self.status = {"chip_temp": 46.4, "ekran": {"temp_czujnik": 25}}
+        self.status = {"chip_temp": 46.4, "ekran": {"temp_czujnik": 25, "pelne_co": 30}}
+        self.ekran: list[dict] = []
 
     async def wyslij(self, dane: dict) -> None:
         await self.wiadomosc(dane)
@@ -89,11 +90,15 @@ def modul():
         m.restarty += 1
         return {"ok": True}
 
+    async def ustaw_ekran(klient, **ustawienia):
+        m.ekran.append(ustawienia)
+
     with (
         patch.object(KlientNote, "nasluch", nasluch),
         patch.object(KlientNote, "wyslij", wyslij),
         patch.object(KlientNote, "status", status),
         patch.object(KlientNote, "restart", restart),
+        patch.object(KlientNote, "ustaw_ekran", ustaw_ekran),
         patch("custom_components.sih_panel.aktualizacje.pobierz_wydania", wydania),
     ):
         yield m
@@ -889,4 +894,30 @@ async def test_temperatury_i_restart(hass: HomeAssistant, modul) -> None:
     assert przycisk.attributes["device_class"] == "restart"
     await hass.services.async_call("button", "press", {"entity_id": eid}, blocking=True)
     assert modul.restarty == 1
+    await _zakoncz(hass, entry)
+
+
+async def test_przyciski_i_pelne_odswiezenie(hass: HomeAssistant, modul) -> None:
+    await _dane_ha(hass)
+    entry = _wpis(["pulpit", "test"])
+    manager = await _uruchom(hass, entry)
+    await modul.wyslij({"typ": "witaj", "wersja": "v0.1.3", "rssi": -50})
+    await hass.async_block_till_done()
+
+    # Następna strona – jak dotknięcie przycisku na module
+    eid, _ = await _stan(hass, "button", "nastepna_strona", entry)
+    await hass.services.async_call("button", "press", {"entity_id": eid}, blocking=True)
+    assert manager.page_index == 1
+
+    # Pełne odświeżenie – ta sama strona jeszcze raz, z flagą pełnego
+    ile = len(modul.obrazy)
+    eid, _ = await _stan(hass, "button", "pelne_odswiezenie", entry)
+    await hass.services.async_call("button", "press", {"entity_id": eid}, blocking=True)
+    assert len(modul.obrazy) == ile + 1 and modul.obrazy[-1][1] is True
+
+    # Co ile szybkich – odczyt z modułu i zapis do modułu
+    eid, st = await _stan(hass, "number", "pelne_co", entry)
+    assert st.state == "30"
+    await hass.services.async_call("number", "set_value", {"entity_id": eid, "value": 10}, blocking=True)
+    assert modul.ekran == [{"pelne_co": 10}] and hass.states.get(eid).state == "10"
     await _zakoncz(hass, entry)

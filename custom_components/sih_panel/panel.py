@@ -86,6 +86,7 @@ class PanelManager:
         self.rssi: int | None = None
         self.temp_uklad: float | None = None   # czujnik w krzemie ESP32-C3
         self.temp_ekran: int | None = None     # czujnik sterownika e-papieru (odczyt przy odświeżeniu)
+        self.pelne_co: int | None = None       # co tyle szybkich odświeżeń jedno pełne (ustawienie modułu)
         self._status_task: asyncio.Task | None = None
         self.wersja: str | None = None
         self.weather: str | None = opts.get(CONF_WEATHER)
@@ -890,6 +891,19 @@ class PanelManager:
         self.temp_uklad = round(float(t), 1) if isinstance(t, (int, float)) and -40 <= t <= 125 else None
         e = (st.get("ekran") or {}).get("temp_czujnik")
         self.temp_ekran = e if isinstance(e, int) and -40 <= e <= 85 else None   # -128 – jeszcze bez odczytu
+        pc = (st.get("ekran") or {}).get("pelne_co")
+        self.pelne_co = pc if isinstance(pc, int) and pc > 0 else None
+        self._powiadom()
+
+    async def async_ustaw_pelne_co(self, ile: int) -> None:
+        """Co tyle szybkich odświeżeń moduł robi jedno pełne (zapis w module, jak na jego stronie)."""
+        if not self.klient:
+            raise HomeAssistantError("Panel nie ma modułu SIH Note")
+        try:
+            await self.klient.ustaw_ekran(pelne_co=int(ile))
+        except BladModulu as err:
+            raise HomeAssistantError(f"Moduł nie zapisał ustawienia: {err}") from err
+        self.pelne_co = int(ile)
         self._powiadom()
 
     async def async_restart_modulu(self) -> None:
