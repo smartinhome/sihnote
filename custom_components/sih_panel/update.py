@@ -169,6 +169,8 @@ class FirmwareModulu(_Aktualizacja):
             stan = st.get("state")
             if stan == "failed":
                 raise HomeAssistantError(f"Aktualizacja nieudana: {st.get('error') or 'błąd modułu'}")
+            if stan == "uptodate":   # moduł pobrał wersję, którą już ma – nie czekać do końca limitu
+                raise HomeAssistantError(f"Moduł nie zaktualizował się: {st.get('error') or 'wersja jest aktualna'}")
             if stan in ("downloading", "writing"):
                 self._postep(int(st.get("progress") or 0))
             elif stan == "success":

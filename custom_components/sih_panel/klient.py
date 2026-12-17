@@ -106,8 +106,12 @@ class KlientNote:
             raise BladModulu(f"Brak połączenia z {self.host}: {err}") from err
 
     async def aktualizuj(self, tag: str) -> None:
-        """Moduł sam pobiera sih-note.bin z wydania o tym tagu i restartuje się."""
-        await self._json("POST", "/api/ota/github", params={"channel": "beta", "tag": tag})
+        """Moduł sam pobiera sih-note.bin z wydania o tym tagu i restartuje się.
+
+        Firmware przyjmuje tag tylko w kanale beta (tag musi zawierać „beta”).
+        Wydanie oficjalne pobiera bez parametrów – z najnowszego wydania nie-beta."""
+        params = {"channel": "beta", "tag": tag} if "beta" in tag else None
+        await self._json("POST", "/api/ota/github", params=params)
 
     async def stan_aktualizacji(self) -> dict:
         """{"state": idle|downloading|writing|success|failed|uptodate, "progress": 0–100, "error": …}"""
