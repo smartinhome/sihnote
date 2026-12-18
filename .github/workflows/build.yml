@@ -11,11 +11,34 @@ jobs:
     runs-on: ubuntu-latest
     env:
       TZ: UTC
+    outputs:
+      firmware: ${{ steps.zakres.outputs.firmware }}
     steps:
       - name: Checkout
         uses: actions/checkout@v6
         with:
           fetch-depth: 0
+
+      - name: Czy zmienil sie firmware
+        # Tag bez zmian w firmware/ i webui/ = wydanie samej integracji HA, bez plikow .bin.
+        # Wydanie stabilne porownujemy z poprzednim stabilnym, bete - z poprzednim tagiem.
+        id: zakres
+        run: |
+          TAG="${{ github.ref_name }}"
+          FIRMWARE=true
+          POPRZEDNI=""
+          if [ "${{ github.ref_type }}" = "tag" ]; then
+            case "$TAG" in
+              *beta*) POPRZEDNI=$(git describe --tags --abbrev=0 "$TAG^" 2>/dev/null || true) ;;
+              *)      POPRZEDNI=$(git describe --tags --abbrev=0 --exclude='*beta*' "$TAG^" 2>/dev/null || true) ;;
+            esac
+            if [ -n "$POPRZEDNI" ] && git diff --quiet "$POPRZEDNI" "$TAG" -- firmware webui ':(exclude)firmware/test'; then
+              FIRMWARE=false
+            fi
+          fi
+          echo "firmware=$FIRMWARE" >> "$GITHUB_OUTPUT"
+          echo "poprzedni=$POPRZEDNI" >> "$GITHUB_OUTPUT"
+          echo "Firmware: $FIRMWARE (poprzedni tag: ${POPRZEDNI:-brak})"
 
       - name: Testy rysowania i przycisku (na komputerze)
         run: |
@@ -33,6 +56,7 @@ jobs:
           fi
 
       - name: Setup ESP-IDF
+        if: steps.zakres.outputs.firmware == 'true'
         uses: espressif/esp-idf-ci-action@v1
         with:
           esp_idf_version: v5.2.1
@@ -41,6 +65,7 @@ jobs:
 
       - name: Pelny obraz do pierwszego wgrania (adres 0x0)
         # esptool przypiety do 4.x: wersja 5 zmienila nazwy opcji
+        if: steps.zakres.outputs.firmware == 'true'
         run: |
           pip install -q "esptool>=4.7,<5"
           mkdir -p dist
@@ -61,11 +86,13 @@ jobs:
         if: github.ref_type == 'tag'
         run: |
           TAG="${{ github.ref_name }}"
-          case "$TAG" in
-            *beta*) POPRZEDNI=$(git describe --tags --abbrev=0 "$TAG^" 2>/dev/null || true) ;;
-            *)      POPRZEDNI=$(git describe --tags --abbrev=0 --exclude='*beta*' "$TAG^" 2>/dev/null || true) ;;
-          esac
+          POPRZEDNI="${{ steps.zakres.outputs.poprzedni }}"
+          mkdir -p dist
           {
+            if [ "${{ steps.zakres.outputs.firmware }}" = "false" ]; then
+              echo "Tylko integracja w Home Assistant, firmware modułu bez zmian."
+              echo
+            fi
             if [ -n "$POPRZEDNI" ]; then
               echo "## Zmiany od $POPRZEDNI"
               git log --no-merges --format='- %s' "$POPRZEDNI..$TAG"
@@ -106,3 +133,5 @@ jobs:
           body_path: dist/OPIS.md
           files: dist/**/*.bin
           prerelease: ${{ contains(github.ref_name, 'beta') }}
+          # Modul pobiera firmware z wydania "latest", wiec nie moze nim byc wydanie bez pliku .bin
+          make_latest: ${{ needs.build.outputs.firmware != 'true' && 'false' || '' }}

@@ -58,7 +58,7 @@ class Modul:
         self.polaczenie = None
         self.klucz_ok = True
         self.restarty = 0
-        self.status = {"chip_temp": 46.4, "ekran": {"temp_czujnik": 25, "pelne_co": 30}}
+        self.status = {"chip_temp": 46.4, "uptime": 7384, "ekran": {"temp_czujnik": 25, "pelne_co": 30}}
         self.ekran: list[dict] = []
 
     async def wyslij(self, dane: dict) -> None:
@@ -881,14 +881,19 @@ async def test_temperatury_i_restart(hass: HomeAssistant, modul) -> None:
     _, ekran = await _stan(hass, "sensor", "temp_ekran", entry)
     assert uklad.state == "46.4" and uklad.attributes["unit_of_measurement"] == "°C"
     assert ekran.state == "25"
+    _, praca = await _stan(hass, "sensor", "czas_pracy", entry)
+    assert praca.state == "7384"
+    assert praca.attributes["device_class"] == "duration" and praca.attributes["unit_of_measurement"] == "s"
 
     # Bez odczytu czujnika przy ekranie (-128) – niedostępny; kolejny stan co minutę odświeża
-    modul.status = {"chip_temp": 47.0, "ekran": {"temp_czujnik": -128}}
+    modul.status = {"chip_temp": 47.0, "uptime": 12, "ekran": {"temp_czujnik": -128}}
     await modul.wyslij({"typ": "stan", "wersja": "v0.1.2", "rssi": -51})
     await hass.async_block_till_done()
     _, uklad = await _stan(hass, "sensor", "temp_uklad", entry)
     _, ekran = await _stan(hass, "sensor", "temp_ekran", entry)
     assert uklad.state == "47.0" and ekran.state == "unavailable"
+    _, praca = await _stan(hass, "sensor", "czas_pracy", entry)
+    assert praca.state == "12"   # po restarcie modułu od zera
 
     eid, przycisk = await _stan(hass, "button", "restart", entry)
     assert przycisk.attributes["device_class"] == "restart"

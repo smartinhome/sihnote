@@ -85,6 +85,9 @@
       }
     },
     "sensor": {
+      "czas_pracy": {
+        "name": "Uptime"
+      },
       "temp_uklad": {
         "name": "Chip temperature"
       },

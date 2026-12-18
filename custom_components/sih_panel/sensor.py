@@ -1,9 +1,9 @@
-"""Czujniki modułu: siła sygnału Wi-Fi, temperatura układu i temperatura przy ekranie."""
+"""Czujniki modułu: sygnał Wi-Fi, temperatura układu i przy ekranie, czas pracy."""
 
 from __future__ import annotations
 
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorStateClass
-from homeassistant.const import SIGNAL_STRENGTH_DECIBELS_MILLIWATT, EntityCategory, UnitOfTemperature
+from homeassistant.const import SIGNAL_STRENGTH_DECIBELS_MILLIWATT, EntityCategory, UnitOfTemperature, UnitOfTime
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
@@ -17,7 +17,9 @@ async def async_setup_entry(
 ) -> None:
     if entry.runtime_data.klient:
         m = entry.runtime_data
-        async_add_entities([SygnalWifi(hass, m), TemperaturaUkladu(hass, m), TemperaturaEkranu(hass, m)])
+        async_add_entities(
+            [SygnalWifi(hass, m), TemperaturaUkladu(hass, m), TemperaturaEkranu(hass, m), CzasPracy(hass, m)]
+        )
 
 
 class SygnalWifi(SensorEntity):
@@ -87,3 +89,29 @@ class TemperaturaEkranu(_Temperatura):
     @property
     def native_value(self) -> int | None:
         return self._m.temp_ekran
+
+
+class CzasPracy(SensorEntity):
+    """Czas od ostatniego startu modułu; odczyt co minutę, po restarcie liczy się od zera."""
+
+    _attr_has_entity_name = True
+    _attr_translation_key = "czas_pracy"
+    _attr_device_class = SensorDeviceClass.DURATION
+    _attr_native_unit_of_measurement = UnitOfTime.SECONDS
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+
+    def __init__(self, hass: HomeAssistant, manager: PanelManager) -> None:
+        self._m = manager
+        self._attr_unique_id = f"{manager.entry.entry_id}_czas_pracy"
+        urzadzenie(self, hass, manager)
+
+    @property
+    def available(self) -> bool:
+        return self._m.online and self._m.czas_pracy is not None
+
+    @property
+    def native_value(self) -> int | None:
+        return self._m.czas_pracy
+
+    async def async_added_to_hass(self) -> None:
+        self.async_on_remove(self._m.add_stan_listener(self.async_write_ha_state))

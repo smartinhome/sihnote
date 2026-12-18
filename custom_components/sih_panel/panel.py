@@ -85,6 +85,7 @@ class PanelManager:
         self.online = False          # WebSocket zdarzeń z modułem otwarty
         self.rssi: int | None = None
         self.temp_uklad: float | None = None   # czujnik w krzemie ESP32-C3
+        self.czas_pracy: int | None = None     # sekundy od startu modułu
         self.temp_ekran: int | None = None     # czujnik sterownika e-papieru (odczyt przy odświeżeniu)
         self.pelne_co: int | None = None       # co tyle szybkich odświeżeń jedno pełne (ustawienie modułu)
         self._status_task: asyncio.Task | None = None
@@ -889,6 +890,8 @@ class PanelManager:
             return
         t = st.get("chip_temp")
         self.temp_uklad = round(float(t), 1) if isinstance(t, (int, float)) and -40 <= t <= 125 else None
+        up = st.get("uptime")
+        self.czas_pracy = int(up) if isinstance(up, (int, float)) and up >= 0 else None
         e = (st.get("ekran") or {}).get("temp_czujnik")
         self.temp_ekran = e if isinstance(e, int) and -40 <= e <= 85 else None   # -128 – jeszcze bez odczytu
         pc = (st.get("ekran") or {}).get("pelne_co")
