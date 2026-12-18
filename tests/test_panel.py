@@ -870,6 +870,17 @@ async def test_automatyczna_zmiana_strony(hass: HomeAssistant, modul, hass_stora
     await _zakoncz(hass, entry)
 
 
+@pytest.mark.parametrize(
+    ("sekundy", "opis"),
+    [(0, "0 s"), (59, "59 s"), (60, "1 min"), (3599, "59 min"), (3600, "1 h 0 min"),
+     (86399, "23 h 59 min"), (86400, "1 d 0 h 0 min"), (273600, "3 d 4 h 0 min")],
+)
+def test_opis_czasu_pracy(sekundy: int, opis: str) -> None:
+    from custom_components.sih_panel.sensor import opis_czasu
+
+    assert opis_czasu(sekundy) == opis
+
+
 async def test_temperatury_i_restart(hass: HomeAssistant, modul) -> None:
     await _dane_ha(hass)
     entry = _wpis()
@@ -882,8 +893,7 @@ async def test_temperatury_i_restart(hass: HomeAssistant, modul) -> None:
     assert uklad.state == "46.4" and uklad.attributes["unit_of_measurement"] == "°C"
     assert ekran.state == "25"
     _, praca = await _stan(hass, "sensor", "czas_pracy", entry)
-    assert praca.state == "7384"
-    assert praca.attributes["device_class"] == "duration" and praca.attributes["unit_of_measurement"] == "s"
+    assert praca.state == "2 h 3 min" and "unit_of_measurement" not in praca.attributes
 
     # Bez odczytu czujnika przy ekranie (-128) – niedostępny; kolejny stan co minutę odświeża
     modul.status = {"chip_temp": 47.0, "uptime": 12, "ekran": {"temp_czujnik": -128}}
@@ -893,7 +903,7 @@ async def test_temperatury_i_restart(hass: HomeAssistant, modul) -> None:
     _, ekran = await _stan(hass, "sensor", "temp_ekran", entry)
     assert uklad.state == "47.0" and ekran.state == "unavailable"
     _, praca = await _stan(hass, "sensor", "czas_pracy", entry)
-    assert praca.state == "12"   # po restarcie modułu od zera
+    assert praca.state == "12 s"   # po restarcie modułu od zera
 
     eid, przycisk = await _stan(hass, "button", "restart", entry)
     assert przycisk.attributes["device_class"] == "restart"
