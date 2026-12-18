@@ -56,7 +56,7 @@ jobs:
 
       - name: Opis wydania z listy zmian
         # To, co widać w oknie aktualizacji (Marketplace i encja aktualizacji modułu):
-        # tylko tematy commitów od poprzedniego wydania (opis plików jest w README). Wydanie stabilne liczy od poprzedniego
+        # tylko tematy commitów od poprzedniego wydania. Wydanie stabilne liczy od poprzedniego
         # stabilnego (pomija bety), beta – od poprzedniego taga.
         if: github.ref_type == 'tag'
         run: |
