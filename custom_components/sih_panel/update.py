@@ -11,10 +11,11 @@ import logging
 from typing import Any
 
 from homeassistant.components.update import UpdateDeviceClass, UpdateEntity, UpdateEntityFeature
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import CoreState, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from . import SihPanelConfigEntry
@@ -23,6 +24,7 @@ from .const import CONF_BETA, DOMAIN
 from .encja import urzadzenie
 from .klient import BladModulu
 from .panel import PanelManager
+from .rynek import async_zgraj_marketplace
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -42,6 +44,21 @@ async def async_setup_entry(
     if not m.klient:
         return
     async_add_entities([FirmwareModulu(koordynator, m)])
+
+    # Marketplace sam sprawdza repozytoria z linku co 48 h – po każdym pobraniu listy wydań mówimy mu o nowym
+    blokada = asyncio.Lock()
+
+    async def _zgraj() -> None:
+        async with blokada:
+            await async_zgraj_marketplace(hass, koordynator.data, True if entry.options.get(CONF_BETA) else None)
+
+    @callback
+    def _marketplace(*_: Any) -> None:
+        if hass.state is CoreState.running and koordynator.data:   # wcześniej Marketplace może się jeszcze ładować
+            entry.async_create_background_task(hass, _zgraj(), f"{DOMAIN} marketplace")
+
+    entry.async_on_unload(koordynator.async_add_listener(_marketplace))
+    entry.async_on_unload(async_at_started(hass, _marketplace))
     # Lista wydań w tle – start HA nie czeka na GitHub
     entry.async_create_background_task(hass, koordynator.async_refresh(), f"{DOMAIN} wydania")
 

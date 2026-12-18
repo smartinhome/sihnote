@@ -48,7 +48,7 @@
         },
         "description": "Domyślne źródła danych dla elementów Pogoda i Lista zadań. Strony układasz w edytorze: pasek boczny → SIH Note.",
         "data_description": {
-          "beta": "Proponuj w Home Assistant także wersje testowe (beta) firmware modułu i integracji."
+          "beta": "Proponuj w Ustawienia → Aktualizacje także wersje testowe (beta) firmware modułu i integracji. Dla integracji ustawia też przełącznik Pre-release w Marketplace."
         }
       }
     }

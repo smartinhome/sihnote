@@ -48,7 +48,7 @@
         },
         "description": "Default data sources for the Weather and To-do elements. Pages are designed in the editor: sidebar → SIH Note.",
         "data_description": {
-          "beta": "Also offer test (beta) versions of the module firmware and the integration in Home Assistant."
+          "beta": "Also offer test (beta) versions of the module firmware and the integration under Settings → Updates. For the integration this also sets the Pre-release switch in the Marketplace."
         }
       }
     }

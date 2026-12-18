@@ -5,7 +5,8 @@ from __future__ import annotations
 import asyncio
 from datetime import timedelta
 from ipaddress import ip_address
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
 
 import pytest
 
@@ -29,7 +30,9 @@ from custom_components.sih_panel.const import (
     DOMAIN,
     EVENT_BUTTON,
 )
+from custom_components.sih_panel.aktualizacje import Wydania
 from custom_components.sih_panel.klient import BladModulu, KlientNote, ZlyKlucz
+from custom_components.sih_panel.rynek import async_zgraj_marketplace
 
 WEATHER = "weather.forecast_dom"
 TODO = "todo.lista_zakupow"
@@ -515,6 +518,77 @@ def test_porownanie_wersji() -> None:
 async def _stan(hass: HomeAssistant, domena: str, klucz: str, entry) -> tuple[str, object]:
     eid = er.async_get(hass).async_get_entity_id(domena, DOMAIN, f"{entry.entry_id}_{klucz}")
     return eid, hass.states.get(eid)
+
+
+async def test_bety_integracji_w_marketplace(hass: HomeAssistant, modul) -> None:
+    """Na prawdziwych klasach Marketplace – udawany jest tylko GitHub."""
+    from homeassistant.components.marketplace.base import MarketplaceManager
+    from homeassistant.components.marketplace.enums import RepositoryCategory
+    from homeassistant.components.marketplace.repositories.integration import IntegrationRepository
+    from homeassistant.components.marketplace.switch import RepositoryPreReleaseSwitchEntity
+    from homeassistant.components.marketplace.update import RepositoryUpdateEntity
+
+    await _dane_ha(hass)
+    sklep = MockConfigEntry(domain="marketplace", state=config_entries.ConfigEntryState.LOADED)
+    sklep.add_to_hass(hass)
+    hass.data["lovelace"] = SimpleNamespace(resource_mode="storage")
+    rynek = sklep.runtime_data = MarketplaceManager(hass, sklep)
+    rynek.enable_category(RepositoryCategory.INTEGRATION)
+    repo = IntegrationRepository(rynek, "smartinhome/sihnote")
+    repo.data.id, repo.data.installed = "123", True
+    repo.data.installed_version = repo.data.last_version = "v0.1.0"
+    rynek.repositories.register(repo)
+    bety = RepositoryPreReleaseSwitchEntity(rynek, repo)
+    nowa = RepositoryUpdateEntity(rynek, repo)
+    odswiezenia = []
+
+    async def wydania_github(prerelease=False, returnlimit=5):
+        return [
+            SimpleNamespace(tag_name=w["tag_name"], prerelease=w["prerelease"], draft=False)
+            for w in WYDANIA if not w.get("draft")
+        ]
+
+    async def odswiez(ignore_issues=False, force=False):
+        odswiezenia.append(force)
+        await repo._async_update_releases()
+
+    with (
+        patch.object(repo, "get_releases", wydania_github),
+        patch.object(repo, "update_repository", odswiez),
+        patch.object(rynek.data, "async_write", AsyncMock()) as zapis,
+    ):
+        # Opcja wyłączona: Marketplace dowiaduje się o nowej stabilnej, wybór bet zostaje po stronie użytkownika
+        entry = _wpis()
+        await _uruchom(hass, entry)
+        await hass.async_block_till_done(wait_background_tasks=False)
+        await asyncio.sleep(0)
+        assert not bety.is_on and nowa.latest_version == "v0.1.1"
+        assert odswiezenia == [True] and zapis.await_count == 1
+
+        # „Sprawdź aktualizacje” bez nowości nie odpytuje GitHuba drugi raz
+        eid, _ = await _stan(hass, "update", "firmware", entry)
+        assert eid
+        await async_zgraj_marketplace(hass, Wydania([]), None)
+        assert len(odswiezenia) == 1
+
+        # Opcja włączona: beta integracji w Aktualizacjach
+        hass.config_entries.async_update_entry(entry, options={**entry.options, "beta": True})
+        await hass.async_block_till_done()
+        await asyncio.sleep(0)
+        assert bety.is_on and nowa.latest_version == "v0.2.0-beta1"
+        assert len(odswiezenia) == 2
+
+        # Opcja wyłączona: wraca do stabilnych
+        hass.config_entries.async_update_entry(entry, options={**entry.options, "beta": False})
+        await hass.async_block_till_done()
+        await asyncio.sleep(0)
+        assert not bety.is_on and nowa.latest_version == "v0.1.1"
+
+    # Inna wersja Marketplace (brak oczekiwanych pól) nie psuje integracji
+    sklep.runtime_data = SimpleNamespace()
+    await async_zgraj_marketplace(hass, None, True)
+    sklep.mock_state(hass, config_entries.ConfigEntryState.NOT_LOADED)
+    await _zakoncz(hass, entry)
 
 
 async def test_aktualizacja_firmware(hass: HomeAssistant, modul) -> None:

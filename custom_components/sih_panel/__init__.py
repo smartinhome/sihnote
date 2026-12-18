@@ -23,6 +23,7 @@ from homeassistant.helpers import config_validation as cv, issue_registry as ir
 from homeassistant.helpers.typing import ConfigType
 
 from .const import (
+    CONF_BETA,
     DOMAIN,
     NAZWA,
     SERVICE_NEXT_PAGE,
@@ -33,6 +34,7 @@ from .const import (
 from . import websocket
 from .fonts import async_ensure_fonts
 from .panel import PanelManager
+from .rynek import async_zgraj_marketplace
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -141,11 +143,17 @@ async def async_setup_entry(hass: HomeAssistant, entry: SihPanelConfigEntry) -> 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     await manager.async_start()
     entry.async_on_unload(manager.async_stop)
+    manager.beta = bool(entry.options.get(CONF_BETA))
     entry.async_on_unload(entry.add_update_listener(_async_reload))
     return True
 
 
 async def _async_reload(hass: HomeAssistant, entry: SihPanelConfigEntry) -> None:
+    # Wyłączenie bet w opcjach wyłącza je też w Marketplace (włączenie robi platforma update)
+    if entry.runtime_data.beta and not any(
+        e.options.get(CONF_BETA) for e in hass.config_entries.async_loaded_entries(DOMAIN)
+    ):
+        await async_zgraj_marketplace(hass, beta=False)
     await hass.config_entries.async_reload(entry.entry_id)
 
 

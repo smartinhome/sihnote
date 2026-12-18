@@ -90,6 +90,7 @@ class PanelManager:
         self.pelne_co: int | None = None       # co tyle szybkich odświeżeń jedno pełne (ustawienie modułu)
         self._status_task: asyncio.Task | None = None
         self.wersja: str | None = None
+        self.beta = False            # opcja „także wersje beta” przy starcie wpisu (wykrycie zmiany)
         self.weather: str | None = opts.get(CONF_WEATHER)
         self.todo: str | None = opts.get(CONF_TODO) or None
         self.label: str = opts.get(CONF_LABEL) or ""
