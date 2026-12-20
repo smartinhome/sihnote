@@ -51,7 +51,9 @@ static const uint8_t LUT_SZARY[227] = {
 // (00 masa, 01 VSH1 – czerń, 10 VSL – biel), bity 5-0 czas w klatkach. Kolejność tablic:
 // VCOM, potem piksele wg bitów (RAM 0x26, RAM 0x24) = 11, 10, 01, 00; bajt 224 – częstotliwość.
 // Grupa 0: tylko zmienione piksele dostają pełne sterowanie (bez błysku całego ekranu).
-// Grupa 1: krótkie podtrzymanie wszystkich pikseli, żeby tło nie szarzało.
+// Grupa 1: krótkie dociśnięcie zmienionych pikseli i niezmienionej czerni – bez niego stary tekst
+// jaśnieje i jest bledszy od świeżo narysowanego. Niezmienione białe tło ma masę przez cały
+// przebieg: podtrzymywanie go co odświeżenie zostawiało z czasem szare tło.
 #define LUT_BAJTY   227
 #define VS_CZERN    0x40
 #define VS_BIEL     0x80
@@ -70,7 +72,7 @@ static int8_t s_temp_podstawa = -128;   // odczyt, od którego liczony jest prze
 
 static void lut_szybki(uint8_t klatki) {
     static const uint8_t zmiana[5]  = { 0, 0, VS_CZERN, VS_BIEL, 0 };
-    static const uint8_t podtrz[5]  = { 0, VS_BIEL, VS_CZERN, VS_BIEL, VS_CZERN };
+    static const uint8_t podtrz[5]  = { 0, 0, VS_CZERN, VS_BIEL, VS_CZERN };
     uint8_t t1 = klatki ? klatki : 15;
     if (t1 > 63) t1 = 63;
     uint8_t t2 = t1 / 4 + 1;
