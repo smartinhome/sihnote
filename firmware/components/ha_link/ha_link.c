@@ -306,6 +306,7 @@ static esp_err_t h_ekran(httpd_req_t *req) {
     const cJSON *gx = cJSON_GetObjectItem(j, "pelne_gx");
     const cJSON *pm = cJSON_GetObjectItem(j, "przerwij_ms");
     const cJSON *pb = cJSON_GetObjectItem(j, "pelne_biel");
+    const cJSON *x2 = cJSON_GetObjectItem(j, "szybkie_x2");
     const cJSON *pp = cJSON_GetObjectItem(j, "przycisk_podwojny");
     esp_err_t r;
     if (cJSON_IsBool(pp)) {
@@ -315,11 +316,12 @@ static esp_err_t h_ekran(httpd_req_t *req) {
         nvs_config_save(&c);
     }
     if (cJSON_IsNumber(v) || cJSON_IsBool(pr) || cJSON_IsBool(rz) || cJSON_IsNumber(tp) || cJSON_IsNumber(pc) || cJSON_IsBool(sn) || cJSON_IsBool(ro) || cJSON_IsBool(po) || cJSON_IsNumber(kl) ||
-        cJSON_IsBool(wo) || cJSON_IsNumber(wm) || cJSON_IsBool(gx) || cJSON_IsNumber(pm) || cJSON_IsBool(pb)) {
+        cJSON_IsBool(wo) || cJSON_IsNumber(wm) || cJSON_IsBool(gx) || cJSON_IsNumber(pm) || cJSON_IsBool(pb) || cJSON_IsBool(x2)) {
         sih_config_t c = nvs_config_get();
         if (cJSON_IsNumber(v)) {
             // 0 = fabryczny z OTP; tabela VCOM z dokumentacji: 0x08 (-0,2 V) … 0x78 (-3,0 V)
-            if (v->valueint < 0 || v->valueint > 0x78 || (v->valueint > 0 && v->valueint < 0x08)) {
+            // co 0,1 V = co 4; inne wartości są w dokumentacji niedozwolone
+            if (v->valueint < 0 || v->valueint > 0x78 || v->valueint == 4 || v->valueint % 4) {
                 cJSON_Delete(j);
                 return blad(req, "400 Bad Request", "VCOM poza zakresem panelu");
             }
@@ -346,6 +348,7 @@ static esp_err_t h_ekran(httpd_req_t *req) {
         if (cJSON_IsBool(gx)) c.epd_pelne_gx = cJSON_IsTrue(gx);
         if (cJSON_IsNumber(pm)) c.epd_przerwij_ms = (uint16_t)pm->valueint;
         if (cJSON_IsBool(pb)) c.epd_pelne_1etap = !cJSON_IsTrue(pb);
+        if (cJSON_IsBool(x2)) c.epd_szybkie_x2 = cJSON_IsTrue(x2);
         nvs_config_save(&c);
         if (cJSON_IsBool(wo) || cJSON_IsNumber(wm)) wifi_manager_radio();
         ekran_panel(&(epd_ustawienia_t){ .vcom = c.epd_vcom, .producent = c.epd_producent,
@@ -353,7 +356,8 @@ static esp_err_t h_ekran(httpd_req_t *req) {
                                          .sen = c.epd_sen, .eopt_otp = c.epd_eopt_otp,
                                          .przebieg_otp = c.epd_przebieg_otp, .klatki = c.epd_klatki,
                                          .pelne_gx = c.epd_pelne_gx, .przerwij_ms = c.epd_przerwij_ms,
-                                         .pelne_1etap = c.epd_pelne_1etap },
+                                         .pelne_1etap = c.epd_pelne_1etap,
+                                         .szybkie_x2 = c.epd_szybkie_x2 },
                     c.epd_pelne_co, true);
         r = json(req, NULL, "{\"ok\":true}");
     } else if (cJSON_IsBool(pp)) {

@@ -24,6 +24,7 @@ typedef struct {
     bool    pelne_gx;    // pełne odświeżenie jak GxEPD2 / waveshare: temperatura 0x1A = 0x6E
     bool    pelne_1etap; // pełne po staremu: obraz od razu przebiegiem pełnym (false = biel, potem obraz szybkim)
     uint16_t przerwij_ms;// test: przerwij pełne odświeżenie resetem kontrolera po tylu ms (0 = nie)
+    bool    szybkie_x2;  // szybkie: wyświetl obraz dwa razy (usuwa cień poprzedniej treści)
 } epd_ustawienia_t;
 // Działa od następnego odświeżenia.
 void epd_ustaw(const epd_ustawienia_t *u);
@@ -32,6 +33,8 @@ void epd_ustaw(const epd_ustawienia_t *u);
 bool epd_pelne(const uint8_t *nowy, bool obrot);
 // Czas trwania wyświetlania przy ostatnim pełnym odświeżeniu bez przerywania (ms, 0 = brak pomiaru)
 uint32_t epd_czas_pelnego(void);
+// Jak wyżej, dla jednego przebiegu ostatniego szybkiego odświeżenia
+uint32_t epd_czas_szybkiego(void);
 // Ostatni odczyt czujnika panelu i temperatura, dla której wybrano przebieg (°C, -128 = brak)
 int epd_temp_czujnik(void);
 int epd_temp_przebieg(void);

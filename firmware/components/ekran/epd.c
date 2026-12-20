@@ -56,10 +56,14 @@ static const uint8_t LUT_SZARY[227] = {
 #define VS_CZERN    0x40
 #define VS_BIEL     0x80
 static uint8_t s_lut[LUT_BAJTY];
-static uint32_t s_czas_pelnego;
-static int8_t s_temp_czujnik = -128;    // ostatni odczyt czujnika panelu (°C), -128 = brak
+static uint32_t s_czas_pelnego;         // ms wyświetlania przy ostatnim pełnym bez przerywania
+static uint32_t s_czas_szybkiego;       // ms wyświetlania przy ostatnim szybkim (jeden przebieg)
+static int8_t s_temp_czujnik = -128;    // ostatni wiarygodny odczyt czujnika panelu (°C), -128 = brak
 static int8_t s_temp_przebieg = -128;   // temperatura, dla której wybrano ostatni przebieg
-#define TEMP_PRZESUNIECIE 15            // przy temperaturze z czujnika: przebieg jak dla +15 °C         // ms wyświetlania przy ostatnim pełnym bez przerywania
+static int8_t s_temp_podstawa = -128;   // odczyt, od którego liczony jest przebieg (z histerezą)
+#define TEMP_PRZESUNIECIE 15            // przy temperaturze z czujnika: przebieg jak dla +15 °C
+#define TEMP_DOMYSLNA     22            // gdy czujnika nie udało się odczytać ani razu
+#define TEMP_HISTEREZA    2             // zmiana czujnika o mniej niż tyle °C nie zmienia przebiegu
 
 static void lut_szybki(uint8_t klatki) {
     static const uint8_t zmiana[5]  = { 0, 0, VS_CZERN, VS_BIEL, 0 };
@@ -107,6 +111,16 @@ static void dane(const uint8_t *d, size_t n) {
 
 #define KD(c, ...) do { static const uint8_t _d[] = { __VA_ARGS__ }; komenda(c); dane(_d, sizeof(_d)); } while (0)
 
+// Przerwa co najmniej ms. Tyknięcie systemu to 10 ms, a vTaskDelay(1) potrafi wrócić od razu
+// (bieżące tyknięcie właśnie się kończy), więc zawsze jedno tyknięcie więcej.
+static void pauza(uint32_t ms) { vTaskDelay(pdMS_TO_TICKS(ms) + 1); }
+
+// Po komendzie uruchamiającej pracę kontrolera BUSY nie musi być wysoki od razu. Bez tego
+// czekaj() mogłoby wrócić przed startem, a następne komendy (np. temperatura) by przepadły.
+static void czekaj_na_start(void) {
+    for (int i = 0; i < 200 && !gpio_get_level(s_p.busy); i++) esp_rom_delay_us(10);
+}
+
 // BUSY w stanie wysokim = sterownik pracuje
 static bool czekaj(uint32_t ms) {
     int64_t t0 = esp_timer_get_time();
@@ -115,7 +129,7 @@ static bool czekaj(uint32_t ms) {
             ESP_LOGW(TAG, "BUSY nie zwolniony po %u ms", (unsigned)ms);
             return false;
         }
-        vTaskDelay(pdMS_TO_TICKS(5));
+        vTaskDelay(1);      // pdMS_TO_TICKS(5) przy 100 Hz to 0 – pętla zajmowałaby cały procesor
     }
     return true;
 }
@@ -134,6 +148,7 @@ static void spi_start(void) {
 
 void epd_init(const epd_piny_t *piny) {
     s_p = *piny;
+    esp_log_level_set("gpio", ESP_LOG_WARN);    // odczyt temperatury przełącza piny przy każdym odświeżeniu
     gpio_config_t out = { .pin_bit_mask = (1ULL << s_p.dc) | (1ULL << s_p.rst), .mode = GPIO_MODE_OUTPUT };
     gpio_config(&out);
     gpio_config_t in = { .pin_bit_mask = 1ULL << s_p.busy, .mode = GPIO_MODE_INPUT };
@@ -144,8 +159,8 @@ void epd_init(const epd_piny_t *piny) {
 
 // Odczyt rejestru temperatury (0x1B). Kontroler oddaje dane tą samą linią SDA (u nas MOSI),
 // a odczyt wymaga zegara do 2,5 MHz i CS niskiego przez komendę i dane – dlatego SPI na chwilę
-// zwalniamy i odczyt robimy programowo, potem SPI wraca. Zwraca °C albo -128 przy błędzie.
-static int8_t temp_odczyt(void) {
+// zwalniamy i odczyt robimy programowo, potem SPI wraca. Wynik to surowy bajt (°C ze znakiem).
+static uint8_t temp_rejestr(void) {
     spi_bus_remove_device(s_spi);
     spi_bus_free(SPI2_HOST);
     gpio_config_t wy = { .pin_bit_mask = (1ULL << s_p.cs) | (1ULL << s_p.clk) | (1ULL << s_p.mosi),
@@ -168,22 +183,33 @@ static int8_t temp_odczyt(void) {
     gpio_config(&we);
     gpio_set_level(s_p.dc, 1);
     esp_rom_delay_us(2);
-    uint16_t v = 0;
-    for (int i = 0; i < 16; i++) {                  // dane wystawiane na zboczu opadającym
+    uint8_t v = 0;
+    for (int i = 0; i < 8; i++) {                   // dane wystawiane na zboczu opadającym
         gpio_set_level(s_p.clk, 1);
         esp_rom_delay_us(2);
-        v = (uint16_t)((v << 1) | (gpio_get_level(s_p.mosi) & 1));
+        v = (uint8_t)((v << 1) | (gpio_get_level(s_p.mosi) & 1));
         gpio_set_level(s_p.clk, 0);
         esp_rom_delay_us(2);
     }
     gpio_set_level(s_p.cs, 1);
     spi_start();
-    int t = (int8_t)(v >> 8);                       // A[11:4] = pełne stopnie, ze znakiem
-    if (t < -20 || t > 70) {
-        ESP_LOGW(TAG, "Czujnik panelu: niewiarygodny odczyt 0x%04X", v);
-        return -128;
+    return v;
+}
+
+// Temperatura z czujnika panelu: dwa kolejne zgodne odczyty. Same zera i same jedynki to
+// zwykle linia bez danych, a nie 0 °C i -1 °C. Zwraca -128, gdy odczyt się nie udał.
+static int8_t temp_odczyt(void) {
+    int poprzedni = -128;
+    uint8_t v = 0;
+    for (int i = 0; i < 5; i++) {
+        v = temp_rejestr();
+        int t = (int8_t)v;
+        if (v == 0x00 || v == 0xFF || t < -20 || t > 70) { poprzedni = -128; continue; }
+        if (poprzedni != -128 && abs(t - poprzedni) <= 1) return (int8_t)t;
+        poprzedni = t;
     }
-    return (int8_t)t;
+    ESP_LOGW(TAG, "Czujnik panelu: niewiarygodny odczyt 0x%02X", v);
+    return -128;
 }
 
 void epd_ustaw(const epd_ustawienia_t *u) {
@@ -195,6 +221,7 @@ void epd_ustaw(const epd_ustawienia_t *u) {
     ESP_LOGI(TAG, "Koniec przebiegu (EOPT): %s", u->eopt_otp ? "z OTP" : "0x22 – rozładowanie pikseli");
     if (u->przebieg_otp) ESP_LOGI(TAG, "Szybkie odświeżanie: przebieg fabryczny z OTP");
     else ESP_LOGI(TAG, "Szybkie odświeżanie: własny przebieg, %u klatek", u->klatki ? u->klatki : 15);
+    if (u->szybkie_x2) ESP_LOGI(TAG, "Szybkie odświeżanie: podwójne");
     ESP_LOGI(TAG, "Pełne odświeżenie: %s", u->pelne_1etap ? "obraz od razu przebiegiem pełnym"
                                                          : "biel przebiegiem pełnym, potem obraz szybkim");
     if (u->pelne_gx) ESP_LOGI(TAG, "Pełne odświeżenie: temperatura 0x6E jak GxEPD2");
@@ -206,11 +233,12 @@ void epd_ustaw(const epd_ustawienia_t *u) {
 // (reset programowy ładuje też VCOM z pamięci OTP panelu)
 static void start(void) {
     gpio_set_level(s_p.rst, 0);
-    vTaskDelay(pdMS_TO_TICKS(10));
+    pauza(10);
     gpio_set_level(s_p.rst, 1);
-    vTaskDelay(pdMS_TO_TICKS(10));
+    pauza(10);
     czekaj(2000);
     komenda(0x12);                  // reset programowy
+    pauza(10);                      // dokumentacja SSD1683, rozdz. 9.1: 10 ms po resecie
     czekaj(2000);
     if (s_u.producent) {
         // Dokumentacja E042A87, rozdz. 14.1 „Normal Operation Flow”, wartości z tabeli komend
@@ -270,6 +298,7 @@ static void sekwencja(uint8_t s) {
     komenda(0x22);
     dane(&s, 1);
     komenda(0x20);
+    czekaj_na_start();
 }
 
 // Przebieg z pamięci OTP panelu w dwóch krokach (jak w przykładach producenta):
@@ -278,32 +307,41 @@ static void sekwencja(uint8_t s) {
 // 2) samo wyświetlenie bez ponownego wczytywania.
 // tryb2 = przebieg szybki (tryb 2), inaczej pełny (tryb 1). lut = własna tablica wpisywana
 // w miejsce wczytanej (napięcia zostają fabryczne), NULL = przebieg z OTP.
-static bool odswiez_otp(bool tryb2, const uint8_t *lut, const char *opis) {
+// razy = ile razy wyświetlić ten sam obraz tym samym przebiegiem (2 = domywa ślady poprzedniego).
+static bool odswiez_otp(bool tryb2, const uint8_t *lut, int razy, const char *opis) {
     int64_t t0 = esp_timer_get_time();
     sekwencja(tryb2 ? 0xB9 : 0xB1);         // zegar, temperatura z czujnika, przebieg, wyłącz zegar
     bool ok = czekaj(2000);
     // Pełne jak GxEPD2 i sterownik waveshare w ESPHome: 0x1A 0x6E wybiera z OTP przebieg,
     // który w nowszych panelach GDEY042T81 daje czystą biel (forum Arduino, ZinggJM, 2024)
     uint8_t temp = (!tryb2 && s_u.pelne_gx) ? 0x6E : s_u.temp;
+    int8_t czujnik = temp_odczyt();         // także przy stałej temperaturze – do podglądu
+    if (czujnik != -128) s_temp_czujnik = czujnik;
     if (!temp) {
         // Temperatura z czujnika: przebieg jak dla temperatury wyższej o TEMP_PRZESUNIECIE –
-        // krótszy i łagodniejszy, mniej szumów na bieli, a nadal podąża za otoczeniem
-        s_temp_czujnik = temp_odczyt();
-        if (s_temp_czujnik != -128) {
-            int t = s_temp_czujnik + TEMP_PRZESUNIECIE;
-            if (t < 1) t = 1;
-            if (t > 60) t = 60;
-            temp = (uint8_t)t;
-        }
+        // krótszy i łagodniejszy, mniej szumów na bieli, a nadal podąża za otoczeniem.
+        // Nieudany odczyt: ostatni dobry wynik. Bez tego zostałby przebieg dla temperatury
+        // bez przesunięcia – dłuższy, po którym tło szarzeje. Histereza: wahania o 1 °C na
+        // granicy zakresów w OTP nie przełączają przebiegu co odświeżenie.
+        if (s_temp_czujnik != -128 &&
+            (s_temp_podstawa == -128 || abs(s_temp_czujnik - s_temp_podstawa) >= TEMP_HISTEREZA))
+            s_temp_podstawa = s_temp_czujnik;
+        int t = (s_temp_podstawa != -128 ? s_temp_podstawa : TEMP_DOMYSLNA) + TEMP_PRZESUNIECIE;
+        if (t < 1) t = 1;
+        if (t > 60) t = 60;
+        temp = (uint8_t)t;
     }
-    s_temp_przebieg = temp ? (int8_t)(temp > 127 ? 127 : temp) : s_temp_czujnik;
-    if (temp) {
-        // Stała temperatura: przebieg dobrany do niej (niższa = dłuższy, mocniejszy)
-        uint8_t t[2] = { temp, 0x00 };
+    s_temp_przebieg = (int8_t)temp;
+    // Temperatura idzie do kontrolera przy każdym odświeżeniu (reset ją kasuje), a potem
+    // wczytywany jest przebieg dla niej. Odczyt zwrotny sprawdza, czy zapis się przyjął.
+    for (int proba = 0; proba < 2; proba++) {
         komenda(0x1A);
-        dane(t, 2);
+        dane(&temp, 1);
         sekwencja(tryb2 ? 0x99 : 0x91);     // przebieg bez odczytu czujnika
         ok = czekaj(2000) && ok;
+        uint8_t v = temp_rejestr();
+        if (v == temp) break;
+        ESP_LOGW(TAG, "Temperatura przebiegu: zapisano %u, odczytano %u", temp, v);
     }
     if (s_u.vcom) {
         uint8_t v = s_u.vcom;
@@ -318,8 +356,8 @@ static bool odswiez_otp(bool tryb2, const uint8_t *lut, const char *opis) {
         komenda(0x32);
         dane(lut, LUT_BAJTY);
     }
-    sekwencja(tryb2 ? 0xCF : 0xC7);         // napięcia, wyświetl, wyłącz napięcia i zegar
     int64_t t_wysw = esp_timer_get_time();
+    sekwencja(tryb2 ? 0xCF : 0xC7);         // napięcia, wyświetl, wyłącz napięcia i zegar
     if (!tryb2 && s_u.przerwij_ms) {
         // TEST: to samo co wyjęcie wtyczki w trakcie odświeżenia. Reset kontrolera zatrzymuje
         // przetwornicę i przebieg, piksele zostają takie, jakie są w tej chwili. RST zostaje
@@ -335,11 +373,21 @@ static bool odswiez_otp(bool tryb2, const uint8_t *lut, const char *opis) {
         ESP_LOGW(TAG, "%s: skończyło się przed %u ms – nie było czego przerywać", opis, s_u.przerwij_ms);
     } else {
         ok = czekaj(20000) && ok;
-        if (!tryb2 && ok) s_czas_pelnego = (uint32_t)((esp_timer_get_time() - t_wysw) / 1000);
+        uint32_t ms = (uint32_t)((esp_timer_get_time() - t_wysw) / 1000);
+        if (ok && tryb2) s_czas_szybkiego = ms;
+        if (ok && !tryb2) s_czas_pelnego = ms;
+        // Pamięć obrazu i przebieg zostają w kontrolerze – wystarczy wyświetlić jeszcze raz
+        for (int i = 1; i < razy && ok; i++) {
+            sekwencja(tryb2 ? 0xCF : 0xC7);
+            ok = czekaj(20000);
+        }
     }
     koniec();
-    ESP_LOGI(TAG, "%s: %s w %lld ms", opis, ok ? "gotowe" : "PRZERWANE",
-             (long long)((esp_timer_get_time() - t0) / 1000));
+    // Czas przebiegu zależy od zakresu temperatur wybranego w OTP – inny czas = inny przebieg
+    ESP_LOGI(TAG, "%s%s: %s w %lld ms (czujnik %d °C, przebieg dla %u °C: %lu ms)", opis,
+             razy > 1 ? " x2" : "", ok ? "gotowe" : "PRZERWANE",
+             (long long)((esp_timer_get_time() - t0) / 1000), s_temp_czujnik, temp,
+             (unsigned long)(tryb2 ? s_czas_szybkiego : s_czas_pelnego));
     return ok;
 }
 
@@ -362,6 +410,7 @@ static void ustawienia_1bit(bool czesciowe, bool roznicowe) {
 }
 
 uint32_t epd_czas_pelnego(void) { return s_czas_pelnego; }
+uint32_t epd_czas_szybkiego(void) { return s_czas_szybkiego; }
 int epd_temp_czujnik(void) { return s_temp_czujnik; }
 int epd_temp_przebieg(void) { return s_temp_przebieg; }
 
@@ -370,7 +419,7 @@ bool epd_pelne(const uint8_t *nowy, bool obrot) {
         ustawienia_1bit(false, false);
         pamiec(0x24, nowy, obrot);
         pamiec(0x26, nowy, obrot);
-        return odswiez_otp(false, NULL, "pełne");
+        return odswiez_otp(false, NULL, 1, "pełne");
     }
     // Dwa etapy (jak oxymesh, PR #8, i MeshCore): fabryczny przebieg pełny na części
     // egzemplarzy rysuje obraz szaro i zostawia ziarno na bieli, a przejścia przebiegu
@@ -381,15 +430,15 @@ bool epd_pelne(const uint8_t *nowy, bool obrot) {
     ustawienia_1bit(false, false);
     pamiec_biel(0x24);
     pamiec_biel(0x26);
-    bool ok = odswiez_otp(false, NULL, "pełne – biel");
+    bool ok = odswiez_otp(false, NULL, 1, "pełne – biel");
     if (s_u.przerwij_ms) return ok;         // test przerywania dotyczy samego pełnego przebiegu
     vTaskDelay(pdMS_TO_TICKS(100));
     ustawienia_1bit(true, s_u.roznicowe);
     if (s_u.roznicowe) pamiec_biel(0x26);
     else               pamiec(0x26, nowy, obrot);   // odwracana przez 0x21 0x80
     pamiec(0x24, nowy, obrot);
-    if (s_u.przebieg_otp) return odswiez_otp(true, NULL, "pełne – obraz (OTP)") && ok;
-    return odswiez_otp(true, s_lut, "pełne – obraz") && ok;
+    if (s_u.przebieg_otp) return odswiez_otp(true, NULL, 1, "pełne – obraz (OTP)") && ok;
+    return odswiez_otp(true, s_lut, 1, "pełne – obraz") && ok;
 }
 
 bool epd_czesciowe(const uint8_t *stary, const uint8_t *nowy, bool obrot) {
@@ -398,9 +447,11 @@ bool epd_czesciowe(const uint8_t *stary, const uint8_t *nowy, bool obrot) {
     // Z dociskiem: 0x26 = nowy obraz odwracany przez 0x21 – patrz ustawienia_1bit.
     pamiec(0x26, s_u.roznicowe ? stary : nowy, obrot);
     pamiec(0x24, nowy, obrot);
+    // Jeden krótki przebieg nie domywa czerni do bieli – po zmianie minuty widać cień starej cyfry
+    int razy = s_u.szybkie_x2 ? 2 : 1;
     if (s_u.przebieg_otp)
-        return odswiez_otp(true, NULL, s_u.roznicowe ? "szybkie różnicowe (OTP)" : "szybkie z dociskiem (OTP)");
-    return odswiez_otp(true, s_lut, s_u.roznicowe ? "szybkie różnicowe" : "szybkie z dociskiem");
+        return odswiez_otp(true, NULL, razy, s_u.roznicowe ? "szybkie różnicowe (OTP)" : "szybkie z dociskiem (OTP)");
+    return odswiez_otp(true, s_lut, razy, s_u.roznicowe ? "szybkie różnicowe" : "szybkie z dociskiem");
 }
 
 bool epd_szary(const uint8_t *plan0, const uint8_t *plan1, bool obrot) {
