@@ -327,7 +327,7 @@ static esp_err_t h_ekran(httpd_req_t *req) {
             }
             c.epd_vcom = (uint8_t)v->valueint;
         }
-        if ((cJSON_IsNumber(tp) && (tp->valueint < 0 || tp->valueint > 50)) ||
+        if ((cJSON_IsNumber(tp) && (tp->valueint < 0 || tp->valueint > 100)) ||
             (cJSON_IsNumber(pc) && (pc->valueint < 0 || pc->valueint > 200)) ||
             (cJSON_IsNumber(kl) && (kl->valueint < 0 || kl->valueint > 63)) ||
             (cJSON_IsNumber(dm) && (dm->valueint < 0 || dm->valueint > 63)) ||

@@ -65,6 +65,8 @@ static int8_t s_temp_podstawa = -128;   // odczyt, od którego liczony jest prze
 #define TEMP_PRZESUNIECIE 15            // przy temperaturze z czujnika: przebieg jak dla +15 °C
 #define TEMP_DOMYSLNA     22            // gdy czujnika nie udało się odczytać ani razu
 #define TEMP_HISTEREZA    2             // zmiana czujnika o mniej niż tyle °C nie zmienia przebiegu
+#define TEMP_PEWNA        50            // ten panel ma przebiegi do co najmniej 50 °C
+#define BRAK_PRZEBIEGU_MS 60            // krótsze „wyświetlenie” = kontroler nie znalazł przebiegu
 
 static void lut_szybki(uint8_t klatki) {
     static const uint8_t zmiana[5]  = { 0, 0, VS_CZERN, VS_BIEL, 0 };
@@ -346,51 +348,64 @@ static bool odswiez_otp(bool tryb2, const uint8_t *lut, const char *opis) {
         if (t > 60) t = 60;
         temp = (uint8_t)t;
     }
-    s_temp_przebieg = (int8_t)temp;
-    // Temperatura idzie do kontrolera przy każdym odświeżeniu (reset ją kasuje), a potem
-    // wczytywany jest przebieg dla niej. Odczyt zwrotny sprawdza, czy zapis się przyjął.
-    for (int proba = 0; proba < 2; proba++) {
-        komenda(0x1A);
-        dane(&temp, 1);
-        sekwencja(tryb2 ? 0x99 : 0x91);     // przebieg bez odczytu czujnika
-        ok = czekaj(2000) && ok;
-        uint8_t v = temp_rejestr();
-        if (v == temp) break;
-        ESP_LOGW(TAG, "Temperatura przebiegu: zapisano %u, odczytano %u", temp, v);
-    }
-    if (s_u.vcom) {
-        uint8_t v = s_u.vcom;
-        komenda(0x2C);
-        dane(&v, 1);
-    }
-    // EOPT – zakończenie przebiegu. Dokumentacja SSD1683 (komenda 0x3F): „Set this byte to 22h”:
-    // 2 ramki rozładowują piksele, potem VCOM i wysokie napięcia. 0x07 (bywa w przebiegach
-    // szybkich) zostawia napięcie na pikselach i pływający VCOM – obraz po chwili szarzeje.
-    if (!s_u.eopt_otp) KD(0x3F, 0x22);
-    if (lut) {
-        komenda(0x32);
-        dane(lut, LUT_BAJTY);
-    }
-    int64_t t_wysw = esp_timer_get_time();
-    sekwencja(tryb2 ? 0xCF : 0xC7);         // napięcia, wyświetl, wyłącz napięcia i zegar
-    if (!tryb2 && s_u.przerwij_ms) {
-        // TEST: to samo co wyjęcie wtyczki w trakcie odświeżenia. Reset kontrolera zatrzymuje
-        // przetwornicę i przebieg, piksele zostają takie, jakie są w tej chwili. RST zostaje
-        // w stanie niskim aż do następnego odświeżenia (start() i tak robi reset).
-        while (gpio_get_level(s_p.busy) &&
-               esp_timer_get_time() - t_wysw < (int64_t)s_u.przerwij_ms * 1000)
-            vTaskDelay(1);
-        if (gpio_get_level(s_p.busy)) {
-            gpio_set_level(s_p.rst, 0);
-            ESP_LOGW(TAG, "%s: przerwane resetem po %u ms", opis, s_u.przerwij_ms);
-            return ok;
+    uint32_t ms = 0;
+    for (int proba = 0; ; proba++) {
+        s_temp_przebieg = (int8_t)(temp > 127 ? 127 : temp);
+        // Temperatura idzie do kontrolera przy każdym odświeżeniu (reset ją kasuje), a potem
+        // wczytywany jest przebieg dla niej. Odczyt zwrotny sprawdza, czy zapis się przyjął.
+        for (int zapis = 0; zapis < 2; zapis++) {
+            komenda(0x1A);
+            dane(&temp, 1);
+            sekwencja(tryb2 ? 0x99 : 0x91);     // przebieg bez odczytu czujnika
+            ok = czekaj(2000) && ok;
+            uint8_t v = temp_rejestr();
+            if (v == temp) break;
+            ESP_LOGW(TAG, "Temperatura przebiegu: zapisano %u, odczytano %u", temp, v);
         }
-        ESP_LOGW(TAG, "%s: skończyło się przed %u ms – nie było czego przerywać", opis, s_u.przerwij_ms);
-    } else {
+        if (s_u.vcom) {
+            uint8_t v = s_u.vcom;
+            komenda(0x2C);
+            dane(&v, 1);
+        }
+        // EOPT – zakończenie przebiegu. Dokumentacja SSD1683 (komenda 0x3F): „Set this byte to 22h”:
+        // 2 ramki rozładowują piksele, potem VCOM i wysokie napięcia. 0x07 (bywa w przebiegach
+        // szybkich) zostawia napięcie na pikselach i pływający VCOM – obraz po chwili szarzeje.
+        if (!s_u.eopt_otp) KD(0x3F, 0x22);
+        if (lut) {
+            komenda(0x32);
+            dane(lut, LUT_BAJTY);
+        }
+        int64_t t_wysw = esp_timer_get_time();
+        sekwencja(tryb2 ? 0xCF : 0xC7);         // napięcia, wyświetl, wyłącz napięcia i zegar
+        if (!tryb2 && s_u.przerwij_ms) {
+            // TEST: to samo co wyjęcie wtyczki w trakcie odświeżenia. Reset kontrolera zatrzymuje
+            // przetwornicę i przebieg, piksele zostają takie, jakie są w tej chwili. RST zostaje
+            // w stanie niskim aż do następnego odświeżenia (start() i tak robi reset).
+            while (gpio_get_level(s_p.busy) &&
+                   esp_timer_get_time() - t_wysw < (int64_t)s_u.przerwij_ms * 1000)
+                vTaskDelay(1);
+            if (gpio_get_level(s_p.busy)) {
+                gpio_set_level(s_p.rst, 0);
+                ESP_LOGW(TAG, "%s: przerwane resetem po %u ms", opis, s_u.przerwij_ms);
+                return ok;
+            }
+            ESP_LOGW(TAG, "%s: skończyło się przed %u ms – nie było czego przerywać", opis, s_u.przerwij_ms);
+            break;
+        }
         ok = czekaj(20000) && ok;
-        uint32_t ms = (uint32_t)((esp_timer_get_time() - t_wysw) / 1000);
+        ms = (uint32_t)((esp_timer_get_time() - t_wysw) / 1000);
+        // Dokumentacja SSD1683, rozdz. 6.9: gdy żaden zakres temperatur w OTP nie pasuje,
+        // ekran się nie odświeża. Bardzo wysoka temperatura może nie mieć przebiegu –
+        // wtedy jeszcze raz z przebiegiem dla 50 °C, który ten panel na pewno ma.
+        if (ok && !lut && ms < BRAK_PRZEBIEGU_MS && temp > TEMP_PEWNA && proba == 0) {
+            ESP_LOGW(TAG, "%s: panel nie ma przebiegu dla %u °C (%lu ms) – odświeżam przebiegiem dla %u °C",
+                     opis, temp, (unsigned long)ms, TEMP_PEWNA);
+            temp = TEMP_PEWNA;
+            continue;
+        }
         if (ok && tryb2) s_czas_szybkiego = ms;
         if (ok && !tryb2) s_czas_pelnego = ms;
+        break;
     }
     // Czas przebiegu zależy od zakresu temperatur wybranego w OTP – inny czas = inny przebieg
     ESP_LOGI(TAG, "%s: %s w %lld ms (czujnik %d °C, przebieg dla %u °C: %lu ms)", opis,
