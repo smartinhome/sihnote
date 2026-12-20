@@ -245,12 +245,12 @@ int ekran_json(char *buf, size_t cap) {
     int64_t temu = s_ostatnie_us ? (esp_timer_get_time() - s_ostatnie_us) / 1000000 : -1;
     return snprintf(buf, cap,
         "\"ekran\":{\"pelnych\":%d,\"szybkich\":%d,\"ostatnie\":%lld,\"szary\":%s,\"ha\":%s,\"obrot\":%s,"
-        "\"vcom\":%u,\"producent\":%s,\"roznicowe\":%s,\"temp\":%u,\"pelne_co\":%d,\"sen\":%s,\"rozladowanie\":%s,\"przebieg_otp\":%s,\"klatki\":%u,\"pelne_gx\":%s,\"pelne_biel\":%s,\"przerwij_ms\":%u,\"pelne_ms\":%lu,\"szybkie_x2\":%s,\"szybkie_ms\":%lu,\"temp_czujnik\":%d,\"temp_przebieg\":%d}",
+        "\"vcom\":%u,\"producent\":%s,\"roznicowe\":%s,\"temp\":%u,\"pelne_co\":%d,\"sen\":%s,\"rozladowanie\":%s,\"przebieg_otp\":%s,\"klatki\":%u,\"pelne_gx\":%s,\"pelne_biel\":%s,\"przerwij_ms\":%u,\"pelne_ms\":%lu,\"domywanie\":%u,\"szybkie_ms\":%lu,\"temp_czujnik\":%d,\"temp_przebieg\":%d}",
         s_pelnych, s_szybkich, (long long)temu, s_szary ? "true" : "false",
         s_obraz_ha ? "true" : "false", s_obrot ? "true" : "false",
         (unsigned)s_u.vcom, s_u.producent ? "true" : "false", s_u.roznicowe ? "true" : "false",
         (unsigned)s_u.temp, s_pelne_co, s_u.sen ? "true" : "false", s_u.eopt_otp ? "false" : "true",
         s_u.przebieg_otp ? "true" : "false", (unsigned)(s_u.klatki ? s_u.klatki : 15),
         s_u.pelne_gx ? "true" : "false", s_u.pelne_1etap ? "false" : "true", (unsigned)s_u.przerwij_ms, (unsigned long)epd_czas_pelnego(),
-        s_u.szybkie_x2 ? "true" : "false", (unsigned long)epd_czas_szybkiego(), epd_temp_czujnik(), epd_temp_przebieg());
+        (unsigned)s_u.domywanie, (unsigned long)epd_czas_szybkiego(), epd_temp_czujnik(), epd_temp_przebieg());
 }

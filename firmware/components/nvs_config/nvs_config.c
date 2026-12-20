@@ -34,6 +34,8 @@ void nvs_config_init(void) {
         if (nvs_get_blob(h, "config", &c, &stored) == ESP_OK) g_cfg = c;
     }
     nvs_close(h);
+    // v0.1.5-beta4 trzymala w tym miejscu przelacznik podwojnego odswiezania (1 = wlaczone)
+    if (g_cfg.epd_domywanie == 1) g_cfg.epd_domywanie = 20;
     // Zabezpieczenie przed uszkodzonym blobem: napisy zawsze zakonczone zerem
     g_cfg.wifi_ssid[sizeof(g_cfg.wifi_ssid) - 1] = 0;
     g_cfg.wifi_pass[sizeof(g_cfg.wifi_pass) - 1] = 0;

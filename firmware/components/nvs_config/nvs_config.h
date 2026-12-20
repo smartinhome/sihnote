@@ -28,7 +28,7 @@ typedef struct {
     bool epd_pelne_1etap;  // pelne odswiezenie po staremu: obraz od razu przebiegiem pelnym z OTP (domyslnie: biel, potem obraz szybkim)
     uint16_t epd_przerwij_ms; // test: przerwij pelne odswiezenie resetem po tylu ms (0 = nie przerywaj)
     bool przycisk_podwojny;   // rozpoznawaj podwojne dotkniecie (reakcja po puszczeniu); domyslnie od razu przy dotyku
-    bool epd_szybkie_x2;      // szybkie odswiezanie dwa razy pod rzad (usuwa cien poprzedniej tresci)
+    uint8_t epd_domywanie;    // po szybkim: klatki 50 Hz wybielania pikseli po starej tresci (0 = wyl.)
 } sih_config_t;
 
 void                nvs_config_init(void);
