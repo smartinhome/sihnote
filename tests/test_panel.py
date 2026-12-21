@@ -522,6 +522,7 @@ async def _stan(hass: HomeAssistant, domena: str, klucz: str, entry) -> tuple[st
 
 async def test_bety_integracji_w_marketplace(hass: HomeAssistant, modul) -> None:
     """Na prawdziwych klasach Marketplace – udawany jest tylko GitHub."""
+    pytest.importorskip("homeassistant.components.marketplace")   # Marketplace nie ma w każdej instalacji HA
     from homeassistant.components.marketplace.base import MarketplaceManager
     from homeassistant.components.marketplace.enums import RepositoryCategory
     from homeassistant.components.marketplace.repositories.integration import IntegrationRepository
