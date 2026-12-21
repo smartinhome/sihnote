@@ -1243,9 +1243,9 @@ class PanelManager:
             self.hass, za + 0.1, HassJob(self._po_czasie, "sih_panel koniec powiadomienia", cancel_on_shutdown=True)
         )
 
-    async def _po_czasie(self, _now: datetime) -> None:
+    async def _po_czasie(self, now: datetime) -> None:
         self._pow_cancel = None
-        teraz = dt_util.now()
+        teraz = max(dt_util.utcnow(), now)   # czas z licznika HA (w testach przesuwany)
         przed = list(self._powiadomienia)
         self._powiadomienia = [p for p in przed if not p.znika or p.znika > teraz]
         self._planuj_znikanie()
