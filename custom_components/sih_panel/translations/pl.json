@@ -44,11 +44,15 @@
           "weather_entity": "Pogoda",
           "todo_entity": "Lista zadań",
           "label": "Podpis w stopce",
-          "beta": "Aktualizacje: także wersje beta"
+          "beta": "Aktualizacje: także wersje beta",
+          "powiadomienie_wyglad": "Powiadomienia: wygląd",
+          "powiadomienie_min": "Powiadomienia: znikają po"
         },
         "description": "Domyślne źródła danych dla elementów Pogoda i Lista zadań. Strony układasz w edytorze: pasek boczny → SIH Note.",
         "data_description": {
-          "beta": "Proponuj w Ustawienia → Aktualizacje także wersje testowe (beta) firmware modułu i integracji. Dla integracji ustawia też przełącznik Pre-release w Marketplace."
+          "beta": "Proponuj w Ustawienia → Aktualizacje także wersje testowe (beta) firmware modułu i integracji. Dla integracji ustawia też przełącznik Pre-release w Marketplace.",
+          "powiadomienie_wyglad": "Domyślny wygląd powiadomień z notify.send_message i akcji Powiadom: cały ekran albo pasek u góry nad stroną.",
+          "powiadomienie_min": "Po tylu minutach powiadomienie znika samo (0 = dopiero po dotknięciu przycisku)."
         }
       }
     }
@@ -177,6 +181,62 @@
           "name": "Na ile",
           "description": "Opcjonalnie: po tym czasie panel wraca na stronę sprzed zmiany (np. obraz z kamery po dzwonku na 2 minuty). Dotknięcie przycisku kończy wcześniej."
         }
+      }
+    },
+    "powiadom": {
+      "name": "Powiadom",
+      "description": "Pokazuje powiadomienie na ekranie. Kolejne czekają w kolejce, dotknięcie przycisku zamyka bieżące, a po czasie znika samo – panel wraca na stronę, którą pokazywał.",
+      "fields": {
+        "panel": {
+          "name": "Panel",
+          "description": "Puste = wszystkie panele."
+        },
+        "tytul": {
+          "name": "Tytuł",
+          "description": "Np. Pralnia."
+        },
+        "tresc": {
+          "name": "Treść",
+          "description": "Duży tekst na środku ekranu."
+        },
+        "dopisek": {
+          "name": "Dopisek",
+          "description": "Mniejszy tekst pod treścią."
+        },
+        "ikona": {
+          "name": "Ikona",
+          "description": "Puste = dobrana do treści (pranie, deszcz, drzwi, alarm…)."
+        },
+        "wyglad": {
+          "name": "Wygląd",
+          "description": "Puste = z opcji integracji."
+        },
+        "na_ile": {
+          "name": "Na ile",
+          "description": "Po tym czasie znika samo (0 = dopiero po dotknięciu). Puste = z opcji integracji."
+        }
+      }
+    },
+    "zamknij_powiadomienie": {
+      "name": "Zamknij powiadomienie",
+      "description": "Zamyka bieżące powiadomienie na ekranie (jak dotknięcie przycisku).",
+      "fields": {
+        "panel": {
+          "name": "Panel",
+          "description": "Puste = wszystkie panele."
+        },
+        "wszystkie": {
+          "name": "Wszystkie",
+          "description": "Zamyka też powiadomienia czekające w kolejce."
+        }
+      }
+    }
+  },
+  "selector": {
+    "powiadomienie_wyglad": {
+      "options": {
+        "ekran": "Cały ekran",
+        "pasek": "Pasek u góry"
       }
     }
   }

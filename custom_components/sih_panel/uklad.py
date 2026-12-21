@@ -15,6 +15,7 @@ pozwala ją włączyć, nazwać i przesunąć, ale nie zmienia jej wyglądu.
 from __future__ import annotations
 
 import copy
+from datetime import timedelta
 import secrets
 from typing import Any
 
@@ -25,11 +26,18 @@ from .render import HEIGHT, WIDTH
 POKAZ_CO_MIN = (1, 5, 10, 15, 30, 60, 120, 180, 360, 720, 1440)
 WARUNKI = ("zawsze", "rowny", "rozny", "powyzej", "ponizej")
 
-TYPY = ("tekst", "encja", "pasek", "baterie", "czas", "pogoda", "zadania", "kalendarz", "zdjecie", "ikona", "linia", "prostokat", "wifi", "kropki")
+TYPY = ("tekst", "encja", "pasek", "baterie", "czas", "pogoda", "zadania", "kalendarz", "odliczanie", "imieniny",
+        "zdjecie", "ikona", "linia", "prostokat", "wifi", "kropki")
 WIDOKI_KALENDARZA = ("dni", "lista", "najblizsze", "tydzien", "miesiac")
 WYGLADY_POGODY = ("opis", "duzy", "kompakt", "dni", "godziny")
 TLO = {"tlo": "brak", "promien": 8, "grubosc": 1}
-STYLE_ENCJI = ("wartosc", "wiersz", "kafel", "wykres")
+STYLE_ENCJI = ("wartosc", "wiersz", "kafel", "wykres", "slupki")
+# Słupki ze statystyk długoterminowych: okres → (liczba słupków, okres statystyk HA)
+OKRESY = {"24h": (24, "hour"), "7d": (7, "day"), "14d": (14, "day"), "30d": (30, "day"), "12m": (12, "month")}
+AGREGACJE = ("auto", "suma", "max", "srednia", "min")
+# Warunek pokazania strony (rotacja i przycisk pomijają stronę bez spełnionego warunku)
+WARUNKI_STRONY = ("zawsze", "rowny", "rozny", "powyzej", "ponizej", "kalendarz")
+_GODZINA = vol.All(str, vol.Match(r"^([01]?\d|2[0-4]):[0-5]\d$"))
 GODZINY_WYKRESU = (1, 3, 6, 12, 24, 48, 72, 168)
 WBUDOWANE = {"test": "Strona testowa: grafika w 4 odcieniach"}
 ROZMIARY = (12, 16, 21, 28, 36, 48, 64, 80, 96, 124)
@@ -51,6 +59,7 @@ DOMYSLNE: dict[str, dict[str, Any]] = {
         "w": 184, "h": 24, "encja": "", "atrybut": "", "styl": "wiersz", "etykieta": "", "ikona": "",
         "jednostka": True, "precyzja": -1, "rozmiar": 16, "gruby": True, "wyrownanie": "l",
         "godziny": 24, "wypelnienie": True, "negacja_alert": True,
+        "okres": "7d", "agregacja": "auto", "liczba": "dzis", "podpisy": True, "dzis_czarny": True,
         "tlo": "brak", "promien": 8, "grubosc": 1,
     },
     # Pasek postępu / poziomu: liczba z encji jako wypełnienie (też w kształcie baterii)
@@ -79,6 +88,15 @@ DOMYSLNE: dict[str, dict[str, Any]] = {
     "zdjecie": {
         "w": 200, "h": 150, "zrodlo": "", "dopasowanie": "wypelnij", "dithering": "atkinson",
         "jasnosc": 0, "kontrast": 0, "autokontrast": True, "pokaz_co": 60, "losowo": False,
+    },
+    "odliczanie": {
+        "w": 182, "h": 126, "etykieta": "Wigilia", "data_z": "data", "data": "24.12", "co_roku": True,
+        "encja": "", "filtr": "", "ikona": "mdi:pine-tree", "wyglad_odl": "kafel", "rozmiar": 64, "czarne_od": 3,
+        "po_terminie": "ukryj", "tygodnie": False, "tlo": "ramka", "promien": 12, "grubosc": 2,
+    },
+    "imieniny": {
+        "w": 372, "h": 100, "imieniny": True, "swieta": True, "nietypowe": True, "info": False, "ile": 3,
+        "jutro_od": 20, "rozmiar": 21, **TLO,
     },
     "ikona": {"w": 32, "h": 32, "ikona": "mdi:home", "wyrownanie": "s"},
     "linia": {"w": 120, "h": 1, "grubosc": 1},
@@ -167,6 +185,26 @@ ELEMENT = vol.Schema(
         vol.Optional("ponizej"): vol.All(_INT, vol.Range(min=0, max=100)),
         vol.Optional("sortuj"): vol.In(["poziom", "nazwa"]),
         vol.Optional("kolumny"): vol.All(_INT, vol.In([1, 2])),
+        # Słupki (styl encji)
+        vol.Optional("okres"): vol.In(list(OKRESY)),
+        vol.Optional("agregacja"): vol.In(AGREGACJE),
+        vol.Optional("liczba"): vol.In(["dzis", "suma", "stan", "brak"]),
+        vol.Optional("podpisy"): bool,
+        vol.Optional("dzis_czarny"): bool,
+        # Odliczanie
+        vol.Optional("data_z"): vol.In(["data", "encja", "kalendarz"]),
+        vol.Optional("data"): _txt(30),
+        vol.Optional("co_roku"): bool,
+        vol.Optional("wyglad_odl"): vol.In(["kafel", "wiersz", "liczba"]),
+        vol.Optional("czarne_od"): vol.All(_INT, vol.Range(min=-1, max=365)),
+        vol.Optional("po_terminie"): vol.In(["ukryj", "pokaz"]),
+        vol.Optional("tygodnie"): bool,
+        # Imieniny i święta
+        vol.Optional("imieniny"): bool,
+        vol.Optional("swieta"): bool,
+        vol.Optional("nietypowe"): bool,
+        vol.Optional("info"): bool,
+        vol.Optional("jutro_od"): vol.All(_INT, vol.Range(min=0, max=24)),
         vol.Optional("pokaz_gdy"): vol.In(WARUNKI),
         vol.Optional("pokaz_encja"): _txt(255),
         vol.Optional("pokaz_wartosc"): _txt(200),
@@ -204,6 +242,16 @@ STRONA = vol.Schema(
         # Strona domyślna: przytrzymanie przycisku wraca na nią; po powrot_min bez dotknięcia – też
         vol.Optional("domyslna", default=False): bool,
         vol.Optional("powrot_min", default=0): vol.All(_INT, vol.Range(min=0, max=1440)),
+        # Rotacja: własny czas strony (0 – encja „Zmiana strony co”) i kiedy strona jest w rotacji
+        vol.Optional("czas_min"): vol.All(_INT, vol.Range(min=0, max=1440)),
+        vol.Optional("godz_od"): _GODZINA,
+        vol.Optional("godz_do"): _GODZINA,
+        vol.Optional("warunek"): vol.In(WARUNKI_STRONY),
+        vol.Optional("warunek_encja"): _txt(255),
+        vol.Optional("warunek_wartosc"): _txt(200),
+        vol.Optional("warunek_dzien"): vol.In(["dzis", "jutro", "dzis_jutro"]),
+        vol.Optional("pomin_puste"): bool,
+        vol.Optional("od_razu"): bool,
         vol.Optional("elementy", default=list): vol.All([ELEMENT], vol.Length(max=MAX_ELEMENTOW)),
     },
     extra=vol.REMOVE_EXTRA,
@@ -302,6 +350,8 @@ def zrodla(strona: dict) -> tuple[set[str], set[str], set[str]]:
             encje.add(el["encja"])
         if typ == "pasek" and el.get("ladowanie"):
             encje.add(el["ladowanie"])
+        if typ == "odliczanie" and wartosc(el, "data_z") == "encja" and el.get("encja"):
+            encje.add(el["encja"])
         elif typ == "pogoda":
             pogody.add(el.get("encja") or "")
         elif typ == "zadania":
@@ -367,5 +417,83 @@ def szablony(strona: dict) -> dict[str, str]:
 
 
 def kalendarze(strona: dict) -> set[str]:
-    """Kalendarze, których strona potrzebuje."""
-    return {el["encja"] for el in strona.get("elementy", []) if el.get("typ") == "kalendarz" and el.get("encja")}
+    """Kalendarze, których strona potrzebuje (elementy, odliczanie do wydarzenia, warunek strony)."""
+    wynik = {
+        el["encja"] for el in strona.get("elementy", [])
+        if el.get("encja") and (el.get("typ") == "kalendarz"
+                                or (el.get("typ") == "odliczanie" and wartosc(el, "data_z") == "kalendarz"))
+    }
+    if strona.get("warunek") == "kalendarz" and strona.get("warunek_encja"):
+        wynik.add(strona["warunek_encja"])
+    return wynik
+
+
+def klucz_slupkow(encja: str, okres: str, agregacja: str) -> str:
+    return f"{encja}|{okres}|{agregacja}"
+
+
+def slupki(strona: dict) -> set[tuple[str, str, str]]:
+    """(encja, okres, agregacja) dla encji w stylu „słupki” – statystyki do pobrania z HA."""
+    return {
+        (el["encja"], str(wartosc(el, "okres")), str(wartosc(el, "agregacja")))
+        for el in strona.get("elementy", [])
+        if el.get("typ") == "encja" and el.get("styl") == "slupki" and el.get("encja")
+    }
+
+
+# ── Warunek pokazania strony ─────────────────────────────────────────────────
+def _minuty(tekst: str | None) -> int | None:
+    if not tekst or ":" not in tekst:
+        return None
+    g, m = tekst.split(":", 1)
+    try:
+        return int(g) * 60 + int(m)
+    except ValueError:
+        return None
+
+
+def w_godzinach(strona: dict, teraz) -> bool:
+    """Godziny pokazywania „od–do” (przez północ też, np. 22:00–6:00); bez ustawienia – zawsze."""
+    od, do = _minuty(strona.get("godz_od")), _minuty(strona.get("godz_do"))
+    if od is None or do is None or od == do or (od == 0 and do == 1440):
+        return True
+    t = teraz.hour * 60 + teraz.minute
+    return od <= t < do if od < do else (t >= od or t < do)
+
+
+def encja_warunku(strona: dict) -> str | None:
+    """Encja, od której zależy warunek strony (bez kalendarza – ten ma własne odświeżanie)."""
+    if (strona.get("warunek") or "zawsze") in ("zawsze", "kalendarz"):
+        return None
+    return strona.get("warunek_encja") or None
+
+
+def warunek_strony(strona: dict, stany: dict, kalendarze: dict, teraz) -> bool:
+    tryb = strona.get("warunek") or "zawsze"
+    if tryb == "zawsze":
+        return True
+    if tryb == "kalendarz":
+        dzis = teraz.date()
+        dni = {"dzis": [0], "jutro": [1], "dzis_jutro": [0, 1]}[strona.get("warunek_dzien") or "jutro"]
+        slowa = [s.strip().lower() for s in str(strona.get("warunek_wartosc") or "").split(",") if s.strip()]
+        for w in kalendarze.get(strona.get("warunek_encja") or "", []):
+            if slowa and not any(s in w.tytul.lower() for s in slowa):
+                continue
+            if any(w.start <= dzis + timedelta(days=n) < w.koniec for n in dni):
+                return True
+        return False
+    return widoczny({"pokaz_gdy": tryb, "pokaz_encja": strona.get("warunek_encja"),
+                     "pokaz_wartosc": strona.get("warunek_wartosc")}, stany)
+
+
+def pusta(strona: dict, stany: dict) -> bool:
+    """Strona, na której wszystkie elementy z warunkiem widoczności są ukryte."""
+    warunkowe = [el for el in strona.get("elementy", []) if (el.get("pokaz_gdy") or "zawsze") != "zawsze"]
+    return bool(warunkowe) and not any(widoczny(el, stany) for el in warunkowe)
+
+
+def strona_dostepna(strona: dict, stany: dict, kalendarze: dict, teraz) -> bool:
+    """Czy strona bierze udział w rotacji i przełączaniu przyciskiem."""
+    if not w_godzinach(strona, teraz) or not warunek_strony(strona, stany, kalendarze, teraz):
+        return False
+    return not (strona.get("pomin_puste") and pusta(strona, stany))

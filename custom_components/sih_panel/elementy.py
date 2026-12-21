@@ -7,12 +7,13 @@ więc ten sam kod rysuje panel, podgląd w HA i lokalny podgląd edytora.
 from __future__ import annotations
 
 from collections.abc import Callable
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
+import math
 import re
 
 from PIL import Image, ImageChops, ImageDraw
 
-from . import ikony, zdjecia
+from . import ikony, swieta, zdjecia
 from .render import (
     BLACK,
     DNI,
@@ -30,11 +31,12 @@ from .render import (
     font_dla,
     font_ikony,
     font_tekst,
+    font_zegar,
     opis_pogody,
     poziom_wifi,
     stopnie,
 )
-from .uklad import klucz_wykresu, wartosc, widoczny
+from .uklad import OKRESY, klucz_slupkow, klucz_wykresu, wartosc, widoczny
 
 # ── Wartości encji po polsku ─────────────────────────────────────────────────
 STANY_PL = {
@@ -186,7 +188,7 @@ def _tekst(c: Plotno, el: dict, d: DanePanelu) -> None:
         c.d.rectangle((el["x"], el["y"], el["x"] + el["w"] - 1, el["y"] + el["h"] - 1), fill=BLACK)
         kolor = WHITE
     f = font_dla(rozm, gruby)
-    tekst = d.teksty.get(el.get("id", ""), str(wartosc(el, "tekst") or "")).replace("{podpis}", d.podpis)
+    tekst = pola_kartki(d.teksty.get(el.get("id", ""), str(wartosc(el, "tekst") or "")).replace("{podpis}", d.podpis), d)
     margines = 4 if wartosc(el, "odwrocony") else 0
     x, a = _x({**el, "x": el["x"] + margines, "w": el["w"] - 2 * margines}, wyr)
     c.tekst((x, _srodek_y(el)), c.przytnij(tekst, f, el["w"] - 2 * margines), f, anchor=a + "m", fill=kolor)
@@ -247,6 +249,9 @@ def _encja_rysuj(c: Plotno, el: dict, d: DanePanelu) -> None:
 
     if styl == "wykres":
         _encja_wykres(c, el, d, st, tekst_w, znak, etykieta, f)
+        return
+    if styl == "slupki":
+        _encja_slupki(c, el, d, st, znak, etykieta)
         return
 
     if styl == "kafel":
@@ -673,7 +678,26 @@ def formatuj_czas(fmt: str, d: DanePanelu) -> str:
     }
     for k, v in zam.items():
         fmt = fmt.replace(k, v)
-    return fmt
+    return pola_kartki(fmt, d)
+
+
+def pola_kartki(tekst: str, d: DanePanelu) -> str:
+    """Pola z kalendarza z kartki w tekście: {imieniny}, {swieto}, {tydzien}, {dzien_roku}, {do_konca_roku}."""
+    if "{" not in tekst:
+        return tekst
+    dzis = d.teraz.date()
+    pola = {
+        "{imieniny}": lambda: ", ".join(swieta.imieniny(dzis)),
+        "{imieniny_jutro}": lambda: ", ".join(swieta.imieniny(dzis + timedelta(days=1))),
+        "{swieto}": lambda: " · ".join(n for n, _ in swieta.swieta(dzis, strefa=d.teraz.tzinfo)),
+        "{tydzien}": lambda: str(swieta.tydzien(dzis)),
+        "{dzien_roku}": lambda: str(swieta.dzien_roku(dzis)),
+        "{do_konca_roku}": lambda: str(swieta.do_konca_roku(dzis)),
+    }
+    for k, v in pola.items():
+        if k in tekst:
+            tekst = tekst.replace(k, v())
+    return tekst
 
 
 def _czas(c: Plotno, el: dict, d: DanePanelu) -> None:
@@ -1221,11 +1245,407 @@ def _kropki(c: Plotno, el: dict, d: DanePanelu) -> None:
         c.kropki(el["x"] + 6, _srodek_y(el), d.stron, d.strona)
 
 
+
+# ── Słupki ze statystyk długoterminowych ─────────────────────────────────────
+MIESIACE_KR = ["sty", "lut", "mar", "kwi", "maj", "cze", "lip", "sie", "wrz", "paź", "lis", "gru"]
+OPIS_OKRESU = {"24h": "ostatnie 24 godziny", "7d": "ostatnie 7 dni", "14d": "ostatnie 14 dni",
+               "30d": "ostatnie 30 dni", "12m": "ostatnie 12 miesięcy"}
+
+
+def liczba_pl(v: float, precyzja: int | None = None) -> str:
+    p = precyzja if precyzja is not None and precyzja >= 0 else (1 if abs(v) < 100 else 0)
+    return f"{v:.{p}f}".replace(".", ",").replace("-", "−")
+
+
+def jasne(c: Plotno, x0: int, y0: int, x1: int, y1: int) -> None:
+    """Jasnoszary w 1 bicie: co drugi piksel w co drugim wierszu (obraz zostaje czarno-biały)."""
+    px = c.img.load()
+    for y in range(max(0, y0), min(c.img.height - 1, y1) + 1):
+        if y % 2:
+            continue
+        for x in range(max(0, x0 + (x0 % 2)), min(c.img.width - 1, x1) + 1, 2):
+            px[x, y] = BLACK
+
+
+def kubelki_slupkow(okres: str, punkty: list[tuple[float, float]], teraz: datetime) -> list[tuple[str, float | None]]:
+    """Słupki okresu od najstarszego do bieżącego: (podpis, wartość albo None)."""
+    ile, _ = OKRESY.get(okres, OKRESY["7d"])
+    strefa = teraz.tzinfo
+    wartosci: dict[tuple, float] = {}
+    for ts, v in punkty:
+        t = datetime.fromtimestamp(ts, tz=strefa)
+        klucz = (t.year, t.month) if okres == "12m" else (t.date(), t.hour) if okres == "24h" else (t.date(),)
+        wartosci[klucz] = v
+    wynik: list[tuple[str, float | None]] = []
+    for i in range(ile - 1, -1, -1):
+        if okres == "24h":
+            t = teraz - timedelta(hours=i)
+            wynik.append((str(t.hour), wartosci.get((t.date(), t.hour))))
+        elif okres == "12m":
+            r, m = divmod(teraz.year * 12 + teraz.month - 1 - i, 12)
+            wynik.append((MIESIACE_KR[m], wartosci.get((r, m + 1))))
+        else:
+            dz = teraz.date() - timedelta(days=i)
+            podpis = "dziś" if i == 0 else DNI_KR[dz.weekday()] if okres == "7d" else str(dz.day)
+            wynik.append((podpis, wartosci.get((dz,))))
+    return wynik
+
+
+def rysuj_slupki(c: Plotno, x0: int, y0: int, x1: int, y1: int, slupki: list[tuple[str, float | None]], *,
+                 podpisy: bool = True, dzis_czarny: bool = True, precyzja: int | None = None) -> None:
+    """Słupki z podpisami pod spodem; ostatni (bieżący okres) czarny, poprzednie jasnoszare z kropek."""
+    n = len(slupki)
+    if not n or x1 - x0 < n * 3 or y1 - y0 < 30:
+        return
+    f = font_tekst(12)
+    fb = font_tekst(12, True)
+    slot = (x1 - x0 + 1) / n
+    przerwa = 1 if slot < 6 else 2 if slot < 12 else 4 if slot < 30 else 8
+    dol = y1 - 15
+    wart = [v for _, v in slupki if v is not None]
+    if not wart:
+        c.tekst(((x0 + x1) // 2, (y0 + dol) // 2), "brak statystyk", f, anchor="mm")
+        c.linia(x0, dol, x1, dol)
+        return
+    teksty = [liczba_pl(v, precyzja) if v is not None else "" for _, v in slupki]
+    wszystkie = podpisy and max(c.szer(t, f) for t in teksty) <= slot + 1
+    gora = y0 + (15 if podpisy else 0)
+    lo, hi = min(0.0, min(wart)), max(0.0, max(wart))
+    if hi - lo < 1e-9:
+        hi = lo + 1
+    skala = (dol - gora) / (hi - lo)
+    y_zero = dol - round((0 - lo) * skala)
+    # Podpisy pod słupkami: co k-ty, licząc od ostatniego, żeby się nie nachodziły
+    szer_podp = max(c.szer(p, fb) for p, _ in slupki) + 4
+    co_ile = max(1, math.ceil(szer_podp / slot))
+    for i, (podpis, v) in enumerate(slupki):
+        xa = round(x0 + i * slot + przerwa / 2)
+        xb = round(x0 + (i + 1) * slot - przerwa / 2) - 1
+        ostatni = i == n - 1
+        if v is not None:
+            yv = dol - round((v - lo) * skala)
+            ya, yb = sorted((yv, y_zero))
+            if yb - ya >= 1:
+                if ostatni and dzis_czarny:
+                    c.d.rectangle((xa, ya, xb, yb), fill=BLACK)
+                else:
+                    if xb - xa >= 3:
+                        c.d.rectangle((xa, ya, xb, yb), outline=BLACK)
+                    jasne(c, xa + 1, ya + 1, xb - 1, yb)
+            if wszystkie or (podpisy and ostatni):
+                fp = fb if ostatni else f
+                pol = c.szer(teksty[i], fp) // 2
+                xs = min(max((xa + xb) // 2, x0 + pol), x1 - pol)   # podpis nie wychodzi poza element
+                c.tekst((xs, ya - 13), teksty[i], fp, anchor="ma")
+        if (n - 1 - i) % co_ile == 0:
+            c.tekst(((xa + xb) // 2, dol + 3), podpis, fb if ostatni else f, anchor="ma")
+    c.linia(x0, y_zero, x1, y_zero)
+
+
+def _encja_slupki(c: Plotno, el: dict, d: DanePanelu, st: StanEncji | None, znak: str | None, etykieta: str) -> None:
+    """Nagłówek (ikona, nazwa, okres i liczba) nad słupkami dziennymi, godzinowymi albo miesięcznymi."""
+    x0, y0, w, h = el["x"], el["y"], el["w"], el["h"]
+    okres, agr = str(wartosc(el, "okres")), str(wartosc(el, "agregacja"))
+    slupki = kubelki_slupkow(okres, d.slupki.get(klucz_slupkow(wartosc(el, "encja") or "", okres, agr), []), d.teraz)
+    prec = wartosc(el, "precyzja")
+    prec = prec if isinstance(prec, int) and prec >= 0 else (st.precyzja if st else None)
+    jedn = st.jednostka if st and wartosc(el, "jednostka") else ""
+    tryb = wartosc(el, "liczba")
+    liczba, podpis = None, ""
+    if tryb == "dzis":
+        liczba = slupki[-1][1] if slupki else None
+        podpis = {"24h": "ta godzina", "12m": "ten miesiąc"}.get(okres, f"dziś do {d.teraz:%H:%M}")
+    elif tryb == "suma":
+        wart = [v for _, v in slupki if v is not None]
+        if wart:
+            liczba = sum(wart) if agr in ("suma", "auto") else sum(wart) / len(wart)
+        podpis = "razem" if agr in ("suma", "auto") else "średnio"
+    elif tryb == "stan" and st:
+        try:
+            liczba = float(st.stan)
+        except (TypeError, ValueError):
+            liczba = None
+        podpis = "teraz"
+    tekst_l = "" if tryb == "brak" else _z_jednostka(liczba_pl(liczba, prec) if liczba is not None else "—", jedn or "")
+    duzy = h >= 130 and w >= 200 and tryb != "brak"
+    fn = font_tekst(16, True)
+    xx = x0
+    if duzy:
+        fl = font_dla(wartosc(el, "rozmiar") if wartosc(el, "rozmiar") >= 21 else 32, True)
+        if znak:
+            c.tekst((x0, y0 + 13), znak, font_ikony(28), anchor="lm")
+            xx += 34
+        box = c.d.textbbox((0, 0), tekst_l, font=fl, anchor="la")
+        szer_l = box[2] - box[0]
+        c.tekst((x0 + w, y0 - box[1]), tekst_l, fl, anchor="ra")
+        miejsce = x0 + w - szer_l - 8 - xx
+        c.tekst((xx, y0 + 4), c.przytnij(etykieta, fn, miejsce), fn)
+        c.tekst((xx, y0 + 22), c.przytnij(OPIS_OKRESU.get(okres, ""), font_tekst(12), miejsce), font_tekst(12))
+        y_liczby = y0 + (box[3] - box[1]) + 2
+        if podpis:
+            c.tekst((x0 + w, y_liczby), podpis, font_tekst(12), anchor="ra")
+        gora = max(y0 + 40, y_liczby + 16)
+    else:
+        if znak:
+            c.tekst((x0, y0 + 9), znak, font_ikony(20), anchor="lm")
+            xx += 26
+        szer_l = c.szer(tekst_l, fn)
+        if tekst_l:
+            c.tekst((x0 + w, y0 + 1), tekst_l, fn, anchor="ra")
+        c.tekst((xx, y0 + 1), c.przytnij(etykieta, fn, x0 + w - xx - szer_l - 8), fn)
+        gora = y0 + 22
+    rysuj_slupki(c, x0, gora + 2, x0 + w - 1, y0 + h - 1, slupki,
+                 podpisy=bool(wartosc(el, "podpisy")), dzis_czarny=bool(wartosc(el, "dzis_czarny")), precyzja=prec)
+
+
+# ── Odliczanie ───────────────────────────────────────────────────────────────
+def odmiana(n: int, jeden: str, kilka: str, wiele: str) -> str:
+    """Polska liczba mnoga: 1 dzień, 2 dni / 1 tydzień, 3 tygodnie, 5 tygodni."""
+    n = abs(n)
+    if n == 1:
+        return jeden
+    if n % 10 in (2, 3, 4) and n % 100 not in (12, 13, 14):
+        return kilka
+    return wiele
+
+
+def opis_dni(dni: int, tygodnie: bool = False) -> str:
+    if dni == 0:
+        return "dziś"
+    if dni == 1:
+        return "jutro"
+    if dni == -1:
+        return "wczoraj"
+    if dni < 0:
+        return f"{-dni} {odmiana(dni, 'dzień', 'dni', 'dni')} temu"
+    if tygodnie and dni >= 14:
+        t = round(dni / 7)
+        return f"za {t} {odmiana(t, 'tydzień', 'tygodnie', 'tygodni')}"
+    return f"za {dni} dni"
+
+
+def _rocznica(miesiac: int, dzien: int, dzis: date) -> date:
+    """Najbliższy dzień miesiac/dzien od dziś (29 lutego w zwykłym roku – 28 lutego)."""
+    for rok in (dzis.year, dzis.year + 1):
+        try:
+            kiedy = date(rok, miesiac, dzien)
+        except ValueError:
+            kiedy = date(rok, miesiac, dzien - 1)
+        if kiedy >= dzis:
+            return kiedy
+    return kiedy
+
+
+def parsuj_date(tekst: str) -> tuple[int | None, int, int] | None:
+    """(rok albo None, miesiąc, dzień) z „27.06”, „27.06.2027”, „2027-06-27” albo „06-27”."""
+    t = (tekst or "").strip()
+    m = re.fullmatch(r"(\d{1,2})\.(\d{1,2})\.?(\d{4})?", t)
+    if m:
+        dz, mc, rok = int(m[1]), int(m[2]), int(m[3]) if m[3] else None
+    elif (m := re.fullmatch(r"(\d{4})-(\d{1,2})-(\d{1,2})", t)):
+        rok, mc, dz = int(m[1]), int(m[2]), int(m[3])
+    elif (m := re.fullmatch(r"(\d{1,2})-(\d{1,2})", t)):
+        rok, mc, dz = None, int(m[1]), int(m[2])
+    else:
+        return None
+    if not (1 <= mc <= 12 and 1 <= dz <= 31):
+        return None
+    return rok, mc, dz
+
+
+def _data_ze_stanu(stan: str, strefa) -> date | None:
+    try:
+        t = datetime.fromisoformat(str(stan).strip().replace(" ", "T"))
+    except ValueError:
+        return None
+    return (t.astimezone(strefa) if t.tzinfo and strefa else t).date()
+
+
+def termin_odliczania(el: dict, d: DanePanelu) -> tuple[date | None, str]:
+    """(dzień terminu, nazwa z wydarzenia kalendarza albo '')."""
+    dzis = d.teraz.date()
+    zrodlo = wartosc(el, "data_z")
+    co_roku = bool(wartosc(el, "co_roku"))
+    kiedy: date | None = None
+    if zrodlo == "kalendarz":
+        slowa = [s.strip().lower() for s in (wartosc(el, "filtr") or "").split(",") if s.strip()]
+        for w in sorted(d.kalendarze.get(wartosc(el, "encja") or "", []), key=lambda w: w.start):
+            if w.koniec > dzis and (not slowa or any(s in w.tytul.lower() for s in slowa)):
+                return max(w.start, dzis), w.tytul
+        return None, ""
+    if zrodlo == "encja":
+        st = d.stany.get(wartosc(el, "encja") or "")
+        kiedy = _data_ze_stanu(st.stan, d.teraz.tzinfo) if st else None
+        if kiedy and co_roku:
+            kiedy = _rocznica(kiedy.month, kiedy.day, dzis)
+        return kiedy, ""
+    p = parsuj_date(wartosc(el, "data") or "")
+    if p is None:
+        return None, ""
+    rok, mc, dz = p
+    if co_roku or rok is None:
+        return _rocznica(mc, dz, dzis), ""
+    try:
+        return date(rok, mc, dz), ""
+    except ValueError:
+        return None, ""
+
+
+def _dni_odliczania(el: dict, d: DanePanelu) -> tuple[int | None, date | None, str]:
+    kiedy, nazwa = termin_odliczania(el, d)
+    if kiedy is None:
+        return None, None, nazwa
+    return (kiedy - d.teraz.date()).days, kiedy, nazwa
+
+
+def _odliczanie(c: Plotno, el: dict, d: DanePanelu) -> None:
+    dni, _, _ = _dni_odliczania(el, d)
+    if dni is not None and dni < 0 and wartosc(el, "po_terminie") == "ukryj":
+        return
+    promien = _z_tlem(c, el, d, _odliczanie_rysuj)
+    prog = wartosc(el, "czarne_od")
+    if dni is not None and prog is not None and 0 <= dni <= prog and wartosc(el, "tlo") != "czarne":
+        _odwroc(c, el, promien)   # blisko terminu: biel na czerni
+
+
+def _duza_liczba(c: Plotno, tekst: str, rozm: int, max_w: int, max_h: int):
+    """Największy font Nunito (do rozm), w którym tekst mieści się w ramce."""
+    for px in sorted({rozm, 96, 80, 64, 56, 48, 40, 36, 32, 28, 24}, reverse=True):
+        if px > rozm:
+            continue
+        f = font_zegar(px, 800)
+        box = c.d.textbbox((0, 0), tekst, font=f, anchor="la")
+        if box[2] - box[0] <= max_w and box[3] - box[1] <= max_h:
+            return f
+    return font_zegar(20, 800)
+
+
+def _odliczanie_rysuj(c: Plotno, el: dict, d: DanePanelu) -> None:
+    x0, y0, w, h = el["x"], el["y"], el["w"], el["h"]
+    dni, kiedy, nazwa_kal = _dni_odliczania(el, d)
+    nazwa = (wartosc(el, "etykieta") or "").strip() or nazwa_kal
+    znak = ikony.znak(wartosc(el, "ikona")) if wartosc(el, "ikona") and wartosc(el, "ikona") != "brak" else None
+    if znak is None and wartosc(el, "data_z") == "kalendarz" and nazwa_kal and wartosc(el, "ikona") != "brak":
+        znak = ikony.znak(ikona_wydarzenia(nazwa_kal))
+    wyglad = wartosc(el, "wyglad_odl")
+    tygodnie = bool(wartosc(el, "tygodnie"))
+    if dni is None:
+        f = font_tekst(16 if w >= 120 else 12)
+        brak = "wybierz kalendarz" if wartosc(el, "data_z") == "kalendarz" and not wartosc(el, "encja") else \
+            "brak terminu" if wartosc(el, "data_z") == "kalendarz" else "podaj datę"
+        c.tekst((x0 + w // 2, y0 + h // 2), c.przytnij(brak, f, w), f, anchor="mm")
+        return
+    if wyglad == "wiersz":
+        rozm = wartosc(el, "rozmiar")
+        rozm = rozm if rozm in (12, 16, 21) else (16 if h < 30 else 21)
+        f, fb = font_tekst(rozm), font_tekst(rozm, True)
+        ym = y0 + h // 2
+        xx = x0
+        if znak:
+            c.tekst((x0, ym), znak, font_ikony(rozm + 4), anchor="lm")
+            xx += rozm + 10
+        prawa = opis_dni(dni, tygodnie)
+        sz = c.szer(prawa, fb)
+        c.tekst((x0 + w, ym), prawa, fb, anchor="rm")
+        c.tekst((xx, ym), c.przytnij(nazwa, fb, x0 + w - xx - sz - 8), fb, anchor="lm")
+        return
+    # Liczba: dni albo tygodnie; dziś/jutro słowem
+    if dni == 0:
+        duza, jedn = "dziś", ""
+    elif tygodnie and dni >= 14:
+        t = round(dni / 7)
+        duza, jedn = str(t), odmiana(t, "tydzień", "tygodnie", "tygodni")
+    else:
+        duza, jedn = str(abs(dni)), odmiana(dni, "dzień", "dni", "dni") + (" temu" if dni < 0 else "")
+    if wyglad == "liczba":
+        f = _duza_liczba(c, duza, wartosc(el, "rozmiar"), w, h)
+        c.tekst((x0 + w // 2, y0 + h // 2), duza, f, anchor="mm")
+        return
+    # Kafel: ikona i nazwa, duża liczba, pod nią „dni · czwartek”
+    fg, fm = font_tekst(16, True), font_tekst(16)
+    gora = y0
+    if nazwa or znak:
+        xx = x0
+        if znak:
+            c.tekst((x0, y0 + 10), znak, font_ikony(24), anchor="lm")
+            xx += 30
+        c.tekst((xx, y0 + 10), c.przytnij(nazwa, fg, x0 + w - xx), fg, anchor="lm")
+        gora = y0 + 24
+    data_txt = DNI[kiedy.weekday()] if 0 < dni <= 7 else f"{kiedy.day} {MIESIACE[kiedy.month - 1]}"
+    dol_txt = " · ".join(t for t in (jedn, data_txt) if t)
+    dol = y0 + h
+    if h - (gora - y0) >= 60:
+        c.tekst((x0 + w // 2, dol), c.przytnij(dol_txt, fm, w), fm, anchor="md")
+        dol -= 20
+    f = _duza_liczba(c, duza, wartosc(el, "rozmiar"), w, dol - gora)
+    c.tekst((x0 + w // 2, (gora + dol) // 2), duza, f, anchor="mm")
+
+
+# ── Imieniny i święta ────────────────────────────────────────────────────────
+def _dzien_kartki(el: dict, d: DanePanelu) -> tuple[date, bool]:
+    """Dzień do pokazania; wieczorem (od godziny jutro_od) – jutro."""
+    od = wartosc(el, "jutro_od")
+    jutro = od is not None and od < 24 and d.teraz.hour >= od
+    return d.teraz.date() + timedelta(days=1 if jutro else 0), jutro
+
+
+def _imieniny(c: Plotno, el: dict, d: DanePanelu) -> None:
+    x0, y0, w, h = el["x"], el["y"], el["w"], el["h"]
+    dzien, jutro = _dzien_kartki(el, d)
+    rozm = wartosc(el, "rozmiar")
+    rozm = rozm if rozm in (12, 16, 21) else 21
+    sekcje: list[tuple[str, str, str]] = []
+    if wartosc(el, "imieniny"):
+        imiona = swieta.imieniny(dzien, max(1, wartosc(el, "ile") or 3))
+        if imiona:
+            sekcje.append(("account-heart-outline", "Jutro imieniny" if jutro else "Imieniny", ", ".join(imiona)))
+    sw = swieta.swieta(dzien, wolne=bool(wartosc(el, "swieta")), inne=bool(wartosc(el, "swieta")),
+                       nietypowe=bool(wartosc(el, "nietypowe")), strefa=d.teraz.tzinfo)
+    if sw:
+        rodzaje = {r for _, r in sw}
+        ikona = "calendar-star" if "wolne" in rodzaje else "weather-sunset" if sw[0][1] == "pora" else "party-popper"
+        naglowek = ("Jutro" if jutro else "Dziś") + (" – dzień wolny" if "wolne" in rodzaje else "")
+        sekcje.append((ikona, naglowek, " · ".join(n for n, _ in sw)))
+    y = y0
+    if wartosc(el, "info"):
+        dzis = d.teraz.date()
+        reszta = swieta.do_konca_roku(dzis)
+        info = (f"tydzień {swieta.tydzien(dzis)} · dzień {swieta.dzien_roku(dzis)} · "
+                f"do końca roku {reszta} {odmiana(reszta, 'dzień', 'dni', 'dni')}")
+        fi = font_tekst(16 if h >= 60 else 12)
+        c.tekst((x0 + w // 2, y), c.przytnij(info, fi, w), fi, anchor="ma")
+        y += (16 if h >= 60 else 12) + 8
+    pelna = 16 + 4 + rozm + 8
+    if (y0 + h - y) >= pelna * len(sekcje):
+        # Pełny układ: ikona, nagłówek, pod nim tekst (zawinięty, gdy jest miejsce)
+        fn, ft = font_tekst(16, True), font_tekst(rozm)
+        for i, (ik, nag, tekst) in enumerate(sekcje):
+            c.tekst((x0, y + 2), ikony.znak(ik) or "", font_ikony(28), anchor="la")
+            c.tekst((x0 + 36, y + 2), c.przytnij(nag, fn, w - 36), fn)
+            zostalo = sekcje[i + 1:]
+            wolne = (y0 + h) - (y + 22) - pelna * len(zostalo)
+            linie = c.zawin(tekst, ft, w - 36, max(1, wolne // (rozm + 4)))
+            for j, l in enumerate(linie):
+                c.tekst((x0 + 36, y + 22 + j * (rozm + 4)), l, ft)
+            y += 22 + len(linie) * (rozm + 4) + 6
+        return
+    # Mało miejsca: po jednym wierszu
+    rz = 16 if rozm > 16 and (y0 + h - y) < (rozm + 6) * len(sekcje) else rozm
+    f = font_tekst(rz)
+    for ik, nag, tekst in sekcje:
+        if y + rz > y0 + h:
+            break
+        c.tekst((x0, y + rz // 2), ikony.znak(ik) or "", font_ikony(rz + 4), anchor="lm")
+        c.tekst((x0 + rz + 10, y), c.przytnij(f"{nag}: {tekst}", f, w - rz - 10), f)
+        y += rz + 6
+
+
 RYSUJ: dict[str, Callable[[Plotno, dict, DanePanelu], None]] = {
     "tekst": _tekst, "encja": _encja, "pasek": _pasek, "baterie": lambda c, el, d: _z_tlem(c, el, d, _baterie),
     "czas": _czas, "pogoda": lambda c, el, d: _z_tlem(c, el, d, _pogoda),
     "zadania": lambda c, el, d: _z_tlem(c, el, d, _zadania),
     "kalendarz": lambda c, el, d: _z_tlem(c, el, d, _kalendarz),
+    "odliczanie": _odliczanie, "imieniny": lambda c, el, d: _z_tlem(c, el, d, _imieniny),
     "zdjecie": _zdjecie, "ikona": _ikona, "linia": _linia, "prostokat": _prostokat, "wifi": _wifi, "kropki": _kropki,
 }
 

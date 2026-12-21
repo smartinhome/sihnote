@@ -101,6 +101,8 @@ class DanePanelu:
     kalendarze: dict[str, list[Wydarzenie]] = field(default_factory=dict)
     # Historia do wykresów: „encja|godziny” → [(czas unix, wartość)] rosnąco
     historie: dict[str, list[tuple[float, float]]] = field(default_factory=dict)
+    # Słupki ze statystyk: „encja|okres|agregacja” → [(początek okresu unix, wartość)] rosnąco
+    slupki: dict[str, list[tuple[float, float]]] = field(default_factory=dict)
     # Teksty z szablonów HA ({{ … }}) już wyliczone: id elementu → tekst
     teksty: dict[str, str] = field(default_factory=dict)
     # Zdjęcia wczytane z multimediów HA: źródło → obraz w odcieniach szarości (tryb „L”)

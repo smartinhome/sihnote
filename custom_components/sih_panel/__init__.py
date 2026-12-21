@@ -26,7 +26,9 @@ from .const import (
     CONF_BETA,
     DOMAIN,
     NAZWA,
+    SERVICE_DISMISS,
     SERVICE_NEXT_PAGE,
+    SERVICE_NOTIFY,
     SERVICE_REFRESH,
     SERVICE_SHOW_PAGE,
     SERVICE_SHOW_PHOTO,
@@ -43,7 +45,10 @@ URL_STATIC = f"/{DOMAIN}_static"
 # Wersja z manifest.json – też w adresie edytora, żeby po aktualizacji przeglądarka nie wzięła starego JS
 WERSJA: str = json.loads((Path(__file__).parent / "manifest.json").read_text(encoding="utf-8"))["version"]
 
-PLATFORMS = [Platform.BUTTON, Platform.EVENT, Platform.IMAGE, Platform.NUMBER, Platform.SELECT, Platform.SENSOR, Platform.UPDATE]
+PLATFORMS = [
+    Platform.BUTTON, Platform.EVENT, Platform.IMAGE, Platform.NOTIFY, Platform.NUMBER, Platform.SELECT,
+    Platform.SENSOR, Platform.UPDATE,
+]
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 type SihPanelConfigEntry = ConfigEntry[PanelManager]
@@ -53,6 +58,7 @@ ATTR_PAGE = "strona"
 ATTR_STEP = "krok"
 ATTR_PHOTO = "zdjecie"
 ATTR_DURATION = "na_ile"
+ATTR_ALL = "wszystkie"
 
 
 def _zrodlo_zdjecia(v: Any) -> str:
@@ -128,6 +134,33 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
             panel_field: vol.All(cv.ensure_list, [cv.string]), vol.Required(ATTR_PHOTO): _zrodlo_zdjecia,
             vol.Optional(ATTR_DURATION): cv.positive_time_period,
         }),
+    )
+    async def _notify(call: ServiceCall) -> None:
+        for m in _managers(hass, call):
+            await m.async_powiadom(
+                call.data["tresc"], call.data.get("tytul", ""), dopisek=call.data.get("dopisek", ""),
+                ikona=call.data.get("ikona", ""), wyglad=call.data.get("wyglad"), na_ile=call.data.get(ATTR_DURATION),
+            )
+
+    async def _dismiss(call: ServiceCall) -> None:
+        for m in _managers(hass, call):
+            await m.async_zamknij_powiadomienie(call.data.get(ATTR_ALL, False))
+
+    hass.services.async_register(
+        DOMAIN, SERVICE_NOTIFY, _notify,
+        vol.Schema({
+            panel_field: vol.All(cv.ensure_list, [cv.string]),
+            vol.Required("tresc"): vol.All(cv.string, vol.Length(min=1, max=500)),
+            vol.Optional("tytul"): vol.All(cv.string, vol.Length(max=100)),
+            vol.Optional("dopisek"): vol.All(cv.string, vol.Length(max=200)),
+            vol.Optional("ikona"): cv.string,
+            vol.Optional("wyglad"): vol.In(["ekran", "pasek"]),
+            vol.Optional(ATTR_DURATION): cv.time_period,
+        }),
+    )
+    hass.services.async_register(
+        DOMAIN, SERVICE_DISMISS, _dismiss,
+        vol.Schema({panel_field: vol.All(cv.ensure_list, [cv.string]), vol.Optional(ATTR_ALL, default=False): cv.boolean}),
     )
     hass.services.async_register(
         DOMAIN, SERVICE_NEXT_PAGE, _next,

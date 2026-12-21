@@ -50,3 +50,48 @@ pokaz_zdjecie:
     na_ile:
       selector:
         duration:
+
+powiadom:
+  fields:
+    panel:
+      selector:
+        config_entry:
+          integration: sih_panel
+    tytul:
+      example: Pralnia
+      selector:
+        text:
+    tresc:
+      required: true
+      example: Pranie skończone – wyjmij je z pralki
+      selector:
+        text:
+          multiline: true
+    dopisek:
+      example: "Program: Bawełna 60°"
+      selector:
+        text:
+    ikona:
+      selector:
+        icon:
+    wyglad:
+      selector:
+        select:
+          options:
+            - ekran
+            - pasek
+          translation_key: powiadomienie_wyglad
+    na_ile:
+      selector:
+        duration:
+
+zamknij_powiadomienie:
+  fields:
+    panel:
+      selector:
+        config_entry:
+          integration: sih_panel
+    wszystkie:
+      default: false
+      selector:
+        boolean:

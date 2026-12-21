@@ -1010,3 +1010,246 @@ async def test_przyciski_i_pelne_odswiezenie(hass: HomeAssistant, modul) -> None
     await hass.services.async_call("number", "set_value", {"entity_id": eid, "value": 10}, blocking=True)
     assert modul.ekran == [{"pelne_co": 10}] and hass.states.get(eid).state == "10"
     await _zakoncz(hass, entry)
+
+
+# ── Powiadomienia ─────────────────────────────────────────────────────────────
+
+async def test_powiadomienia(hass: HomeAssistant, modul) -> None:
+    from pytest_homeassistant_custom_component.common import async_fire_time_changed
+
+    from custom_components.sih_panel.powiadomienia import dobierz_ikone
+
+    assert dobierz_ikone("Pralnia", "Pranie skończone") == "washing-machine"
+    assert dobierz_ikone("Kurier", "przed deszczem") == "package-variant-closed"   # najpierw tytuł
+    assert dobierz_ikone("", "Coś innego") == "bell-outline"
+
+    await _dane_ha(hass)
+    entry = _wpis(["pulpit", "test"])
+    manager = await _uruchom(hass, entry)
+    zdarzenia = []
+    hass.bus.async_listen(EVENT_BUTTON, lambda e: zdarzenia.append(e.data["typ"]))
+
+    # notify.send_message – encja nazywa się jak urządzenie
+    eid, st = await _stan(hass, "notify", "powiadomienie", entry)
+    assert eid == "notify.sih_note" and st is not None
+    ile = len(modul.obrazy)
+    await hass.services.async_call(
+        "notify", "send_message", {"entity_id": eid, "title": "Pralnia", "message": "Pranie skończone"}, blocking=True
+    )
+    assert len(modul.obrazy) == ile + 1 and modul.obrazy[-1][1] is True   # pierwsze – pełne odświeżenie
+    p = manager.powiadomienia[0]
+    assert (p.tytul, p.tresc, p.wyglad) == ("Pralnia", "Pranie skończone", "ekran")
+    assert p.znika - p.przyszlo == timedelta(minutes=30)                   # domyślny czas z opcji
+
+    # Akcja z pełnymi polami – czeka w kolejce, bez pełnego odświeżenia
+    await hass.services.async_call(DOMAIN, "powiadom", {
+        "tytul": "Deszcz", "tresc": "Zamknij okno", "wyglad": "pasek", "na_ile": {"minutes": 2},
+    }, blocking=True)
+    assert len(manager.powiadomienia) == 2 and modul.obrazy[-1][1] is False
+
+    # Dotknięcie zamyka bieżące (strona się nie zmienia, zdarzenie idzie dalej)
+    await modul.wyslij({"typ": "przycisk", "akcja": "single"})
+    await hass.async_block_till_done()
+    assert manager.page_index == 0 and zdarzenia == ["single"]
+    assert [x.tytul for x in manager.powiadomienia] == ["Deszcz"]
+
+    # Po czasie znika samo
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(minutes=3))
+    await hass.async_block_till_done()
+    assert manager.powiadomienia == []
+
+    # Akcja zamykania – wszystkie naraz
+    for i in range(3):
+        await manager.async_powiadom(f"Nr {i}", na_ile=timedelta(0))
+    assert manager.powiadomienia[0].znika is None   # 0 – do zamknięcia przyciskiem
+    await hass.services.async_call(DOMAIN, "zamknij_powiadomienie", {"wszystkie": True}, blocking=True)
+    assert manager.powiadomienia == [] and modul.obrazy[-1][1] is True
+    await modul.wyslij({"typ": "przycisk", "akcja": "single"})
+    await hass.async_block_till_done()
+    assert manager.page_index == 1   # bez powiadomienia przycisk znów zmienia stronę
+    await _zakoncz(hass, entry)
+
+
+# ── Warunki stron ─────────────────────────────────────────────────────────────
+
+def test_warunek_strony_i_godziny() -> None:
+    from datetime import date, datetime
+
+    from custom_components.sih_panel import uklad
+    from custom_components.sih_panel.render import StanEncji, Wydarzenie
+
+    teraz = datetime(2026, 12, 21, 14, 32, tzinfo=dt_util.get_default_time_zone())
+    assert uklad.w_godzinach({}, teraz)
+    assert uklad.w_godzinach({"godz_od": "06:00", "godz_do": "22:00"}, teraz)
+    assert not uklad.w_godzinach({"godz_od": "22:00", "godz_do": "06:00"}, teraz)   # przez północ
+    kal = {"calendar.smieci": [Wydarzenie("Plastik i metal", date(2026, 12, 22), date(2026, 12, 23))]}
+    s = {"warunek": "kalendarz", "warunek_encja": "calendar.smieci", "warunek_wartosc": "plastik, papier"}
+    assert uklad.strona_dostepna(s, {}, kal, teraz)                                  # jutro – domyślnie
+    assert not uklad.strona_dostepna({**s, "warunek_dzien": "dzis"}, {}, kal, teraz)
+    assert not uklad.strona_dostepna({**s, "warunek_wartosc": "szkło"}, {}, kal, teraz)
+    st = {"sensor.t": StanEncji(stan="3.5")}
+    assert uklad.strona_dostepna({"warunek": "ponizej", "warunek_encja": "sensor.t", "warunek_wartosc": "4"}, st, {}, teraz)
+    # „Pomiń pustą”: wszystkie elementy z warunkiem ukryte
+    el = uklad.element("tekst", 0, 0, pokaz_gdy="powyzej", pokaz_encja="sensor.t", pokaz_wartosc="10")
+    pusta = {"pomin_puste": True, "elementy": [el, uklad.element("linia", 0, 0)]}
+    assert not uklad.strona_dostepna(pusta, st, {}, teraz)
+    assert uklad.strona_dostepna({**pusta, "pomin_puste": False}, st, {}, teraz)
+    # Walidacja pól strony
+    strona = {**uklad.szablon_pusty("A"), "czas_min": 2, "godz_od": "6:00", "godz_do": "24:00", "warunek": "kalendarz",
+              "warunek_encja": "calendar.smieci", "warunek_dzien": "jutro", "pomin_puste": True, "od_razu": True}
+    assert uklad.waliduj([strona])[0]["godz_do"] == "24:00"
+    with pytest.raises(Exception):
+        uklad.waliduj([{**strona, "godz_od": "25:00"}])
+
+
+async def test_strony_warunkowe_w_rotacji(hass: HomeAssistant, modul) -> None:
+    from pytest_homeassistant_custom_component.common import async_fire_time_changed
+
+    from custom_components.sih_panel import uklad
+
+    await _dane_ha(hass)
+    hass.states.async_set("input_boolean.goscie", "off")
+    entry = _wpis()
+    manager = await _uruchom(hass, entry)
+    a, b, c = (uklad.szablon_pusty(n) for n in ("A", "B", "C"))
+    b.update(warunek="rowny", warunek_encja="input_boolean.goscie", warunek_wartosc="on", od_razu=True)
+    c["czas_min"] = 2
+    await manager.async_save_pages([a, b, c])
+    await manager.async_show_page("A")
+
+    async def czekaj(s: float) -> None:
+        async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=s))
+        await hass.async_block_till_done()
+
+    # B bez spełnionego warunku – przycisk i wskaźnik stron ją pomijają
+    await manager.async_next_page(1)
+    assert manager.current_page["nazwa"] == "C"
+    assert manager._snapshot().stron == 2
+    await manager.async_next_page(-1)
+    assert manager.current_page["nazwa"] == "A"
+
+    # Warunek spełniony – „pokaż od razu”, potem zwykła strona w rotacji
+    hass.states.async_set("input_boolean.goscie", "on")
+    await hass.async_block_till_done()
+    assert manager.current_page["nazwa"] == "B"
+    assert manager._snapshot().stron == 3
+    # Bieżąca strona traci warunek – panel przechodzi dalej
+    hass.states.async_set("input_boolean.goscie", "off")
+    await hass.async_block_till_done()
+    assert manager.current_page["nazwa"] == "C"
+
+    # Własny czas strony działa także przy wyłączonej „Zmianie strony co”
+    assert manager.zmiana_co == 0 and manager.czas_strony() == 2
+    await czekaj(130)
+    assert manager.current_page["nazwa"] == "A"
+    await czekaj(400)
+    assert manager.current_page["nazwa"] == "A"   # A nie ma własnego czasu
+    await _zakoncz(hass, entry)
+
+
+# ── Kalendarz z kartki, odliczanie, słupki ────────────────────────────────────
+
+def test_swieta_i_imieniny() -> None:
+    from datetime import date
+    from zoneinfo import ZoneInfo
+
+    from custom_components.sih_panel import swieta
+
+    assert len(swieta.IMIENINY) == 366 and all(swieta.IMIENINY.values())
+    assert swieta.wielkanoc(2026) == date(2026, 4, 5) and swieta.wielkanoc(2027) == date(2027, 3, 28)
+    assert swieta.imieniny(date(2026, 12, 21)) == ["Tomasza", "Piotra", "Seweryna"]
+    assert swieta.imieniny(date(2026, 12, 21), 1) == ["Tomasza"]
+    waw = ZoneInfo("Europe/Warsaw")
+    nazwy = lambda d: [n for n, _ in swieta.swieta(d, strefa=waw)]   # noqa: E731
+    assert "Boże Ciało" in nazwy(date(2026, 6, 4))
+    assert "Przesilenie zimowe – najkrótszy dzień" in nazwy(date(2026, 12, 21))
+    assert "Pierwszy dzień wiosny" in nazwy(date(2026, 3, 20))
+    assert ("Wigilia", "wolne") in swieta.swieta(date(2026, 12, 24))
+    assert nazwy(date(2026, 9, 13)) == ["Dzień Programisty"]
+    assert swieta.swieta(date(2026, 12, 21), nietypowe=False) == []
+    assert (swieta.tydzien(date(2026, 12, 21)), swieta.dzien_roku(date(2026, 12, 21)),
+            swieta.do_konca_roku(date(2026, 12, 21))) == (52, 355, 10)
+
+
+def test_odliczanie_i_slupki() -> None:
+    from datetime import date, datetime
+    from zoneinfo import ZoneInfo
+
+    from custom_components.sih_panel import elementy as E, uklad
+    from custom_components.sih_panel.pages import renderuj
+    from custom_components.sih_panel.render import DanePanelu, StanEncji, Wydarzenie
+
+    strefa = ZoneInfo("Europe/Warsaw")
+    teraz = datetime(2026, 12, 21, 14, 32, tzinfo=strefa)
+    assert [E.opis_dni(n) for n in (0, 1, 3, -1, -5)] == ["dziś", "jutro", "za 3 dni", "wczoraj", "5 dni temu"]
+    assert E.opis_dni(22, tygodnie=True) == "za 3 tygodnie" and E.opis_dni(40, tygodnie=True) == "za 6 tygodni"
+    assert E.parsuj_date("27.06") == (None, 6, 27) and E.parsuj_date("2027-06-27") == (2027, 6, 27)
+    assert E.parsuj_date("1.1.2027") == (2027, 1, 1) and E.parsuj_date("32.01") is None
+    d = DanePanelu(
+        teraz=teraz,
+        stany={"input_datetime.ur": StanEncji(stan="2019-12-22"), "sensor.ts": StanEncji(stan="2027-01-05T23:30:00+00:00")},
+        kalendarze={"calendar.dom": [Wydarzenie("Przegląd auta", date(2027, 1, 31), date(2027, 2, 1))]},
+    )
+    el = lambda **kw: uklad.element("odliczanie", 0, 0, **kw)   # noqa: E731
+    assert E.termin_odliczania(el(data="24.12"), d)[0] == date(2026, 12, 24)
+    assert E.termin_odliczania(el(data="20.12"), d)[0] == date(2027, 12, 20)   # co roku – już było
+    assert E.termin_odliczania(el(data="20.12.2026", co_roku=False), d)[0] == date(2026, 12, 20)
+    assert E.termin_odliczania(el(data_z="encja", encja="input_datetime.ur"), d)[0] == date(2026, 12, 22)
+    assert E.termin_odliczania(el(data_z="encja", encja="sensor.ts", co_roku=False), d)[0] == date(2027, 1, 6)
+    assert E.termin_odliczania(el(data_z="kalendarz", encja="calendar.dom", filtr="przegląd"), d) == (date(2027, 1, 31), "Przegląd auta")
+    # Słupki: 7 dni, brakujące dni puste, ostatni = dziś
+    poczatek = lambda dz: datetime.combine(dz, datetime.min.time(), tzinfo=strefa).timestamp()   # noqa: E731
+    pkt = [(poczatek(date(2026, 12, 15)), 11.2), (poczatek(date(2026, 12, 21)), 8.4)]
+    kub = E.kubelki_slupkow("7d", pkt, teraz)
+    assert len(kub) == 7 and kub[0] == ("wt", 11.2) and kub[-1] == ("dziś", 8.4) and kub[3][1] is None
+    assert [p for p, _ in E.kubelki_slupkow("12m", [], teraz)][-1] == "gru"
+    assert len(E.kubelki_slupkow("24h", [], teraz)) == 24
+    # Wszystkie nowe elementy rysują się bez błędu (wprost, bo rysuj_uklad połyka wyjątki)
+    d.slupki = {uklad.klucz_slupkow("sensor.e", "7d", "auto"): pkt}
+    d.stany["sensor.e"] = StanEncji(stan="5", jednostka="kWh")
+    strona = {"typ": "uklad", "elementy": [
+        uklad.element("odliczanie", 10, 10), uklad.element("odliczanie", 200, 10, wyglad_odl="liczba", data="1.1.2027"),
+        uklad.element("odliczanie", 10, 140, w=380, h=24, wyglad_odl="wiersz", data_z="kalendarz", encja="calendar.dom"),
+        uklad.element("imieniny", 10, 170, w=380, h=60, info=True),
+        uklad.element("encja", 10, 230, w=380, h=60, encja="sensor.e", styl="slupki"),
+    ]}
+    for el in strona["elementy"]:
+        E.RYSUJ[el["typ"]](E.Plotno(), el, d)
+    assert len(renderuj(strona, d).urzadzenie) == BAJTY_1BIT
+
+
+async def test_slupki_ze_statystyk(hass: HomeAssistant, modul) -> None:
+    from datetime import datetime
+
+    from custom_components.sih_panel import uklad
+
+    await _dane_ha(hass)
+    hass.states.async_set("sensor.energia", "1234", {"state_class": "total_increasing", "unit_of_measurement": "kWh"})
+    hass.states.async_set("sensor.temp", "1.5", {"state_class": "measurement"})
+    entry = _wpis()
+    manager = await _uruchom(hass, entry)
+    zapytania = []
+    dzis = dt_util.start_of_local_day()
+
+    def statystyki(_hass, start, koniec, ids, okres, jednostki, typy):
+        zapytania.append((next(iter(ids)), start, okres, typy))
+        pole = next(iter(typy))
+        return {next(iter(ids)): [{"start": (dzis - timedelta(days=1)).timestamp(), pole: 11.5},
+                                  {"start": datetime.fromtimestamp(dzis.timestamp(), dt_util.UTC), pole: 3.0}]}
+
+    instancja = SimpleNamespace(async_add_executor_job=lambda fn, *a: hass.async_add_executor_job(fn, *a))
+    strona = uklad.szablon_pusty("Energia")
+    strona["elementy"] += [uklad.element("encja", 10, 10, w=380, h=150, encja="sensor.energia", styl="slupki"),
+                           uklad.element("encja", 10, 170, w=380, h=90, encja="sensor.temp", styl="slupki", okres="24h")]
+    with (
+        patch("homeassistant.components.recorder.get_instance", return_value=instancja),
+        patch("homeassistant.components.recorder.statistics.statistics_during_period", statystyki),
+    ):
+        await manager.async_save_pages([strona])
+    assert {(z[0], z[2], frozenset(z[3])) for z in zapytania} == {
+        ("sensor.energia", "day", frozenset({"change"})), ("sensor.temp", "hour", frozenset({"mean"}))}
+    start_dni = next(z[1] for z in zapytania if z[0] == "sensor.energia")
+    assert dt_util.as_local(start_dni) == dzis - timedelta(days=6)
+    dane = manager._snapshot()
+    assert dane.slupki[uklad.klucz_slupkow("sensor.energia", "7d", "auto")][-1] == (dzis.timestamp(), 3.0)
+    await _zakoncz(hass, entry)

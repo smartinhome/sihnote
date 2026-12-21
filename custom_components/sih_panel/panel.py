@@ -38,6 +38,8 @@ from .const import (
     CONF_LABEL,
     CONF_MODUL_ID,
     CONF_PAGES,
+    CONF_POW_MIN,
+    CONF_POW_WYGLAD,
     CONF_TODO,
     CONF_TOKEN,
     CONF_WEATHER,
@@ -48,6 +50,7 @@ from .const import (
 from . import uklad, zdjecia
 from .klient import BladModulu, KlientNote, ZlyKlucz
 from .pages import renderuj
+from .powiadomienia import MAKS_KOLEJKA, Powiadomienie
 from .render import DanePanelu, Pogoda, Prognoza, StanEncji, Wydarzenie
 
 _LOGGER = logging.getLogger(__name__)
@@ -106,6 +109,16 @@ class PanelManager:
         self._kalendarze: dict[str, list[Wydarzenie]] = {}                # encja calendar → wydarzenia
         self._kal_unsub: CALLBACK_TYPE | None = None
         self._historie: dict[str, list[tuple[float, float]]] = {}       # „encja|godziny” → punkty
+        self._slupki: dict[str, list[tuple[float, float]]] = {}         # „encja|okres|agregacja” → statystyki
+        # Powiadomienia na ekranie: kolejka (pierwsze jest pokazywane) i odliczanie do zniknięcia
+        self._powiadomienia: list[Powiadomienie] = []
+        self._pow_cancel: CALLBACK_TYPE | None = None
+        self._pow_nr = 0
+        self.pow_wyglad: str = opts.get(CONF_POW_WYGLAD) or "ekran"
+        self.pow_min: int = int(opts.get(CONF_POW_MIN, 30))
+        # Warunki stron: dostępność przy ostatnim sprawdzeniu (pojawienie się strony, zniknięcie bieżącej)
+        self._dostepnosc: dict[str, bool] = {}
+        self._warunki_unsub: CALLBACK_TYPE | None = None
         self._zdjecia: dict[str, tuple[Image.Image, Any]] = {}          # źródło → (obraz „L”, znacznik pliku)
         self._zdjecia_bledy: dict[str, float] = {}                      # źródło → kiedy się nie udało
         self._powrot_cancel: CALLBACK_TYPE | None = None   # powrót na stronę domyślną po bezczynności
@@ -145,11 +158,13 @@ class PanelManager:
         self._unsub.append(async_track_time_change(hass, self._po_polnocy, hour=0, minute=0, second=5))
         self._subscribe_todo()
         self._subscribe_entities()
+        self._subscribe_warunki()
 
         await self._refresh_forecast()
         await self._refresh_todo()
         await self._refresh_calendars()
         await self._refresh_histories()
+        self._dostepnosc = self._dostepnosc_stron()
         await self.async_render()
         if self.klient:
             # Po połączeniu (_on_polaczenie) od razu wysyłamy obraz
@@ -194,6 +209,12 @@ class PanelManager:
         if self._encje_unsub:
             self._encje_unsub()
             self._encje_unsub = None
+        if self._warunki_unsub:
+            self._warunki_unsub()
+            self._warunki_unsub = None
+        if self._pow_cancel:
+            self._pow_cancel()
+            self._pow_cancel = None
         if self._zmiana_cancel:
             self._zmiana_cancel()
             self._zmiana_cancel = None
@@ -246,7 +267,9 @@ class PanelManager:
         self._planuj_rotacje()
         self._subscribe_todo()
         self._subscribe_entities()
+        self._subscribe_warunki()
         await self._ensure_sources(self.strony)
+        self._dostepnosc = self._dostepnosc_stron()
         await self.async_push()
         return strony
 
@@ -284,6 +307,9 @@ class PanelManager:
         for encja, godz in self._charts(strony):
             if uklad.klucz_wykresu(encja, godz) not in self._historie:
                 await self._refresh_history(encja, godz)
+        for encja, okres, agr in self._bars(strony):
+            if uklad.klucz_slupkow(encja, okres, agr) not in self._slupki:
+                await self._refresh_slupki(encja, okres, agr)
 
     # ── Zdjęcia ─────────────────────────────────────────────────────────────
     def _folder_zdjec(self) -> tuple[str, Path] | None:
@@ -466,6 +492,12 @@ class PanelManager:
             wynik |= uklad.wykresy(s)
         return wynik
 
+    def _bars(self, strony: list[dict]) -> set[tuple[str, str, str]]:
+        wynik: set[tuple[str, str, str]] = set()
+        for s in strony:
+            wynik |= uklad.slupki(s)
+        return wynik
+
     def _calendars(self, strony: list[dict]) -> set[str]:
         wynik: set[str] = set()
         for s in strony:
@@ -622,6 +654,48 @@ class PanelManager:
     async def _refresh_histories(self, _now: datetime | None = None) -> None:
         for encja, godz in self._charts(self.strony):
             await self._refresh_history(encja, godz)
+        for encja, okres, agr in self._bars(self.strony):
+            await self._refresh_slupki(encja, okres, agr)
+
+    def _agregacja(self, encja: str, agr: str) -> str:
+        """„auto”: liczniki (state_class total/total_increasing) – suma, czujniki – średnia."""
+        if agr != "auto":
+            return agr
+        st = self.hass.states.get(encja)
+        klasa = st.attributes.get("state_class") if st else None
+        return "suma" if klasa in ("total", "total_increasing") else "srednia"
+
+    async def _refresh_slupki(self, encja: str, okres: str, agr: str) -> None:
+        """Statystyki długoterminowe (jak panel Energia): zmiana w okresie albo max/średnia/min."""
+        try:
+            from homeassistant.components.recorder import get_instance, statistics
+        except ImportError:
+            return
+        ile, per = uklad.OKRESY.get(okres, uklad.OKRESY["7d"])
+        teraz = dt_util.now()
+        if per == "hour":
+            start = teraz.replace(minute=0, second=0, microsecond=0) - timedelta(hours=ile - 1)
+        elif per == "day":
+            start = dt_util.start_of_local_day() - timedelta(days=ile - 1)
+        else:
+            r, m = divmod(teraz.year * 12 + teraz.month - 1 - (ile - 1), 12)
+            start = dt_util.start_of_local_day().replace(year=r, month=m + 1, day=1)
+        rodzaj = self._agregacja(encja, agr)
+        pole = {"suma": "change", "max": "max", "srednia": "mean", "min": "min"}.get(rodzaj, "mean")
+        try:
+            wynik = await get_instance(self.hass).async_add_executor_job(
+                statistics.statistics_during_period, self.hass, dt_util.as_utc(start), None, {encja}, per, None, {pole},
+            )
+        except Exception as err:  # noqa: BLE001 – brak recordera / statystyk nie może zatrzymać panelu
+            _LOGGER.debug("Statystyki %s niedostępne: %s", encja, err)
+            return
+        punkty: list[tuple[float, float]] = []
+        for w in wynik.get(encja, []):
+            v, ts = w.get(pole), w.get("start")
+            if v is None or ts is None:
+                continue
+            punkty.append((ts.timestamp() if isinstance(ts, datetime) else float(ts), float(v)))
+        self._slupki[uklad.klucz_slupkow(encja, okres, agr)] = sorted(punkty)
 
     async def _refresh_calendars(self, _now: datetime | None = None) -> None:
         for encja in self._calendars(self.strony):
@@ -736,7 +810,8 @@ class PanelManager:
         strona = strona if strona is not None else self.current_page
         encje, pogody, listy = self._sources([strona])
 
-        aktywne = [s["id"] for s in self.pages]
+        # Wskaźnik stron liczy tylko strony w rotacji (z bieżącą, nawet gdy pokazana mimo warunku)
+        aktywne = [s["id"] for s in self.pages if s["id"] == strona.get("id") or self._dostepnosc.get(s["id"], True)]
         return DanePanelu(
             teraz=teraz,
             pogoda=self._pogoda(self.weather, teraz) if self.weather else Pogoda(),
@@ -744,7 +819,7 @@ class PanelManager:
             podpis=self.label,
             wifi_dbm=float(self.rssi) if self.online and self.rssi is not None else None,
             strona=aktywne.index(strona["id"]) if strona.get("id") in aktywne else self.page_index,
-            stron=len(self.pages),
+            stron=len(aktywne),
             stany={
                 e: s for e in (encje | self._encje_baterii() if uklad.ma_baterie(strona) else encje)
                 if (s := self._stan(e)) is not None
@@ -759,6 +834,10 @@ class PanelManager:
             historie={
                 uklad.klucz_wykresu(e, g): list(self._historie.get(uklad.klucz_wykresu(e, g), []))
                 for e, g in uklad.wykresy(strona)
+            },
+            slupki={
+                uklad.klucz_slupkow(e, o, a): list(self._slupki.get(uklad.klucz_slupkow(e, o, a), []))
+                for e, o, a in uklad.slupki(strona)
             },
         )
 
@@ -783,7 +862,8 @@ class PanelManager:
         async with self._render_lock:
             await self._zaladuj_zdjecia(self.current_page)
             dane = self._snapshot()
-            obraz = await self.hass.async_add_executor_job(renderuj, self.current_page, dane)
+            pow_ = (self._powiadomienia[0], 1, len(self._powiadomienia)) if self._powiadomienia else None
+            obraz = await self.hass.async_add_executor_job(renderuj, self.current_page, dane, pow_)
             self.last_png = obraz.podglad
             self.last_render = dane.teraz
         for listener in self._listeners:
@@ -924,6 +1004,10 @@ class PanelManager:
         )
         for cb in self._przycisk_listeners:
             cb(typ)
+        if self._powiadomienia:
+            # Dotknięcie przy powiadomieniu zamyka je (strona się nie zmienia)
+            await self.async_zamknij_powiadomienie()
+            return
         if typ == "single":
             await self.async_next_page(1)
         elif typ == "double":
@@ -972,19 +1056,27 @@ class PanelManager:
         if self._rotacja_cancel:
             self._rotacja_cancel()
             self._rotacja_cancel = None
-        if not self.zmiana_co or len(self.pages) < 2:
+        minuty = self.czas_strony()
+        if not minuty or len(self.pages) < 2:
             return
 
         async def dalej(_now: datetime) -> None:
             self._rotacja_cancel = None
-            if self._chwila_cancel:   # strona „na chwilę” ma pierwszeństwo – zmiana po jej końcu
+            # Strona „na chwilę” i powiadomienie na cały ekran mają pierwszeństwo – zmiana po ich końcu
+            if self._chwila_cancel or any(p.wyglad == "ekran" for p in self._powiadomienia):
                 self._planuj_rotacje()
                 return
             await self.async_next_page(1)
 
         self._rotacja_cancel = async_call_later(
-            self.hass, self.zmiana_co * 60, HassJob(dalej, "sih_panel automatyczna zmiana strony", cancel_on_shutdown=True)
+            self.hass, minuty * 60, HassJob(dalej, "sih_panel automatyczna zmiana strony", cancel_on_shutdown=True)
         )
+
+    def czas_strony(self) -> int:
+        """Ile minut bieżąca strona jest w rotacji: własny czas strony albo „Zmiana strony co”."""
+        if not self.strony:
+            return self.zmiana_co
+        return int(self.current_page.get("czas_min") or 0) or self.zmiana_co
 
     async def async_ustaw_zmiane(self, minuty: int) -> None:
         """Automatyczna zmiana strony co `minuty` (0 – wyłączona); zapamiętywana z układem stron."""
@@ -1036,15 +1128,141 @@ class PanelManager:
         await self.async_push()
 
     async def async_next_page(self, step: int = 1) -> None:
-        await self.async_show_page((self.page_index + step) % len(self.pages))
+        """O `step` stron w rotacji – strony bez spełnionego warunku są pomijane."""
+        n = len(self.pages)
+        teraz = dt_util.now()
+        i = self.page_index % n
+        kier = 1 if step >= 0 else -1
+        for _ in range(abs(step)):
+            for _ in range(n):
+                i = (i + kier) % n
+                if self._dostepna(self.pages[i], teraz):
+                    break
+        await self.async_show_page(i)
+
+    # ── Warunki stron ───────────────────────────────────────────────────────
+    def _dostepna(self, strona: dict, teraz: datetime | None = None) -> bool:
+        encje, _, _ = uklad.zrodla(strona)
+        if (e := uklad.encja_warunku(strona)):
+            encje.add(e)
+        stany = {e: s for e in encje if (s := self._stan(e)) is not None}
+        return uklad.strona_dostepna(strona, stany, self._kalendarze, teraz or dt_util.now())
+
+    def _dostepnosc_stron(self) -> dict[str, bool]:
+        teraz = dt_util.now()
+        return {s["id"]: self._dostepna(s, teraz) for s in self.pages}
+
+    @callback
+    def _subscribe_warunki(self) -> None:
+        """Encje z warunków stron (i elementów stron z „pomiń pustą”) – zmiana od razu sprawdza rotację."""
+        if self._warunki_unsub:
+            self._warunki_unsub()
+            self._warunki_unsub = None
+        encje: set[str] = set()
+        for s in self.pages:
+            if (e := uklad.encja_warunku(s)):
+                encje.add(e)
+            if s.get("pomin_puste"):
+                encje |= {el["pokaz_encja"] for el in s.get("elementy", []) if el.get("pokaz_encja")}
+        if encje:
+            self._warunki_unsub = async_track_state_change_event(self.hass, sorted(encje), self._on_warunek)
+
+    async def _on_warunek(self, _event: Event[EventStateChangedData]) -> None:
+        await self._sprawdz_warunki()
+
+    async def _sprawdz_warunki(self) -> bool:
+        """Strona, która właśnie się pojawiła z opcją „pokaż od razu” – na ekran; bieżąca, która zniknęła – dalej.
+
+        Zwraca True, gdy panel dostał nowy obraz.
+        """
+        stare, nowe = self._dostepnosc, self._dostepnosc_stron()
+        self._dostepnosc = nowe
+        if not self.strony or stare == nowe:
+            return False
+        biezaca = self.current_page["id"]
+        for s in self.pages:
+            if s.get("od_razu") and nowe.get(s["id"]) and stare.get(s["id"]) is False and s["id"] != biezaca:
+                await self.async_show_page(s["id"])
+                return True
+        if stare.get(biezaca) and not nowe.get(biezaca) and any(nowe.values()):
+            await self.async_next_page(1)
+            return True
+        return await self.async_push()   # wskaźnik stron
+
+    # ── Powiadomienia ───────────────────────────────────────────────────────
+    @property
+    def powiadomienia(self) -> list[Powiadomienie]:
+        return list(self._powiadomienia)
+
+    async def async_powiadom(
+        self, tresc: str, tytul: str = "", *, dopisek: str = "", ikona: str = "",
+        wyglad: str | None = None, na_ile: timedelta | None = None,
+    ) -> None:
+        """Powiadomienie na ekranie. Kolejne czekają w kolejce; dotknięcie przycisku zamyka bieżące."""
+        teraz = dt_util.now()
+        if na_ile is None:
+            na_ile = timedelta(minutes=self.pow_min)
+        self._pow_nr += 1
+        p = Powiadomienie(
+            tresc=str(tresc).strip(), tytul=str(tytul or "").strip(), dopisek=str(dopisek or "").strip(),
+            ikona=str(ikona or "").strip(), wyglad=wyglad or self.pow_wyglad, przyszlo=teraz,
+            znika=teraz + na_ile if na_ile.total_seconds() > 0 else None, id=self._pow_nr,
+        )
+        pierwsze = not self._powiadomienia
+        self._powiadomienia.append(p)
+        del self._powiadomienia[:-MAKS_KOLEJKA]
+        self._planuj_znikanie()
+        self._powiadom()
+        # Pierwsze powiadomienie z pełnym odświeżeniem – czysty obraz widoczny z daleka
+        await self.async_push(pelny=pierwsze)
+
+    async def async_zamknij_powiadomienie(self, wszystkie: bool = False) -> bool:
+        if not self._powiadomienia:
+            return False
+        bylo_ekran = self._powiadomienia[0].wyglad == "ekran"
+        if wszystkie:
+            self._powiadomienia.clear()
+        else:
+            self._powiadomienia.pop(0)
+        self._planuj_znikanie()
+        self._powiadom()
+        # Powrót z czarnego ekranu powiadomienia na stronę – pełne odświeżenie bez śladów
+        await self.async_push(pelny=bylo_ekran and not self._powiadomienia)
+        return True
+
+    @callback
+    def _planuj_znikanie(self) -> None:
+        if self._pow_cancel:
+            self._pow_cancel()
+            self._pow_cancel = None
+        terminy = [p.znika for p in self._powiadomienia if p.znika]
+        if not terminy:
+            return
+        za = max(0.0, (min(terminy) - dt_util.now()).total_seconds())
+        self._pow_cancel = async_call_later(
+            self.hass, za + 0.1, HassJob(self._po_czasie, "sih_panel koniec powiadomienia", cancel_on_shutdown=True)
+        )
+
+    async def _po_czasie(self, _now: datetime) -> None:
+        self._pow_cancel = None
+        teraz = dt_util.now()
+        przed = list(self._powiadomienia)
+        self._powiadomienia = [p for p in przed if not p.znika or p.znika > teraz]
+        self._planuj_znikanie()
+        if len(self._powiadomienia) != len(przed):
+            self._powiadom()
+            await self.async_push(pelny=przed[0].wyglad == "ekran" and not self._powiadomienia)
 
     # ── Zdarzenia ───────────────────────────────────────────────────────────
     async def _on_minute(self, _now: datetime) -> None:
-        await self.async_push()
+        # Godziny pokazywania i warunki z kalendarza zmieniają się z czasem
+        if not await self._sprawdz_warunki():
+            await self.async_push()
 
     async def _on_calendar_changed(self, event: Event[EventStateChangedData]) -> None:
         await self._refresh_calendar(event.data["entity_id"])
-        await self.async_push()
+        if not await self._sprawdz_warunki():
+            await self.async_push()
 
     async def _on_todo_changed(self, event: Event[EventStateChangedData]) -> None:
         await self._refresh_list(event.data["entity_id"])

@@ -13,8 +13,12 @@ myszą, a panel je wyświetla. Ekran zmienia się sam, gdy zmieniają się dane 
 
 - **Edytor stron w HA**: przeciągasz elementy na ekran i od razu widzisz podgląd.
 - **Elementy**: dowolne encje, zegar i data, pogoda z prognozą, kalendarz (np. wywóz śmieci),
-  listy zadań, wykresy, paski postępu, baterie czujników, ikony, zdjęcia w 4 odcieniach szarości.
-- **Kilka stron**: przełączanie przyciskiem dotykowym, z HA albo automatycznie co kilka minut.
+  listy zadań, wykresy, słupki dzienne (np. zużycie prądu), paski postępu, baterie czujników,
+  odliczanie dni, imieniny i święta, ikony, zdjęcia w 4 odcieniach szarości.
+- **Kilka stron**: przełączanie przyciskiem dotykowym, z HA albo automatycznie. Każda strona może mieć
+  własny czas i warunek, np. strona wywozu śmieci tylko dzień przed wywozem.
+- **Powiadomienia**: encja `notify.sih_note` pokazuje wiadomość z automatyzacji na całym ekranie
+  albo w pasku u góry; dotknięcie przycisku ją zamyka.
 - **Widoczność elementu**: element może się pokazywać tylko przy określonym stanie, np. alert pogodowy.
 - **Zdjęcia**: z Multimediów HA albo wysłane z telefonu przez stronę panelu.
 - **Automatyzacje**: przycisk na panelu może uruchamiać dowolną automatyzację w HA.

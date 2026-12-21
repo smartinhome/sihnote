@@ -64,6 +64,7 @@ def _strony(hass: HomeAssistant, connection, msg) -> None:
         "pogoda": m.weather,
         "zadania": m.todo,
         "podpis": m.label,
+        "zmiana_co": m.zmiana_co,
     })
 
 

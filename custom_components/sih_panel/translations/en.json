@@ -44,11 +44,15 @@
           "weather_entity": "Weather",
           "todo_entity": "To-do list",
           "label": "Footer label",
-          "beta": "Updates: include beta versions"
+          "beta": "Updates: include beta versions",
+          "powiadomienie_wyglad": "Notifications: layout",
+          "powiadomienie_min": "Notifications: hide after"
         },
         "description": "Default data sources for the Weather and To-do elements. Pages are designed in the editor: sidebar → SIH Note.",
         "data_description": {
-          "beta": "Also offer test (beta) versions of the module firmware and the integration under Settings → Updates. For the integration this also sets the Pre-release switch in the Marketplace."
+          "beta": "Also offer test (beta) versions of the module firmware and the integration under Settings → Updates. For the integration this also sets the Pre-release switch in the Marketplace.",
+          "powiadomienie_wyglad": "Default layout of notifications from notify.send_message and the Notify action: full screen or a bar over the page.",
+          "powiadomienie_min": "The notification disappears after this many minutes (0 = only when the button is touched)."
         }
       }
     }
@@ -177,6 +181,62 @@
           "name": "For how long",
           "description": "Optional: after this time the panel returns to the previous page (e.g. a camera frame for 2 minutes after the doorbell). Touching the button ends it earlier."
         }
+      }
+    },
+    "powiadom": {
+      "name": "Notify",
+      "description": "Shows a notification on the screen. Further ones wait in a queue; touching the button closes the current one and it also disappears after the set time – the panel returns to the page it showed.",
+      "fields": {
+        "panel": {
+          "name": "Panel",
+          "description": "Empty = all panels."
+        },
+        "tytul": {
+          "name": "Title",
+          "description": "E.g. Laundry."
+        },
+        "tresc": {
+          "name": "Message",
+          "description": "Large text in the middle of the screen."
+        },
+        "dopisek": {
+          "name": "Note",
+          "description": "Smaller text below the message."
+        },
+        "ikona": {
+          "name": "Icon",
+          "description": "Empty = chosen from the text."
+        },
+        "wyglad": {
+          "name": "Layout",
+          "description": "Empty = from the integration options."
+        },
+        "na_ile": {
+          "name": "Duration",
+          "description": "Disappears after this time (0 = only on touch). Empty = from the integration options."
+        }
+      }
+    },
+    "zamknij_powiadomienie": {
+      "name": "Close notification",
+      "description": "Closes the current notification on the screen (like touching the button).",
+      "fields": {
+        "panel": {
+          "name": "Panel",
+          "description": "Empty = all panels."
+        },
+        "wszystkie": {
+          "name": "All",
+          "description": "Also closes notifications waiting in the queue."
+        }
+      }
+    }
+  },
+  "selector": {
+    "powiadomienie_wyglad": {
+      "options": {
+        "ekran": "Full screen",
+        "pasek": "Bar at the top"
       }
     }
   }

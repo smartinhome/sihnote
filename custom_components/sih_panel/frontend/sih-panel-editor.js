@@ -14,6 +14,8 @@ const TYPY = {
   pogoda: ["Pogoda", "mdi:weather-partly-cloudy"],
   zadania: ["Lista zadań", "mdi:format-list-bulleted"],
   kalendarz: ["Kalendarz", "mdi:calendar-month-outline"],
+  odliczanie: ["Odliczanie", "mdi:timer-sand"],
+  imieniny: ["Imieniny i święta", "mdi:calendar-heart"],
   zdjecie: ["Zdjęcie", "mdi:image-outline"],
   ikona: ["Ikona", "mdi:emoticon-outline"],
   linia: ["Linia", "mdi:minus"],
@@ -40,6 +42,8 @@ const FOLDER = (el) => /^media-source:\/\/media_source\//.test(el.zrodlo || "") 
 const PROGNOZA = (el, w) => ["dni", "godziny"].includes(w(el, "wyglad"));
 const BIEZACA = (el, w) => !PROGNOZA(el, w);
 const LISTA_KAL = (el, w) => ["dni", "lista"].includes(w(el, "widok"));
+const SLUPKI = (el, w) => w(el, "styl") === "slupki";
+const DATA_Z = (z) => (el, w) => w(el, "data_z") === z;
 
 // [pole, rodzaj, etykieta, warunek pokazania]
 const POLA = {
@@ -65,6 +69,11 @@ const POLA = {
     ["negacja_alert", "bool", "Alert (meteoalarm, dym, zalanie…): odwróć kolory"],
     ["godziny", "godziny", "Wykres: zakres historii", (el, w) => w(el, "styl") === "wykres"],
     ["wypelnienie", "bool", "Wykres: jasnoszare wypełnienie pod linią", (el, w) => w(el, "styl") === "wykres"],
+    ["okres", "okres", "Słupki: okres", SLUPKI],
+    ["agregacja", "agregacja", "Słupek to", SLUPKI],
+    ["liczba", "liczba_slupki", "Liczba u góry", SLUPKI],
+    ["podpisy", "bool", "Wartości nad słupkami", SLUPKI],
+    ["dzis_czarny", "bool", "Bieżący słupek czarny (poprzednie jasnoszare)", SLUPKI],
   ],
   pasek: [
     ["encja", "encja", "Encja (liczba: procent, poziom, postęp…)"],
@@ -138,6 +147,32 @@ const POLA = {
     ["rozmiar", "rozmiar_kal", "Rozmiar", (el, w) => w(el, "widok") !== "tydzien"],
     ...POLA_TLA,
   ],
+  odliczanie: [
+    ["etykieta", "text", "Nazwa (puste = tytuł wydarzenia z kalendarza)"],
+    ["data_z", "data_z", "Data z"],
+    ["data", "text", "Data (np. 24.12 albo 27.06.2027)", DATA_Z("data")],
+    ["encja", "encja", "Encja z datą (input_datetime, sensor daty)", DATA_Z("encja")],
+    ["encja", "encja:calendar", "Kalendarz – najbliższe wydarzenie", DATA_Z("kalendarz")],
+    ["filtr", "text", "Tytuł zawiera (opcjonalnie, kilka po przecinku)", DATA_Z("kalendarz")],
+    ["co_roku", "bool", "Co roku (urodziny, rocznica)", (el, w) => w(el, "data_z") !== "kalendarz"],
+    ["wyglad_odl", "wyglad_odl", "Wygląd"],
+    ["ikona", "ikona", "Ikona (puste = bez, przy kalendarzu – dobrana do tytułu)"],
+    ["rozmiar", "rozmiar", "Rozmiar liczby (największy, jaki się zmieści)", (el, w) => w(el, "wyglad_odl") !== "wiersz"],
+    ["czarne_od", "int:-1:365", "Biel na czerni od tylu dni przed (−1 = nigdy, 0 = w dniu terminu)"],
+    ["po_terminie", "po_terminie", "Po terminie"],
+    ["tygodnie", "bool", "Dalekie daty w tygodniach („za 6 tygodni”)"],
+    ...POLA_TLA,
+  ],
+  imieniny: [
+    ["imieniny", "bool", "Imieniny"],
+    ["swieta", "bool", "Święta i dni wolne (też Wielkanoc, Boże Ciało)"],
+    ["nietypowe", "bool", "Dni nietypowe (przesilenie, Dzień Babci, Dzień Kota…)"],
+    ["info", "bool", "Tydzień · dzień roku · do końca roku"],
+    ["ile", "int:1:6", "Imion najwyżej"],
+    ["jutro_od", "jutro_od", "Dzień"],
+    ["rozmiar", "rozmiar_kal", "Rozmiar"],
+    ...POLA_TLA,
+  ],
   zdjecie: [
     ["zrodlo", "zdjecie", "Zdjęcie"],
     ["pokaz_co", "pokaz_co", "Pokaz slajdów: następne zdjęcie", FOLDER],
@@ -166,7 +201,20 @@ const POLA = {
 };
 
 const WYROWNANIE = [["l", "do lewej"], ["s", "do środka"], ["p", "do prawej"]];
-const STYLE = [["wiersz", "Wiersz: nazwa … wartość"], ["kafel", "Kafel: nazwa nad dużą wartością"], ["wykres", "Wykres: nazwa, wartość i wykres historii (jak kafelek HA)"], ["wartosc", "Sama wartość"]];
+const STYLE = [["wiersz", "Wiersz: nazwa … wartość"], ["kafel", "Kafel: nazwa nad dużą wartością"], ["wykres", "Wykres: nazwa, wartość i wykres historii (jak kafelek HA)"],
+  ["slupki", "Słupki: dzień po dniu ze statystyk (jak panel Energia)"], ["wartosc", "Sama wartość"]];
+const OKRESY = [["24h", "24 godziny (słupek na godzinę)"], ["7d", "7 dni"], ["14d", "14 dni"], ["30d", "30 dni"], ["12m", "12 miesięcy"]];
+const AGREGACJE = [["auto", "automatycznie: licznik – suma, czujnik – średnia"], ["suma", "suma (licznik: prąd, woda, gaz, PV)"],
+  ["srednia", "średnia"], ["max", "maksimum"], ["min", "minimum"]];
+const LICZBA_SLUPKI = [["dzis", "bieżący słupek (dziś)"], ["suma", "razem z całego okresu"], ["stan", "obecny stan encji"], ["brak", "bez liczby"]];
+const DATA_ZRODLA = [["data", "stała data"], ["encja", "encja z datą (input_datetime)"], ["kalendarz", "najbliższe wydarzenie z kalendarza"]];
+const WYGLAD_ODL = [["kafel", "kafel – duża liczba"], ["wiersz", "wiersz – nazwa … za 3 dni"], ["liczba", "sama liczba"]];
+const JUTRO_OD = [[24, "zawsze dziś"], [18, "dziś (od 18:00 jutro)"], [20, "dziś (od 20:00 jutro)"], [22, "dziś (od 22:00 jutro)"], [0, "zawsze jutro"]];
+const CZAS_STRONY = [[0, "domyślnie"], [1, "1 min"], [2, "2 min"], [3, "3 min"], [5, "5 min"], [10, "10 min"], [15, "15 min"],
+  [30, "30 min"], [60, "godzinę"], [120, "2 godziny"]];
+const WARUNKI_STRONY = [["zawsze", "zawsze"], ["kalendarz", "gdy w kalendarzu jest wydarzenie…"], ["rowny", "gdy encja ma stan…"],
+  ["rozny", "gdy encja NIE ma stanu…"], ["powyzej", "gdy wartość jest większa niż…"], ["ponizej", "gdy wartość jest mniejsza niż…"]];
+const DZIEN_WARUNKU = [["jutro", "jutro (np. dzień przed wywozem)"], ["dzis", "dziś"], ["dzis_jutro", "dziś albo jutro"]];
 const GODZINY = [[1, "1 godzina"], [3, "3 godziny"], [6, "6 godzin"], [12, "12 godzin"], [24, "24 godziny"], [48, "2 dni"], [72, "3 dni"], [168, "tydzień"]];
 const WIDOKI = [["dni", "Za ile dni (np. wywóz śmieci)"], ["lista", "Najbliższe wydarzenia z datą"],
   ["najblizsze", "Najbliższe wydarzenie – duże"], ["tydzien", "Tydzień: 7 kolumn od dziś"], ["miesiac", "Siatka miesiąca"]];
@@ -187,7 +235,7 @@ const DITHERING = [["atkinson", "Atkinson – kontrastowe, czyste światła"], [
 const FOLDER_ZDJEC = "media-source://media_source/local/sihnote";
 const MAKS_BOK_ZDJECIA = 1600;
 const PRECYZJA = [[-1, "automatycznie"], [0, "0"], [1, "1"], [2, "2"], [3, "3"]];
-const POMOC_CZASU = "{HH} godz · {MM} min · {D}/{DD} dzień · {MC} miesiąc · {RRRR} rok · {dzien} nazwa dnia · {miesiaca} / {miesiac} nazwa miesiąca";
+const POMOC_CZASU = "{HH} godz · {MM} min · {D}/{DD} dzień · {MC} miesiąc · {RRRR} rok · {dzien} nazwa dnia · {miesiaca} / {miesiac} nazwa miesiąca · {imieniny} · {swieto} · {tydzien} nr tygodnia · {dzien_roku} · {do_konca_roku}";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const klon = (o) => JSON.parse(JSON.stringify(o));
@@ -831,12 +879,13 @@ class SihPanelEditor extends HTMLElement {
     const s = this._strona, el = this._el;
     if (!s) { prawa.innerHTML = ""; return; }
     if (s.typ === "wbudowana") {
-      prawa.innerHTML = `<h2>Strona wbudowana</h2><div class="info">„${esc(s.nazwa)}” jest rysowana kodem integracji.
+      prawa.innerHTML = this._polaStrony(s) + `<h2>Strona wbudowana</h2><div class="info">„${esc(s.nazwa)}” jest rysowana kodem integracji.
         Możesz zmienić jej nazwę, kolejność albo ją wyłączyć.</div>`;
+      this._podepnijPolaStrony(prawa, s);
       return;
     }
     if (!el) {
-      prawa.innerHTML = `<h2>Jak edytować</h2><div class="info">
+      prawa.innerHTML = this._polaStrony(s) + `<h2>Jak edytować</h2><div class="info">
         Przeciągnij element albo encję z lewej kolumny na ekran (albo kliknij, żeby dodać na środku).<br><br>
         Kliknij element, żeby go zaznaczyć: przesuwasz myszą, rozmiar zmienia niebieski uchwyt w rogu.<br><br>
         <b>Strzałki</b> – przesunięcie o 1 px (z Shift o 10 px)<br>
@@ -844,6 +893,7 @@ class SihPanelEditor extends HTMLElement {
         <b>Ctrl+Z / Ctrl+Y</b> – cofnij / ponów · <b>Ctrl+S</b> – zapisz<br><br>
         Napisy 12, 16 i 21 px używają ostrej czcionki pikselowej; większe – Nunito.
         Zmiany trafiają na panel po zapisaniu.</div>`;
+      this._podepnijPolaStrony(prawa, s);
       return;
     }
     const pola = [...(POLA[el.typ] || []), ...POLA_WIDOCZNOSC];
@@ -878,6 +928,45 @@ class SihPanelEditor extends HTMLElement {
     }));
     const min = prawa.querySelector(".zdjMin");
     if (min && el.zrodlo) this._miniatura(el.zrodlo).then((u) => { if (u) { min.src = u; min.hidden = false; } });
+  }
+
+  // ── Ustawienia strony: czas w rotacji i warunek pokazania ───────────────
+  _polaStrony(s) {
+    const opc = (lista, v) => lista.map(([k, n]) => `<option value="${esc(k)}" ${String(k) === String(v) ? "selected" : ""}>${esc(n)}</option>`).join("");
+    const domyslny = this._meta.zmiana_co ? `co ${this._meta.zmiana_co} min` : "wyłączona";
+    const war = s.warunek || "zawsze";
+    const kal = war === "kalendarz";
+    const encje = kal ? this._listaEncji("calendar") : this._listaEncji();
+    const st = this._hass.states[s.warunek_encja || ""];
+    return `<h2>Strona „${esc(s.nazwa)}”</h2>
+      <label class="pole"><span>Czas wyświetlania w rotacji</span><select data-sp="czas_min" data-num="1">${opc(CZAS_STRONY.map(([k, n]) =>
+        [k, k ? n : `${n} (encja „Zmiana strony co”: ${domyslny})`]), s.czas_min || 0)}</select></label>
+      <div class="pole"><span>Pokazuj w godzinach (puste = całą dobę)</span>
+        <div class="siatka4" style="grid-template-columns:1fr auto 1fr;align-items:center;margin:0">
+        <input type="time" data-sp="godz_od" value="${esc(s.godz_od || "")}"><span>–</span><input type="time" data-sp="godz_do" value="${esc(s.godz_do || "")}"></div></div>
+      <label class="pole"><span>Pokazuj stronę</span><select data-sp="warunek">${opc(WARUNKI_STRONY, war)}</select></label>
+      ${war === "zawsze" ? "" : `
+      <label class="pole"><span>${kal ? "Kalendarz" : "Encja"}</span><input type="text" list="sp_encje" data-sp="warunek_encja"
+        value="${esc(s.warunek_encja || "")}" placeholder="${kal ? "calendar.…" : "sensor.…"}">
+        <datalist id="sp_encje">${encje.map((e) => `<option value="${esc(e.id)}">${esc(e.nazwa)}</option>`).join("")}</datalist>
+        <div class="pomoc">${st ? esc(st.attributes.friendly_name || "") + (kal ? "" : " · stan: " + esc(st.state)) : s.warunek_encja ? '<span class="blad">nie ma takiej encji</span>' : ""}</div></label>
+      ${kal ? `<label class="pole"><span>Kiedy</span><select data-sp="warunek_dzien">${opc(DZIEN_WARUNKU, s.warunek_dzien || "jutro")}</select></label>` : ""}
+      <label class="pole"><span>${kal ? "Tytuł zawiera (opcjonalnie, np. plastik, papier)" : "Stan albo liczba (kilka stanów po przecinku)"}</span>
+        <input type="text" data-sp="warunek_wartosc" value="${esc(s.warunek_wartosc || "")}"></label>`}
+      <label class="pole bool"><input type="checkbox" data-sp="pomin_puste" ${s.pomin_puste ? "checked" : ""}><span>Pomiń stronę, gdy wszystkie elementy z warunkiem widoczności są ukryte</span></label>
+      <label class="pole bool"><input type="checkbox" data-sp="od_razu" ${s.od_razu ? "checked" : ""}><span>Gdy strona się pojawi, pokaż ją od razu (raz)</span></label>
+      <div class="pomoc" style="margin-bottom:12px">Strona bez spełnionego warunku jest pomijana w rotacji i przy dotknięciu przycisku.</div>`;
+  }
+
+  _podepnijPolaStrony(box, s) {
+    box.querySelectorAll("[data-sp]").forEach((inp) => inp.addEventListener("change", () => {
+      const pole = inp.dataset.sp;
+      const v = inp.type === "checkbox" ? inp.checked : inp.dataset.num ? Number(inp.value) : inp.value.trim();
+      this._zmiana(() => {
+        if (v === "" || v === false || (pole === "czas_min" && !v) || (pole === "warunek" && v === "zawsze")) delete s[pole];
+        else s[pole] = v;
+      });
+    }));
   }
 
   // ── Zdjęcia: multimedia HA ──────────────────────────────────────────────
@@ -1013,7 +1102,7 @@ class SihPanelEditor extends HTMLElement {
       wej = sel([[12, "12 px"], [16, "16 px"]]);
     } else if (rodzaj === "tekst") {
       wej = `<input type="text" data-pole="${pole}" data-rodzaj="text" value="${esc(v)}">
-        <div class="pomoc">{podpis} – podpis z ustawień. Szablony jak w Home Assistant, np.
+        <div class="pomoc">{podpis} – podpis z ustawień, {imieniny} – dzisiejsze imieniny, {swieto} – co dziś wypada. Szablony jak w Home Assistant, np.
         <code>{{ states('sensor.temperatura') }} °C</code> albo
         <code>{{ state_attr('sun.sun', 'next_rising') | as_timestamp | timestamp_custom('%H:%M') }}</code>
         – liczone co minutę.</div>`;
@@ -1033,6 +1122,20 @@ class SihPanelEditor extends HTMLElement {
       wej = sel(KIEDY);
     } else if (rodzaj === "co_ile") {
       wej = sel(CO_ILE);
+    } else if (rodzaj === "okres") {
+      wej = sel(OKRESY) + `<div class="pomoc">Słupki ze statystyk długoterminowych – encja musi je mieć (jak w panelu Energia).</div>`;
+    } else if (rodzaj === "agregacja") {
+      wej = sel(AGREGACJE);
+    } else if (rodzaj === "liczba_slupki") {
+      wej = sel(LICZBA_SLUPKI);
+    } else if (rodzaj === "data_z") {
+      wej = sel(DATA_ZRODLA);
+    } else if (rodzaj === "wyglad_odl") {
+      wej = sel(WYGLAD_ODL);
+    } else if (rodzaj === "po_terminie") {
+      wej = sel([["ukryj", "ukryj element"], ["pokaz", "pokaż „3 dni temu”"]]);
+    } else if (rodzaj === "jutro_od") {
+      wej = sel(JUTRO_OD);
     } else if (rodzaj === "wyr") {
       wej = sel(WYROWNANIE);
     } else if (rodzaj === "styl") {
@@ -1106,7 +1209,7 @@ class SihPanelEditor extends HTMLElement {
       if (rodzaj === "liczba") return inp.value.trim() === "" ? null : Number(inp.value.replace(",", "."));
       if (inp.tagName === "SELECT") {
         const v = inp.value;
-        return ["rozmiar", "rozmiar_maly", "rozmiar_kal", "precyzja", "godziny", "co_ile", "pokaz_co", "kolumny"].includes(rodzaj) ? Number(v) : v;
+        return ["rozmiar", "rozmiar_maly", "rozmiar_kal", "precyzja", "godziny", "co_ile", "pokaz_co", "kolumny", "jutro_od"].includes(rodzaj) ? Number(v) : v;
       }
       return inp.value;
     };
@@ -1138,7 +1241,7 @@ class SihPanelEditor extends HTMLElement {
       przed = JSON.stringify(this._strony);
       this._ustawDirty(true);
       this._rysujScene();
-      if (["encja", "styl", "kierunek", "tlo", "widok", "wyglad", "pokaz_gdy", "wyglad_paska", "napis", "alarm"].includes(rodzaj) || pole === "nazwa") this._rysujPrawa();
+      if (["encja", "styl", "kierunek", "tlo", "widok", "wyglad", "pokaz_gdy", "wyglad_paska", "napis", "alarm", "data_z", "wyglad_odl"].includes(rodzaj) || pole === "nazwa") this._rysujPrawa();
       this._podglad();
     });
   }

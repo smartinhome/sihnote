@@ -11,6 +11,8 @@ CONF_LABEL = "label"
 CONF_PAGES = "pages"
 CONF_TOKEN = "token"           # klucz zapisany w module przy parowaniu
 CONF_BETA = "beta"             # aktualizacje: także wersje beta
+CONF_POW_WYGLAD = "powiadomienie_wyglad"   # domyślny wygląd powiadomienia: ekran | pasek
+CONF_POW_MIN = "powiadomienie_min"         # domyślnie znika po tylu minutach (0 – po dotknięciu)
 
 GH_REPO = "smartinhome/sihnote"
 
@@ -24,3 +26,5 @@ SERVICE_REFRESH = "odswiez"
 SERVICE_SHOW_PAGE = "pokaz_strone"
 SERVICE_NEXT_PAGE = "nastepna_strona"
 SERVICE_SHOW_PHOTO = "pokaz_zdjecie"
+SERVICE_NOTIFY = "powiadom"
+SERVICE_DISMISS = "zamknij_powiadomienie"

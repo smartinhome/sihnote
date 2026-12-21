@@ -1,0 +1,30 @@
+name: Testy integracji
+
+# Testy na prawdziwym rdzeniu Home Assistant (pytest-homeassistant-custom-component) – moduł jest udawany
+on:
+  push:
+    branches: [main]
+    paths:
+      - "custom_components/**"
+      - "tests/**"
+      - "pytest.ini"
+      - ".github/workflows/testy.yml"
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  pytest:
+    name: pytest
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+      - name: Zależności (Home Assistant 2026.12)
+        run: |
+          python -m pip install --upgrade pip
+          pip install pytest-homeassistant-custom-component==0.13.375
+          python -c "import PIL" || pip install pillow
+      - name: Testy
+        run: pytest -q

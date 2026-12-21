@@ -10,6 +10,7 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from .elementy import rysuj_uklad
+from .powiadomienia import Powiadomienie, rysuj_ekran, rysuj_pasek
 from .uklad import ma_zdjecie
 from .render import (
     BIALY,
@@ -98,15 +99,24 @@ STRONY: dict[str, tuple[str, Callable[[Plotno, DanePanelu], None], bool]] = {
 }
 
 
-def renderuj(strona: dict, dane: DanePanelu) -> Obraz:
-    """Rysuje stronę (słownik z edytora) – PNG dla panelu i podgląd dla HA."""
+def renderuj(strona: dict, dane: DanePanelu, powiadomienie: tuple[Powiadomienie, int, int] | None = None) -> Obraz:
+    """Rysuje stronę (słownik z edytora) – PNG dla panelu i podgląd dla HA.
+
+    powiadomienie: (powiadomienie, numer, ile w kolejce) – cały ekran albo pasek nad stroną.
+    """
+    if powiadomienie and powiadomienie[0].wyglad == "ekran":
+        c = Plotno()
+        rysuj_ekran(c, powiadomienie[0], dane.teraz, powiadomienie[1], powiadomienie[2])
+        return c.png()
     if strona.get("typ") == "wbudowana" and strona.get("klucz") in STRONY:
         _, rysuj, szary = STRONY[strona["klucz"]]
         c = Plotno(szary)
         rysuj(c, dane)
-        return c.png()
-    c = Plotno(ma_zdjecie(strona))   # zdjęcie → cała strona w 4 odcieniach
-    rysuj_uklad(c, strona, dane)
+    else:
+        c = Plotno(ma_zdjecie(strona))   # zdjęcie → cała strona w 4 odcieniach
+        rysuj_uklad(c, strona, dane)
+    if powiadomienie:
+        rysuj_pasek(c, powiadomienie[0], dane.teraz, powiadomienie[1], powiadomienie[2])
     return c.png()
 
 
