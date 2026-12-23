@@ -59,32 +59,32 @@ DOMYSLNE: dict[str, dict[str, Any]] = {
     "tekst": {"w": 120, "h": 22, "tekst": "Tekst", "rozmiar": 16, "gruby": False, "wyrownanie": "l", "odwrocony": False},
     "encja": {
         "w": 184, "h": 24, "encja": "", "atrybut": "", "styl": "wiersz", "etykieta": "", "ikona": "",
-        "jednostka": True, "precyzja": -1, "rozmiar": 16, "gruby": True, "wyrownanie": "l",
+        "jednostka": True, "precyzja": -1, "rozmiar": 16, "gruby": True, "gruba_nazwa": False, "wyrownanie": "l",
         "godziny": 24, "wypelnienie": True, "negacja_alert": True,
         "okres": "7d", "agregacja": "auto", "liczba": "dzis", "podpisy": True, "dzis_czarny": True,
         "tlo": "brak", "promien": 8, "grubosc": 1,
     },
     # Pasek postępu / poziomu: liczba z encji jako wypełnienie (też w kształcie baterii)
     "pasek": {
-        "w": 184, "h": 40, "encja": "", "atrybut": "", "min": 0, "max": 100, "wyglad_paska": "pasek",
+        "w": 184, "h": 40, "gruby": False, "encja": "", "atrybut": "", "min": 0, "max": 100, "wyglad_paska": "pasek",
         "kierunek": "poziomo", "segmenty": 0, "napis": "procent", "nazwa": True, "etykieta": "",
         "rozmiar": 16, "wypelnienie_paska": "czarne", "promien": 99, "znacznik": None,
         "alarm": "brak", "prog": 20, "ladowanie": "", "jednostka": True, "precyzja": -1,
     },
     # Baterie czujników: wszystkie encje z klasą „battery”, najsłabsze na górze
     "baterie": {
-        "w": 184, "h": 110, "etykieta": "Baterie", "ponizej": 100, "prog": 20, "ile": 0, "filtr": "",
+        "w": 184, "h": 110, "gruby": False, "etykieta": "Baterie", "ponizej": 100, "prog": 20, "ile": 0, "filtr": "",
         "sortuj": "poziom", "kolumny": 1, "rozmiar": 16, **TLO,
     },
     "czas": {"w": 220, "h": 76, "format": "{HH}:{MM}", "rozmiar": 64, "gruby": True, "wyrownanie": "s"},
     "pogoda": {
-        "w": 184, "h": 88, "encja": "", "wyglad": "opis", "ile": 4, "co_ile": 3, "rozmiar": 48,
+        "w": 184, "h": 88, "gruby": False, "encja": "", "wyglad": "opis", "ile": 4, "co_ile": 3, "rozmiar": 48,
         "pokaz_opis": True, "pokaz_zakres": True, "odczuwalna": False, "wilgotnosc": False,
         "wiatr": False, "cisnienie": False, "opady": False, **TLO,
     },
-    "zadania": {"w": 170, "h": 84, "encja": "", "rozmiar": 16, **TLO},
+    "zadania": {"w": 170, "h": 84, "gruby": False, "encja": "", "rozmiar": 16, **TLO},
     "kalendarz": {
-        "w": 184, "h": 84, "encja": "", "widok": "dni", "filtr": "", "rozmiar": 16, "etykieta": "",
+        "w": 184, "h": 84, "gruby": False, "encja": "", "widok": "dni", "filtr": "", "rozmiar": 16, "etykieta": "",
         "kiedy": "auto", "ile": 0, "zakres_dni": 0, "ikony": False, "wyroznij": False, "pokaz_godziny": True, **TLO,
     },
     "zdjecie": {
@@ -92,20 +92,20 @@ DOMYSLNE: dict[str, dict[str, Any]] = {
         "jasnosc": 0, "kontrast": 0, "autokontrast": True, "pokaz_co": 60, "losowo": False,
     },
     "odliczanie": {
-        "w": 182, "h": 126, "etykieta": "Wigilia", "data_z": "data", "data": "24.12", "co_roku": True,
+        "w": 182, "h": 126, "gruby": False, "etykieta": "Wigilia", "data_z": "data", "data": "24.12", "co_roku": True,
         "encja": "", "filtr": "", "ikona": "mdi:pine-tree", "wyglad_odl": "kafel", "rozmiar": 64, "czarne_od": 3,
         "po_terminie": "ukryj", "tygodnie": False, "tlo": "ramka", "promien": 12, "grubosc": 2,
     },
     "imieniny": {
-        "w": 372, "h": 100, "imieniny": True, "swieta": True, "nietypowe": True, "info": False, "ile": 3,
+        "w": 372, "h": 100, "gruby": False, "imieniny": True, "swieta": True, "nietypowe": True, "info": False, "ile": 3,
         "jutro_od": 20, "rozmiar": 21, **TLO,
     },
     # Podpowiedzi: co dziś ważne (pogoda, okna, kalendarz, dni wolne, baterie) – reguły w podpowiedzi.py
     "podpowiedzi": {
-        "w": 372, "h": 100, "etykieta": "", "encja": "", "pod_pogoda": True, "pod_otwarte": True, "pod_wolne": True,
+        "w": 372, "h": 100, "gruby": False, "etykieta": "", "encja": "", "pod_pogoda": True, "pod_otwarte": True, "pod_wolne": True,
         "pod_baterie": True, "prog": 15, "ile": 0, "rozmiar": 16, **TLO,
     },
-    "slonce": {"w": 372, "h": 112, "pokaz_slonce": True, "pokaz_ksiezyc": True, **TLO},
+    "slonce": {"w": 372, "h": 112, "gruby": False, "pokaz_slonce": True, "pokaz_ksiezyc": True, **TLO},
     "ikona": {"w": 32, "h": 32, "ikona": "mdi:home", "wyrownanie": "s"},
     "linia": {"w": 120, "h": 1, "grubosc": 1},
     "prostokat": {"w": 100, "h": 60, "grubosc": 1, "wypelniony": False, "promien": 0},
@@ -133,6 +133,7 @@ ELEMENT = vol.Schema(
         vol.Optional("tekst"): _txt(200),
         vol.Optional("rozmiar"): vol.All(_INT, vol.Range(min=8, max=200)),
         vol.Optional("gruby"): bool,
+        vol.Optional("gruba_nazwa"): bool,
         vol.Optional("wyrownanie"): vol.In(["l", "s", "p"]),
         vol.Optional("odwrocony"): bool,
         vol.Optional("encja"): _txt(255),

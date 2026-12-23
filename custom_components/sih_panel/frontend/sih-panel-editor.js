@@ -66,6 +66,7 @@ const POLA = {
     ["precyzja", "precyzja", "Miejsca po przecinku"],
     ["rozmiar", "rozmiar", "Rozmiar wartości"],
     ["gruby", "bool", "Pogrubiona wartość"],
+    ["gruba_nazwa", "bool", "Pogrubiona nazwa i podpisy", (el, w) => ["wiersz", "kafel", "slupki"].includes(w(el, "styl"))],
     ["wyrownanie", "wyr", "Wyrównanie wartości"],
     ...POLA_TLA,
     ["negacja_alert", "bool", "Alert (meteoalarm, dym, zalanie…): odwróć kolory"],
@@ -90,6 +91,7 @@ const POLA = {
     ["nazwa", "bool", "Pokaż nazwę"],
     ["etykieta", "text", "Nazwa (puste = nazwa encji)", (el, w) => w(el, "nazwa")],
     ["rozmiar", "rozmiar", "Rozmiar wartości"],
+    ["gruby", "bool", "Pogrubienie"],
     ["promien", "int:0:99", "Zaokrąglenie rogów", (el, w) => w(el, "wyglad_paska") === "pasek"],
     ["znacznik", "liczba", "Znacznik progu (np. cel ładowania; puste = bez)"],
     ["ladowanie", "encja", "Ładowanie: encja (stan on/charging albo moc > 0 → błyskawica)"],
@@ -107,6 +109,7 @@ const POLA = {
     ["ile", "int:0:20", "Ile pozycji (0 = ile się zmieści)"],
     ["kolumny", "kolumny", "Kolumny"],
     ["rozmiar", "rozmiar_maly", "Rozmiar"],
+    ["gruby", "bool", "Pogrubienie"],
     ...POLA_TLA,
   ],
   czas: [
@@ -121,6 +124,7 @@ const POLA = {
     ["ile", "int:2:8", "Liczba kolumn prognozy", PROGNOZA],
     ["co_ile", "co_ile", "Odstęp między kolumnami", (el, w) => w(el, "wyglad") === "godziny"],
     ["rozmiar", "rozmiar", "Rozmiar temperatury", (el, w) => w(el, "wyglad") === "duzy"],
+    ["gruby", "bool", "Pogrubienie"],
     ["pokaz_opis", "bool", "Opis (np. „Pochmurno, potem deszcz”)", BIEZACA],
     ["pokaz_zakres", "bool", "Temperatura dziś: min/max", BIEZACA],
     ["odczuwalna", "bool", "Temperatura odczuwalna", BIEZACA],
@@ -133,6 +137,7 @@ const POLA = {
   zadania: [
     ["encja", "encja:todo", "Lista (puste = z ustawień integracji)"],
     ["rozmiar", "rozmiar_maly", "Rozmiar"],
+    ["gruby", "bool", "Pogrubienie"],
     ...POLA_TLA,
   ],
   kalendarz: [
@@ -147,6 +152,7 @@ const POLA = {
     ["wyroznij", "bool", "Dziś i jutro: białe na czarnym", LISTA_KAL],
     ["pokaz_godziny", "bool", "Godzina wydarzenia", (el, w) => w(el, "widok") !== "miesiac"],
     ["rozmiar", "rozmiar_kal", "Rozmiar", (el, w) => w(el, "widok") !== "tydzien"],
+    ["gruby", "bool", "Pogrubienie"],
     ...POLA_TLA,
   ],
   odliczanie: [
@@ -160,6 +166,7 @@ const POLA = {
     ["wyglad_odl", "wyglad_odl", "Wygląd"],
     ["ikona", "ikona", "Ikona (puste = bez, przy kalendarzu – dobrana do tytułu)"],
     ["rozmiar", "rozmiar", "Rozmiar liczby (największy, jaki się zmieści)", (el, w) => w(el, "wyglad_odl") !== "wiersz"],
+    ["gruby", "bool", "Pogrubienie"],
     ["czarne_od", "int:-1:365", "Biel na czerni od tylu dni przed (−1 = nigdy, 0 = w dniu terminu)"],
     ["po_terminie", "po_terminie", "Po terminie"],
     ["tygodnie", "bool", "Dalekie daty w tygodniach („za 6 tygodni”)"],
@@ -173,6 +180,7 @@ const POLA = {
     ["ile", "int:1:6", "Imion najwyżej"],
     ["jutro_od", "jutro_od", "Dzień"],
     ["rozmiar", "rozmiar_kal", "Rozmiar"],
+    ["gruby", "bool", "Pogrubienie"],
     ...POLA_TLA,
   ],
   podpowiedzi: [
@@ -185,11 +193,13 @@ const POLA = {
     ["prog", "liczba", "Słaba bateria od (%)", (el, w) => w(el, "pod_baterie")],
     ["ile", "int:0:20", "Najwyżej podpowiedzi (0 = ile się zmieści)"],
     ["rozmiar", "rozmiar_kal", "Rozmiar"],
+    ["gruby", "bool", "Pogrubienie"],
     ...POLA_TLA,
   ],
   slonce: [
     ["pokaz_slonce", "bool", "Słońce: wschód, zachód, długość dnia"],
     ["pokaz_ksiezyc", "bool", "Księżyc: faza i najbliższa pełnia albo nów"],
+    ["gruby", "bool", "Pogrubienie"],
     ...POLA_TLA,
   ],
   zdjecie: [

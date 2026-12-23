@@ -1390,3 +1390,37 @@ def test_brakujace_znaki() -> None:
     assert "".join(t for t, _ in R.segmenty("m³", f)) == "m³"               # znak zostaje, zmienia się czcionka
     assert R.segmenty("🎂 Urodziny 🎉", f) == (("Urodziny ", f),)            # emoji pominięte
     assert R.segmenty("Zwykły tekst", f) == (("Zwykły tekst", f),)
+
+
+def test_pogrubienie() -> None:
+    """„Pogrubienie” działa w każdym elemencie z tekstem i nie przechodzi na następny."""
+    from datetime import date, datetime
+    from zoneinfo import ZoneInfo
+
+    from custom_components.sih_panel import elementy as E, uklad
+    from custom_components.sih_panel.render import DanePanelu, Pogoda, StanEncji, Wydarzenie
+
+    teraz = datetime(2026, 12, 23, 14, 32, tzinfo=ZoneInfo("Europe/Warsaw"))
+    d = DanePanelu(
+        teraz=teraz, miejsce=(50.29, 21.42), pogoda=Pogoda(stan="rainy", temp=6.0, dzis_min=4.0, dzis_max=6.0), zadania=["Mleko"],
+        stany={"sensor.b": StanEncji("8", "Pilot Bateria", "%", "battery", domena="sensor")},
+        kalendarze={"calendar.a": [Wydarzenie("Papier", date(2026, 12, 29), date(2026, 12, 30))]},
+        slupki={uklad.klucz_slupkow("sensor.b", "7d", "auto"): [(teraz.timestamp(), 3.0)]},
+    )
+
+    def rysuj(el: dict) -> bytes:
+        c = E.Plotno()
+        E.RYSUJ[el["typ"]](c, el, d)
+        assert c.gruby is False
+        return c.img.tobytes()
+
+    pola = {"pasek": {"encja": "sensor.b"}, "kalendarz": {"encja": "calendar.a"}, "odliczanie": {"czarne_od": -1}}
+    for typ in ("pasek", "baterie", "pogoda", "zadania", "kalendarz", "odliczanie", "imieniny", "podpowiedzi", "slonce"):
+        el = uklad.element(typ, 0, 0, **pola.get(typ, {}))
+        zwykly = rysuj(el)
+        assert zwykly != rysuj({**el, "gruby": True}), typ
+        el.pop("gruby")
+        assert rysuj(el) == zwykly, typ   # strona zapisana przed tą opcją – bez zmian
+    for styl in ("wiersz", "kafel", "slupki"):
+        el = uklad.element("encja", 0, 0, w=300, h=140, encja="sensor.b", styl=styl)
+        assert rysuj(el) != rysuj({**el, "gruba_nazwa": True}), styl

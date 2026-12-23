@@ -255,11 +255,12 @@ def _encja_rysuj(c: Plotno, el: dict, d: DanePanelu) -> None:
         _encja_wykres(c, el, d, st, tekst_w, znak, etykieta, f)
         return
     if styl == "slupki":
+        c.gruby = bool(wartosc(el, "gruba_nazwa"))
         _encja_slupki(c, el, d, st, znak, etykieta)
         return
 
     if styl == "kafel":
-        f_et = font_tekst(16 if h >= 56 else 12)
+        f_et = font_tekst(16 if h >= 56 else 12, bool(wartosc(el, "gruba_nazwa")))
         rz_et = 16 if h >= 56 else 12
         y_et = y0 + rz_et // 2 + 2
         xx = x0
@@ -278,7 +279,7 @@ def _encja_rysuj(c: Plotno, el: dict, d: DanePanelu) -> None:
         c.tekst((x0, ym), znak, font_ikony(px), anchor="lm")
         xx += px + 4
     if styl == "wiersz":
-        f_et = font_dla(rozm, False)
+        f_et = font_dla(rozm, bool(wartosc(el, "gruba_nazwa")))
         tekst_w = c.przytnij(tekst_w, f, x0 + w - xx)     # długa wartość nie wchodzi na sąsiadów
         szer_w = c.szer(tekst_w, f)
         c.tekst((x0 + w, ym), tekst_w, f, anchor="rm")
@@ -1791,6 +1792,22 @@ RYSUJ: dict[str, Callable[[Plotno, dict, DanePanelu], None]] = {
     "slonce": lambda c, el, d: _z_tlem(c, el, d, _niebo),
     "zdjecie": _zdjecie, "ikona": _ikona, "linia": _linia, "prostokat": _prostokat, "wifi": _wifi, "kropki": _kropki,
 }
+
+
+def _z_pogrubieniem(rysuj: Callable[[Plotno, dict, DanePanelu], None]) -> Callable[[Plotno, dict, DanePanelu], None]:
+    def rysuj_grubo(c: Plotno, el: dict, d: DanePanelu) -> None:
+        c.gruby = el.get("typ") != "encja" and bool(wartosc(el, "gruby"))
+        try:
+            rysuj(c, el, d)
+        finally:
+            c.gruby = False
+
+    return rysuj_grubo
+
+
+# Tekst i zegar same wybierają grubość; encja ma osobno grubość wartości i nazwy
+for _typ in ("encja", "pasek", "baterie", "pogoda", "zadania", "kalendarz", "odliczanie", "imieniny", "podpowiedzi", "slonce"):
+    RYSUJ[_typ] = _z_pogrubieniem(RYSUJ[_typ])
 
 
 def rysuj_uklad(c: Plotno, strona: dict, d: DanePanelu) -> None:

@@ -284,6 +284,14 @@ def rysuj_tekst(d, xy, tekst: str, font, anchor: str = "la", fill: int = BLACK) 
         x += d.textlength(t, font=f)
 
 
+def pogrubiona(font):
+    """Gruba odmiana tej samej czcionki w tym samym rozmiarze (ikony bez zmian)."""
+    nazwa = Path(str(getattr(font, "path", ""))).name
+    if nazwa.startswith("TRMNL"):
+        return font_tekst(int(font.size), True)
+    return font_zegar(int(font.size), 800) if nazwa == "Nunito.ttf" else font
+
+
 @dataclass
 class Obraz:
     urzadzenie: bytes  # dla modułu: 15000 B (1 bit) albo 2 × 15000 B (plany szarości)
@@ -327,16 +335,22 @@ class _RysikSzary:
 class Plotno:
     def __init__(self, szary: bool = False) -> None:
         self.szary = szary
+        self.gruby = False     # opcja „Pogrubienie” rysowanego elementu: każdy jego tekst grubą czcionką
         # W trybie szarym płótno 8-bitowe; przy zapisie sprowadzamy je do 4 poziomów
         self.img = Image.new("L" if szary else "1", (WIDTH, HEIGHT), BIALY if szary else WHITE)
         self.d = _RysikSzary(ImageDraw.Draw(self.img)) if szary else ImageDraw.Draw(self.img)
         self.d.fontmode = "1"  # bez wygładzania – ostre krawędzie na e-papierze
 
+    def _czcionka(self, font):
+        return pogrubiona(font) if self.gruby else font
+
     def szer(self, tekst: str, font) -> int:
+        font = self._czcionka(font)
         return szer_tekstu(self.d, tekst, font)
 
     def ramka(self, xy, tekst: str, font, anchor: str = "la") -> tuple[int, int, int, int]:
         """Prostokąt zajmowany przez tekst (anchor od lewej), też z zastąpionymi znakami."""
+        font = self._czcionka(font)
         wlasne = "".join(t for t, f in segmenty(tekst, font) if f is font) or "0"
         x0, y0, x1, y1 = self.d.textbbox(xy, wlasne, font=font, anchor=anchor)
         return x0, y0, max(x1, xy[0] + self.szer(tekst, font)) if wlasne != tekst else x1, y1
@@ -345,7 +359,7 @@ class Plotno:
         # Wygładzanie ma sens tylko w trybie szarym (krawędzie liter w odcieniach)
         if wygladzony and self.szary:
             self.d.fontmode = "L"
-        rysuj_tekst(self.d, xy, tekst, font, anchor, fill)
+        rysuj_tekst(self.d, xy, tekst, self._czcionka(font), anchor, fill)
         self.d.fontmode = "1"
 
     def przytnij(self, tekst: str, font, max_szer: int) -> str:
