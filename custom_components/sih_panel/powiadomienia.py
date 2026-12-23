@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from . import ikony
 from .render import BLACK, HEIGHT, WHITE, WIDTH, Plotno, font_dla, font_ikony, font_tekst
@@ -12,32 +12,32 @@ WYGLADY = ("ekran", "pasek")
 MAKS_KOLEJKA = 10
 PASEK_H = 60   # wysokość paska (zasłania górę strony)
 
-# Ikona po słowach w tytule i treści (pierwsze dopasowanie)
+# Ikona po słowach w tytule i treści (pierwsze dopasowanie; zasady porównania: ikony.pasuje)
 IKONY = (
-    (("pranie", "pralk", "suszark", "washing", "laundry"), "washing-machine"),
+    (("pranie", "prania", "pralk", "pralni", "suszark", "washing", "laundry"), "washing-machine"),
     (("zmywar", "naczyni", "dishwasher"), "dishwasher"),
-    (("deszcz", "pada", "ulewa", "opady", "rain"), "weather-pouring"),
-    (("burz", "piorun", "storm"), "weather-lightning"),
-    (("śnieg", "snieg", "mróz", "mroz", "oblodzen", "snow"), "snowflake"),
-    (("wiatr", "wichur", "wind"), "weather-windy"),
-    (("dym", "pożar", "pozar", "smoke", "fire"), "fire-alert"),
-    (("zalani", "wyciek", "woda", "leak", "water"), "water-alert"),
-    (("czad", "gaz", "carbon", "gas"), "molecule-co"),
-    (("alarm", "włam", "wlam", "intruz", "sabotaż", "sabotaz"), "alarm-light"),
-    (("dzwonek", "domofon", "gość", "gosc", "doorbell"), "doorbell"),
+    (("deszcz", "pada", "padać", "ulewa", "ulewy", "opady", "opadów", "rain", "raining"), "weather-pouring"),
+    (("burza", "burze", "burzy", "burzow", "piorun", "storm"), "weather-lightning"),
+    (("śnieg", "snieg", "mróz", "mroz", "mrozu", "przymroz", "oblodzen", "gołoled", "snow"), "snowflake"),
+    (("wiatr", "wichur", "wind", "windy"), "weather-windy"),
+    (("dym", "dymu", "pożar", "pozar", "smoke", "fire"), "fire-alert"),
+    (("zalani", "wyciek", "woda", "wody", "wodę", "leak", "water"), "water-alert"),
+    (("czad", "czadu", "gaz", "gazu", "carbon", "gas"), "molecule-co"),
+    (("alarm", "włama", "wlama", "intruz", "sabotaż", "sabotaz"), "alarm-light"),
+    (("dzwonek", "domofon", "gość", "gosc", "goście", "doorbell"), "doorbell"),
     (("paczk", "kurier", "listonosz", "przesył", "przesyl", "package", "parcel"), "package-variant-closed"),
-    (("drzwi", "door"), "door-open"),
-    (("okno", "okna", "window"), "window-open-variant"),
-    (("brama", "garaż", "garaz", "gate", "garage"), "garage-open-variant"),
+    (("drzwi", "door", "doors"), "door-open"),
+    (("okno", "okna", "oknie", "window"), "window-open-variant"),
+    (("brama", "bramę", "bramy", "garaż", "garaz", "gate", "garage"), "garage-open-variant"),
     (("bateri", "akumulat", "battery"), "battery-alert-variant-outline"),
     (("temperatur", "gorąco", "goraco", "zimno", "grzan", "temperature"), "thermometer"),
-    (("prąd", "prad", "energi", "zasilan", "power"), "lightning-bolt"),
+    (("prąd", "prad", "prądu", "pradu", "energi", "zasilan", "power"), "lightning-bolt"),
     (("śmieci", "smieci", "wywóz", "wywoz", "odpady", "trash"), "trash-can-outline"),
     (("urodzin", "imienin", "rocznic", "birthday"), "cake-variant-outline"),
-    (("lek", "tablet", "pigułk", "pigulk", "medic"), "pill"),
-    (("auto", "samochód", "samochod", "ładowani", "ladowani", "car"), "car-electric-outline"),
-    (("kawa", "ekspres", "coffee"), "coffee-outline"),
-    (("pies", "kot", "karmien", "dog", "cat"), "paw"),
+    (("lek", "leki", "leku", "leków", "tabletk", "pigułk", "pigulk", "medic", "pill"), "pill"),
+    (("auto", "auta", "samochód", "samochod", "ładowani", "ladowani", "car"), "car-electric-outline"),
+    (("kawa", "kawy", "kawę", "ekspres", "coffee"), "coffee-outline"),
+    (("pies", "psa", "psy", "kot", "kota", "koty", "karmien", "dog", "cat"), "paw"),
     (("kwiat", "podlej", "podlew", "plant"), "flower-outline"),
     (("odkurz", "sprząt", "sprzat", "vacuum"), "robot-vacuum"),
     (("aktualizac", "update"), "update"),
@@ -49,9 +49,9 @@ DOMYSLNA_IKONA = "bell-outline"
 
 def dobierz_ikone(*teksty: str) -> str:
     """Ikona po słowach – najpierw z tytułu, potem z treści."""
-    for t in (x.lower() for x in teksty if x):
+    for t in teksty:
         for slowa, ikona in IKONY:
-            if any(s in t for s in slowa):
+            if ikony.pasuje(t, slowa):
                 return ikona
     return DOMYSLNA_IKONA
 
@@ -64,7 +64,8 @@ class Powiadomienie:
     ikona: str = ""
     wyglad: str = "ekran"
     przyszlo: datetime | None = None
-    znika: datetime | None = None          # None – do zamknięcia przyciskiem
+    czas: timedelta | None = None          # jak długo pokazywać; None – do zamknięcia przyciskiem
+    znika: datetime | None = None          # ustawiane w chwili pokazania
     id: int = field(default=0)
 
     @property
@@ -73,13 +74,9 @@ class Powiadomienie:
         return ikony.znak(nazwa) or ikony.znak(DOMYSLNA_IKONA) or ""
 
 
-def _za_ile(p: Powiadomienie, teraz: datetime) -> str:
-    if p.znika is None:
-        return ""
-    minuty = max(1, round((p.znika - teraz).total_seconds() / 60))
-    if minuty >= 120:
-        return f"znika o {p.znika:%H:%M}"
-    return f"znika za {minuty} min"
+def _do_kiedy(p: Powiadomienie) -> str:
+    # Godzina, nie „za N min”: obraz się nie zmienia, więc ekran nie odświeża się co minutę
+    return f"znika o {p.znika:%H:%M}" if p.znika else ""
 
 
 def rysuj_ekran(c: Plotno, p: Powiadomienie, teraz: datetime, nr: int, ile: int) -> None:
@@ -115,7 +112,7 @@ def rysuj_ekran(c: Plotno, p: Powiadomienie, teraz: datetime, nr: int, ile: int)
         c.tekst((WIDTH // 2, dol + 6), c.przytnij(p.dopisek, f16, WIDTH - 28), f16, anchor="ma")
     c.linia(14, 262, WIDTH - 14, 262)
     c.tekst((14, 281), ikony.znak("gesture-tap") or "", font_ikony(21), anchor="lm")
-    stopka = " · ".join(t for t in ("dotknij: zamknij", _za_ile(p, teraz)) if t)
+    stopka = " · ".join(t for t in ("dotknij: zamknij", _do_kiedy(p)) if t)
     c.tekst((42, 281), stopka, f16, anchor="lm")
 
 

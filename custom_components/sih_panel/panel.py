@@ -528,8 +528,7 @@ class PanelManager:
             return
         encje, pogody, _ = uklad.zrodla(self.current_page)
         encje |= {p or self.weather or "" for p in pogody}
-        if uklad.ma_baterie(self.current_page):
-            encje |= self._encje_baterii()
+        encje |= self._encje_zbiorcze(self.current_page)
         encje.discard("")
         if encje:
             self._encje_unsub = async_track_state_change_event(self.hass, sorted(encje), self._on_entity_changed)
@@ -613,7 +612,8 @@ class PanelManager:
                 if t0 is None:
                     continue
                 t0 = dt_util.as_local(t0)
-                k = dt_util.as_local(t1).date() if t1 else t0.date()
+                # Koniec o północy nie zajmuje już następnego dnia (20:00–00:00 to jeden dzień)
+                k = (dt_util.as_local(t1) - timedelta(seconds=1)).date() if t1 else t0.date()
                 wynik.append(Wydarzenie(tytul, t0.date(), max(k, t0.date()) + timedelta(days=1), f"{t0:%H:%M}"))
         self._kalendarze[encja] = wynik
 
@@ -695,7 +695,45 @@ class PanelManager:
             if v is None or ts is None:
                 continue
             punkty.append((ts.timestamp() if isinstance(ts, datetime) else float(ts), float(v)))
-        self._slupki[uklad.klucz_slupkow(encja, okres, agr)] = sorted(punkty)
+        punkty.sort()
+        godzina = teraz.replace(minute=0, second=0, microsecond=0)
+        poczatek = godzina if per == "hour" else dt_util.start_of_local_day()
+        if per == "month":
+            poczatek = poczatek.replace(day=1)
+        await self._dolicz_biezaca_godzine(encja, rodzaj, pole, punkty, poczatek, godzina)
+        self._slupki[uklad.klucz_slupkow(encja, okres, agr)] = punkty
+
+    async def _dolicz_biezaca_godzine(
+        self, encja: str, rodzaj: str, pole: str, punkty: list[tuple[float, float]], poczatek: datetime, godzina: datetime,
+    ) -> None:
+        """Statystyki długoterminowe mają tylko pełne godziny – trwającą dolicza się z 5-minutowych.
+
+        Bez tego słupek bieżącej godziny byłby zawsze pusty, a „dziś” spóźnione nawet o godzinę.
+        """
+        from homeassistant.components.recorder import get_instance, statistics  # noqa: PLC0415
+
+        try:
+            wynik = await get_instance(self.hass).async_add_executor_job(
+                statistics.statistics_during_period, self.hass, dt_util.as_utc(godzina), None, {encja}, "5minute", None, {pole},
+            )
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.debug("Statystyki 5-minutowe %s niedostępne: %s", encja, err)
+            return
+        nowe = [float(w[pole]) for w in wynik.get(encja, []) if w.get(pole) is not None]
+        if not nowe:
+            return
+        t0 = poczatek.timestamp()
+        dotad = punkty.pop()[1] if punkty and punkty[-1][0] >= t0 else None
+        if rodzaj == "suma":
+            v = sum(nowe) + (dotad or 0.0)
+        elif rodzaj in ("max", "min"):
+            v = (max if rodzaj == "max" else min)(nowe if dotad is None else [*nowe, dotad])
+        else:
+            v = sum(nowe) / len(nowe)
+            if dotad is not None:   # średnia ważona czasem: pełne godziny i trwająca
+                pelne, reszta = (godzina.timestamp() - t0) / 3600, len(nowe) / 12
+                v = (dotad * pelne + v * reszta) / (pelne + reszta)
+        punkty.append((t0, v))
 
     async def _refresh_calendars(self, _now: datetime | None = None) -> None:
         for encja in self._calendars(self.strony):
@@ -761,14 +799,18 @@ class PanelManager:
         return pogoda
 
     @callback
-    @callback
-    def _encje_baterii(self) -> set[str]:
-        """Czujniki baterii (procent) – dla elementu „Baterie”."""
-        return {
-            s.entity_id for s in self.hass.states.async_all("sensor")
-            if s.attributes.get("device_class") == "battery"
-        }
+    def _encje_zbiorcze(self, strona: dict) -> set[str]:
+        """Encje, których element szuka sam: czujniki baterii oraz otwarte okna i drzwi."""
+        wynik: set[str] = set()
+        if uklad.ma_baterie(strona):
+            wynik |= {s.entity_id for s in self.hass.states.async_all("sensor")
+                      if s.attributes.get("device_class") == "battery"}
+        if uklad.ma_otwarte(strona):
+            wynik |= {s.entity_id for s in self.hass.states.async_all("binary_sensor")
+                      if s.attributes.get("device_class") in uklad.KLASY_OTWARCIA}
+        return wynik
 
+    @callback
     def _stan(self, encja: str) -> StanEncji | None:
         st = self.hass.states.get(encja)
         if st is None:
@@ -821,13 +863,14 @@ class PanelManager:
             strona=aktywne.index(strona["id"]) if strona.get("id") in aktywne else self.page_index,
             stron=len(aktywne),
             stany={
-                e: s for e in (encje | self._encje_baterii() if uklad.ma_baterie(strona) else encje)
+                e: s for e in encje | self._encje_zbiorcze(strona)
                 if (s := self._stan(e)) is not None
             },
             pogody={p: self._pogoda(p, teraz) for p in pogody},
             listy={t: list(self._listy.get(t, [])) for t in listy},
             domyslna_pogoda=self.weather,
             domyslne_zadania=self.todo,
+            miejsce=(self.hass.config.latitude, self.hass.config.longitude),
             kalendarze={k: list(self._kalendarze.get(k, [])) for k in uklad.kalendarze(strona)},
             teksty=self._szablony(strona),
             zdjecia={z: self._zdjecia[z][0] for z in uklad.zdjecia(strona) if z in self._zdjecia},
@@ -1173,7 +1216,7 @@ class PanelManager:
     async def _sprawdz_warunki(self) -> bool:
         """Strona, która właśnie się pojawiła z opcją „pokaż od razu” – na ekran; bieżąca, która zniknęła – dalej.
 
-        Zwraca True, gdy panel dostał nowy obraz.
+        Zwraca True, gdy strona została już narysowana (nie trzeba rysować jej drugi raz).
         """
         stare, nowe = self._dostepnosc, self._dostepnosc_stron()
         self._dostepnosc = nowe
@@ -1187,7 +1230,8 @@ class PanelManager:
         if stare.get(biezaca) and not nowe.get(biezaca) and any(nowe.values()):
             await self.async_next_page(1)
             return True
-        return await self.async_push()   # wskaźnik stron
+        await self.async_push()   # wskaźnik stron
+        return True
 
     # ── Powiadomienia ───────────────────────────────────────────────────────
     @property
@@ -1203,12 +1247,13 @@ class PanelManager:
         if na_ile is None:
             na_ile = timedelta(minutes=self.pow_min)
         self._pow_nr += 1
+        czas = na_ile if na_ile.total_seconds() > 0 else None
+        pierwsze = not self._powiadomienia
         p = Powiadomienie(
             tresc=str(tresc).strip(), tytul=str(tytul or "").strip(), dopisek=str(dopisek or "").strip(),
             ikona=str(ikona or "").strip(), wyglad=wyglad or self.pow_wyglad, przyszlo=teraz,
-            znika=teraz + na_ile if na_ile.total_seconds() > 0 else None, id=self._pow_nr,
+            czas=czas, znika=teraz + czas if czas and pierwsze else None, id=self._pow_nr,
         )
-        pierwsze = not self._powiadomienia
         self._powiadomienia.append(p)
         del self._powiadomienia[:-MAKS_KOLEJKA]
         self._planuj_znikanie()
@@ -1235,10 +1280,15 @@ class PanelManager:
         if self._pow_cancel:
             self._pow_cancel()
             self._pow_cancel = None
-        terminy = [p.znika for p in self._powiadomienia if p.znika]
-        if not terminy:
+        if not self._powiadomienia:
             return
-        za = max(0.0, (min(terminy) - dt_util.now()).total_seconds())
+        # Czas liczy się od pokazania – czekające w kolejce nie znika, zanim ktoś je zobaczy
+        p = self._powiadomienia[0]
+        if p.czas and p.znika is None:
+            p.znika = dt_util.now() + p.czas
+        if p.znika is None:
+            return
+        za = max(0.0, (p.znika - dt_util.now()).total_seconds())
         self._pow_cancel = async_call_later(
             self.hass, za + 0.1, HassJob(self._po_czasie, "sih_panel koniec powiadomienia", cancel_on_shutdown=True)
         )
@@ -1246,12 +1296,10 @@ class PanelManager:
     async def _po_czasie(self, now: datetime) -> None:
         self._pow_cancel = None
         teraz = max(dt_util.utcnow(), now)   # czas z licznika HA (w testach przesuwany)
-        przed = list(self._powiadomienia)
-        self._powiadomienia = [p for p in przed if not p.znika or p.znika > teraz]
-        self._planuj_znikanie()
-        if len(self._powiadomienia) != len(przed):
-            self._powiadom()
-            await self.async_push(pelny=przed[0].wyglad == "ekran" and not self._powiadomienia)
+        if self._powiadomienia and (z := self._powiadomienia[0].znika) and z <= teraz:
+            await self.async_zamknij_powiadomienie()
+        else:
+            self._planuj_znikanie()
 
     # ── Zdarzenia ───────────────────────────────────────────────────────────
     async def _on_minute(self, _now: datetime) -> None:

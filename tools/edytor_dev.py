@@ -159,6 +159,7 @@ def dane(strona: dict) -> render.DanePanelu:
         strona=akt.index(strona["id"]) if strona["id"] in akt else 0, stron=len(akt),
         stany=STANY, pogody={"weather.forecast_dom": POGODA}, listy={"todo.lista_zakupow": ZADANIA},
         domyslna_pogoda="weather.forecast_dom", domyslne_zadania="todo.lista_zakupow",
+        miejsce=(50.29, 21.42),
         kalendarze=KALENDARZE, historie=historie(strona),
         zdjecia={z: zdjecia.wczytaj_plik(p) for z in uklad.zdjecia(strona)
                  if z.startswith(LOKALNE) and (p := _plik_zdjecia(z)) is not None},

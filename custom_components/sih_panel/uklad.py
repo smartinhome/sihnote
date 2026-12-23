@@ -27,7 +27,7 @@ POKAZ_CO_MIN = (1, 5, 10, 15, 30, 60, 120, 180, 360, 720, 1440)
 WARUNKI = ("zawsze", "rowny", "rozny", "powyzej", "ponizej")
 
 TYPY = ("tekst", "encja", "pasek", "baterie", "czas", "pogoda", "zadania", "kalendarz", "odliczanie", "imieniny",
-        "zdjecie", "ikona", "linia", "prostokat", "wifi", "kropki")
+        "podpowiedzi", "slonce", "zdjecie", "ikona", "linia", "prostokat", "wifi", "kropki")
 WIDOKI_KALENDARZA = ("dni", "lista", "najblizsze", "tydzien", "miesiac")
 WYGLADY_POGODY = ("opis", "duzy", "kompakt", "dni", "godziny")
 TLO = {"tlo": "brak", "promien": 8, "grubosc": 1}
@@ -38,6 +38,8 @@ AGREGACJE = ("auto", "suma", "max", "srednia", "min")
 # Warunek pokazania strony (rotacja i przycisk pomijają stronę bez spełnionego warunku)
 WARUNKI_STRONY = ("zawsze", "rowny", "rozny", "powyzej", "ponizej", "kalendarz")
 _GODZINA = vol.All(str, vol.Match(r"^([01]?\d|2[0-4]):[0-5]\d$"))
+# Klasy binary_sensor, które element „Podpowiedzi” traktuje jako otwarte okno albo drzwi
+KLASY_OTWARCIA = ("window", "door", "garage_door", "opening")
 GODZINY_WYKRESU = (1, 3, 6, 12, 24, 48, 72, 168)
 WBUDOWANE = {"test": "Strona testowa: grafika w 4 odcieniach"}
 ROZMIARY = (12, 16, 21, 28, 36, 48, 64, 80, 96, 124)
@@ -98,6 +100,12 @@ DOMYSLNE: dict[str, dict[str, Any]] = {
         "w": 372, "h": 100, "imieniny": True, "swieta": True, "nietypowe": True, "info": False, "ile": 3,
         "jutro_od": 20, "rozmiar": 21, **TLO,
     },
+    # Podpowiedzi: co dziś ważne (pogoda, okna, kalendarz, dni wolne, baterie) – reguły w podpowiedzi.py
+    "podpowiedzi": {
+        "w": 372, "h": 100, "etykieta": "", "encja": "", "pod_pogoda": True, "pod_otwarte": True, "pod_wolne": True,
+        "pod_baterie": True, "prog": 15, "ile": 0, "rozmiar": 16, **TLO,
+    },
+    "slonce": {"w": 372, "h": 112, "pokaz_slonce": True, "pokaz_ksiezyc": True, **TLO},
     "ikona": {"w": 32, "h": 32, "ikona": "mdi:home", "wyrownanie": "s"},
     "linia": {"w": 120, "h": 1, "grubosc": 1},
     "prostokat": {"w": 100, "h": 60, "grubosc": 1, "wypelniony": False, "promien": 0},
@@ -205,6 +213,13 @@ ELEMENT = vol.Schema(
         vol.Optional("nietypowe"): bool,
         vol.Optional("info"): bool,
         vol.Optional("jutro_od"): vol.All(_INT, vol.Range(min=0, max=24)),
+        # Podpowiedzi, słońce i księżyc
+        vol.Optional("pod_pogoda"): bool,
+        vol.Optional("pod_otwarte"): bool,
+        vol.Optional("pod_wolne"): bool,
+        vol.Optional("pod_baterie"): bool,
+        vol.Optional("pokaz_slonce"): bool,
+        vol.Optional("pokaz_ksiezyc"): bool,
         vol.Optional("pokaz_gdy"): vol.In(WARUNKI),
         vol.Optional("pokaz_encja"): _txt(255),
         vol.Optional("pokaz_wartosc"): _txt(200),
@@ -354,6 +369,8 @@ def zrodla(strona: dict) -> tuple[set[str], set[str], set[str]]:
             encje.add(el["encja"])
         elif typ == "pogoda":
             pogody.add(el.get("encja") or "")
+        elif typ == "podpowiedzi" and wartosc(el, "pod_pogoda"):
+            pogody.add("")
         elif typ == "zadania":
             listy.add(el.get("encja") or "")
     return encje, pogody, listy
@@ -387,8 +404,14 @@ def pokazy(strona: dict) -> dict[str, tuple[int, bool]]:
 
 
 def ma_baterie(strona: dict) -> bool:
-    """Strona z listą baterii potrzebuje stanów wszystkich czujników baterii."""
-    return any(el.get("typ") == "baterie" for el in strona.get("elementy", []))
+    """Strona z listą baterii (albo podpowiedzią o słabych) potrzebuje stanów wszystkich czujników baterii."""
+    return any(el.get("typ") == "baterie" or (el.get("typ") == "podpowiedzi" and wartosc(el, "pod_baterie"))
+               for el in strona.get("elementy", []))
+
+
+def ma_otwarte(strona: dict) -> bool:
+    """Podpowiedzi o otwartych oknach i drzwiach potrzebują stanów wszystkich takich czujników."""
+    return any(el.get("typ") == "podpowiedzi" and wartosc(el, "pod_otwarte") for el in strona.get("elementy", []))
 
 
 def ma_zdjecie(strona: dict) -> bool:
@@ -420,7 +443,7 @@ def kalendarze(strona: dict) -> set[str]:
     """Kalendarze, których strona potrzebuje (elementy, odliczanie do wydarzenia, warunek strony)."""
     wynik = {
         el["encja"] for el in strona.get("elementy", [])
-        if el.get("encja") and (el.get("typ") == "kalendarz"
+        if el.get("encja") and (el.get("typ") in ("kalendarz", "podpowiedzi")
                                 or (el.get("typ") == "odliczanie" and wartosc(el, "data_z") == "kalendarz"))
     }
     if strona.get("warunek") == "kalendarz" and strona.get("warunek_encja"):

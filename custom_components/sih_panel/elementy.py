@@ -6,6 +6,7 @@ więc ten sam kod rysuje panel, podgląd w HA i lokalny podgląd edytora.
 
 from __future__ import annotations
 
+from calendar import monthrange
 from collections.abc import Callable
 from datetime import date, datetime, timedelta
 import math
@@ -13,7 +14,8 @@ import re
 
 from PIL import Image, ImageChops, ImageDraw
 
-from . import ikony, swieta, zdjecia
+from . import ikony, niebo, podpowiedzi, swieta, zdjecia
+from .ikony import ikona_wydarzenia
 from .render import (
     BLACK,
     DNI,
@@ -36,7 +38,7 @@ from .render import (
     poziom_wifi,
     stopnie,
 )
-from .uklad import OKRESY, klucz_slupkow, klucz_wykresu, wartosc, widoczny
+from .uklad import KLASY_OTWARCIA, OKRESY, klucz_slupkow, klucz_wykresu, wartosc, widoczny
 
 # ── Wartości encji po polsku ─────────────────────────────────────────────────
 STANY_PL = {
@@ -921,35 +923,6 @@ def _zadania(c: Plotno, el: dict, d: DanePanelu) -> None:
 DNI_KR = ["pn", "wt", "śr", "cz", "pt", "sb", "nd"]
 DNI_SIATKA = ["Pn", "Wt", "Śr", "Cz", "Pt", "So", "Nd"]
 
-# Ikona wydarzenia po słowach w tytule (pierwsze dopasowanie) – głównie wywóz śmieci
-IKONY_WYDARZEN = (
-    (("szkło", "szklo", "szklan"), "bottle-wine-outline"),
-    (("plastik", "metal", "tworzyw", "opakowa"), "recycle"),
-    (("papier", "makulatur", "tektur"), "newspaper-variant-outline"),
-    (("bio", "zielone", "trawa", "liści", "ogrod"), "leaf"),
-    (("zmieszan", "resztkow", "komunaln"), "trash-can-outline"),
-    (("gabaryt", "meble"), "sofa-outline"),
-    (("popiół", "popiol", "żużel"), "fireplace"),
-    (("elektro", "rtv", "agd"), "power-plug-outline"),
-    (("urodzin", "imienin", "rocznic"), "cake-variant-outline"),
-    (("dentyst", "stomatolog"), "tooth-outline"),
-    (("lekarz", "wizyta", "przychodn", "szczepien"), "doctor"),
-    (("szkoł", "szkol", "wywiadówk"), "school-outline"),
-    (("zebrani", "spotkani", "sąsiad"), "account-group-outline"),
-    (("przegląd", "serwis", "mechanik", "opon"), "car-wrench"),
-    (("lot ", "samolot", "wylot", "urlop", "wakacj"), "airplane"),
-    (("praca", "biuro", "delegacj"), "briefcase-outline"),
-)
-
-
-def ikona_wydarzenia(tytul: str) -> str:
-    t = tytul.lower()
-    for slowa, ikona in IKONY_WYDARZEN:
-        if any(s in t for s in slowa):
-            return ikona
-    return "calendar-blank-outline"
-
-
 def za_ile(dni: int) -> str:
     if dni <= 0:
         return "dziś"
@@ -1351,15 +1324,18 @@ def _encja_slupki(c: Plotno, el: dict, d: DanePanelu, st: StanEncji | None, znak
     prec = prec if isinstance(prec, int) and prec >= 0 else (st.precyzja if st else None)
     jedn = st.jednostka if st and wartosc(el, "jednostka") else ""
     tryb = wartosc(el, "liczba")
+    # „auto” sumuje tylko liczniki – średnie temperatur z 7 dni dodane do siebie nie mają sensu
+    licznik = agr == "suma" or (agr == "auto" and st is not None
+                                and st.atrybuty.get("state_class") in ("total", "total_increasing"))
     liczba, podpis = None, ""
     if tryb == "dzis":
         liczba = slupki[-1][1] if slupki else None
-        podpis = {"24h": "ta godzina", "12m": "ten miesiąc"}.get(okres, f"dziś do {d.teraz:%H:%M}")
+        podpis = {"24h": "ta godzina", "12m": "ten miesiąc"}.get(okres, "dziś")
     elif tryb == "suma":
         wart = [v for _, v in slupki if v is not None]
         if wart:
-            liczba = sum(wart) if agr in ("suma", "auto") else sum(wart) / len(wart)
-        podpis = "razem" if agr in ("suma", "auto") else "średnio"
+            liczba = sum(wart) if licznik else {"max": max, "min": min}.get(agr, lambda w: sum(w) / len(w))(wart)
+        podpis = "razem" if licznik else {"max": "najwięcej", "min": "najmniej"}.get(agr, "średnio")
     elif tryb == "stan" and st:
         try:
             liczba = float(st.stan)
@@ -1427,10 +1403,7 @@ def opis_dni(dni: int, tygodnie: bool = False) -> str:
 def _rocznica(miesiac: int, dzien: int, dzis: date) -> date:
     """Najbliższy dzień miesiac/dzien od dziś (29 lutego w zwykłym roku – 28 lutego)."""
     for rok in (dzis.year, dzis.year + 1):
-        try:
-            kiedy = date(rok, miesiac, dzien)
-        except ValueError:
-            kiedy = date(rok, miesiac, dzien - 1)
+        kiedy = date(rok, miesiac, min(dzien, monthrange(rok, miesiac)[1]))
         if kiedy >= dzis:
             return kiedy
     return kiedy
@@ -1640,12 +1613,180 @@ def _imieniny(c: Plotno, el: dict, d: DanePanelu) -> None:
         y += rz + 6
 
 
+# ── Podpowiedzi ──────────────────────────────────────────────────────────────
+def lista_podpowiedzi(el: dict, d: DanePanelu) -> list[podpowiedzi.Podpowiedz]:
+    pogoda = d.pogody.get(d.domyslna_pogoda or "") or d.pogoda
+    otwarte = sorted(st.nazwa for st in d.stany.values()
+                     if st.domena == "binary_sensor" and st.klasa in KLASY_OTWARCIA and st.stan == "on")
+    return podpowiedzi.zbierz(
+        d,
+        pogoda=pogoda if wartosc(el, "pod_pogoda") else None,
+        otwarte=otwarte if wartosc(el, "pod_otwarte") else None,
+        wydarzenia=d.kalendarze.get(wartosc(el, "encja") or "", []),
+        wolne=bool(wartosc(el, "pod_wolne")),
+        slabe=lista_baterii({"typ": "baterie", "ponizej": wartosc(el, "prog")}, d) if wartosc(el, "pod_baterie") else [],
+    )
+
+
+def _podpowiedzi(c: Plotno, el: dict, d: DanePanelu) -> None:
+    x0, y0, w, h = el["x"], el["y"], el["w"], el["h"]
+    rozm = wartosc(el, "rozmiar")
+    rozm = 12 if rozm <= 12 else 16 if rozm <= 16 else 21
+    f, y = font_tekst(rozm), y0
+    if naglowek := (wartosc(el, "etykieta") or "").strip():
+        fn = font_tekst(rozm, True)
+        c.tekst((x0, y), c.przytnij(naglowek, fn, w), fn)
+        y += rozm + 7
+    lista = lista_podpowiedzi(el, d)
+    if not lista:
+        # Spokojny dzień – to też jest informacja
+        tekst, znak = "Wszystko w porządku", ikony.znak("check-circle-outline") or ""
+        xs = x0 + max(0, (w - c.szer(tekst, f) - rozm - 12) // 2)
+        c.tekst((xs, (y + y0 + h) // 2), znak, font_ikony(rozm + 6), anchor="lm")
+        c.tekst((xs + rozm + 12, (y + y0 + h) // 2), c.przytnij(tekst, f, w - rozm - 12), f, anchor="lm")
+        return
+    linia, odstep = rozm + 3, 5
+    miejsc = max(1, (y0 + h - y + odstep) // (linia + odstep))
+    lista = lista[: min(miejsc, wartosc(el, "ile") or miejsc)]
+    wolne = (y0 + h - y + odstep) - len(lista) * (linia + odstep)
+    for p in lista:
+        # Długa podpowiedź dostaje drugi wiersz, jeśli po wypisaniu wszystkich zostaje miejsce
+        linie = c.zawin(p.tekst, f, w - rozm - 12, 2 if wolne >= linia else 1)
+        wolne -= (len(linie) - 1) * linia
+        c.tekst((x0 + (rozm + 6) // 2, y + rozm // 2 + 1), ikony.znak(p.ikona) or "", font_ikony(rozm + 6), anchor="mm")
+        for l in linie:
+            c.tekst((x0 + rozm + 12, y), l, f)
+            y += linia
+        y += odstep
+
+
+# ── Słońce i księżyc ─────────────────────────────────────────────────────────
+def _roznica_dnia(s: float) -> str:
+    znak = "+" if s >= 0 else "−"
+    s = abs(round(s))
+    return f"{znak}{s} s" if s < 60 else f"{znak}{round(s / 60)} min"
+
+
+def _luk_slonca(c: Plotno, box: tuple[int, int, int, int], t: datetime, miejsce: tuple[float, float]) -> None:
+    """Droga Słońca nad horyzontem: przebyta część ciągła, reszta kropkowana; po zachodzie – jutro."""
+    x0, y0, w, h = box
+    dzien = t.date()
+    wschod, zachod, dl = niebo.dzien_slonca(dzien, *miejsce, t.tzinfo)
+    jutro = zachod is not None and t > zachod
+    if jutro:
+        dzien += timedelta(days=1)
+        wschod, zachod, dl = niebo.dzien_slonca(dzien, *miejsce, t.tzinfo)
+    f12, f16 = font_tekst(12), font_tekst(16, True)
+    if wschod is None or zachod is None:
+        c.tekst((x0 + w // 2, y0 + h // 2), "dzień polarny" if dl else "noc polarna", f16, anchor="mm")
+        return
+    yh = y0 + h - 22                                   # horyzont; pod nim godziny
+    rx, ry = max(10, (w - 24) // 2), max(8, yh - y0 - 10)
+    cx = x0 + w // 2
+
+    def punkt(p: float) -> tuple[int, int]:
+        a = math.pi * (1 - p)
+        return round(cx + rx * math.cos(a)), round(yh - ry * math.sin(a))
+
+    postep = (t - wschod) / (zachod - wschod)
+    if postep > 0:
+        c.d.line([punkt(postep * i / 60) for i in range(61)], fill=BLACK, width=3)
+    n = max(12, (rx + ry) // 5)
+    for i in range(n + 1):
+        if i / n > postep:
+            x, y = punkt(i / n)
+            c.d.rectangle((x, y, x + 1, y + 1), fill=BLACK)
+    c.linia(x0, yh, x0 + w - 1, yh)
+    if postep >= 0:
+        x, y = punkt(postep)
+        c.d.ellipse((x - 9, y - 9, x + 9, y + 9), fill=WHITE)
+        c.d.ellipse((x - 6, y - 6, x + 6, y + 6), fill=BLACK)
+        c.linia(x0, yh, x0 + w - 1, yh)
+    # Środek łuku: długość dnia i zmiana od wczoraj
+    minuty = round(dl / 60)
+    _, _, wczoraj = niebo.dzien_slonca(dzien - timedelta(days=1), *miejsce, t.tzinfo)
+    tekst = f"{minuty // 60} h {minuty % 60:02d} min"
+    if ry >= 44:
+        c.tekst((cx, yh - 38), c.przytnij(("jutro " if jutro else "") + tekst, f16, w - 40), f16, anchor="ma")
+        c.tekst((cx, yh - 18), c.przytnij(f"{_roznica_dnia(dl - wczoraj)} od {'dziś' if jutro else 'wczoraj'}", f12, w - 40),
+                f12, anchor="ma")
+    elif ry >= 24:
+        c.tekst((cx, yh - 16), c.przytnij(tekst, f12, w - 40), f12, anchor="ma")
+    # Godziny pod końcami łuku
+    fi, ym = font_ikony(18), yh + 12
+    c.tekst((x0, ym), ikony.znak("weather-sunset-up") or "", fi, anchor="lm")
+    c.tekst((x0 + 22, ym), f"{wschod:%H:%M}", f16, anchor="lm")
+    c.tekst((x0 + w, ym), f"{zachod:%H:%M}", f16, anchor="rm")
+    c.tekst((x0 + w - c.szer("00:00", f16) - 4, ym), ikony.znak("weather-sunset-down") or "", fi, anchor="rm")
+
+
+def _tarcza_ksiezyca(c: Plotno, cx: int, cy: int, r: int, kat: float, poludnie: bool, negatyw: bool) -> None:
+    """Tarcza z terminatorem: cień czarny, oświetlona część biała z „morzami” z kropek."""
+    px = c.img.load()
+    # Kafelek z czarnym tłem jest na końcu odwracany – tarcza musi być wtedy narysowana odwrotnie
+    cien, swiatlo = (_kolor_bialy(c), BLACK) if negatyw else (BLACK, _kolor_bialy(c))
+    morza = ((-0.30, -0.35, 0.30), (0.28, -0.38, 0.20), (0.42, -0.05, 0.18), (-0.45, 0.12, 0.24), (0.05, 0.42, 0.14))
+    for dy in range(-r, r + 1):
+        pol = math.sqrt(r * r - dy * dy)
+        granica = pol * math.cos(math.radians(kat))
+        for dx in range(-int(pol), int(pol) + 1):
+            x, y = cx + dx, cy + dy
+            if not (0 <= x < c.img.width and 0 <= y < c.img.height):
+                continue
+            u = -dx if poludnie else dx                # na półkuli południowej obraz jest odwrócony
+            jasno = u > granica if kat <= 180 else u < -granica
+            v = -dy if poludnie else dy
+            morze = any((u / r - a) ** 2 + (v / r - b) ** 2 < q * q for a, b, q in morza)
+            px[x, y] = cien if not jasno or (morze and x % 2 == 0 and y % 2 == 0) else swiatlo
+    c.d.ellipse((cx - r, cy - r, cx + r, cy + r), outline=BLACK)
+
+
+def _ksiezyc(c: Plotno, box: tuple[int, int, int, int], t: datetime, miejsce: tuple[float, float] | None,
+             negatyw: bool) -> None:
+    x0, y0, w, h = box
+    faza, nastepna, kiedy = niebo.ksiezyc(t.date(), t.tzinfo)
+    f12, f16 = font_tekst(12), font_tekst(16, True)
+    cx = x0 + w // 2
+    podpisy = 0 if h < 60 else 38
+    r = max(8, min(w // 2 - 2, (h - podpisy - 2) // 2, 60))
+    _tarcza_ksiezyca(c, cx, y0 + r + 1, r, niebo.elongacja(t), bool(miejsce and miejsce[0] < 0), negatyw)
+    if podpisy:
+        y = y0 + 2 * r + 6
+        opis = f"{faza} {round(niebo.oswietlenie(t) * 100)}%" if faza in ("przybywa", "ubywa") else faza
+        f = f16 if c.szer(opis, f16) <= w else font_tekst(12, True)
+        c.tekst((cx, y), c.przytnij(opis, f, w), f, anchor="ma")
+        c.tekst((cx, y + 19), c.przytnij(f"{nastepna} {opis_dni((kiedy - t.date()).days)}", f12, w), f12, anchor="ma")
+
+
+def _niebo(c: Plotno, el: dict, d: DanePanelu) -> None:
+    x0, y0, w, h = el["x"], el["y"], el["w"], el["h"]
+    t = d.teraz if d.teraz.tzinfo else d.teraz.astimezone()
+    slonce, ksiezyc = bool(wartosc(el, "pokaz_slonce")), bool(wartosc(el, "pokaz_ksiezyc"))
+    negatyw = wartosc(el, "tlo") == "czarne"
+    if slonce and d.miejsce is None:
+        c.tekst((x0 + w // 2, y0 + h // 2), "brak położenia domu w HA", font_tekst(12), anchor="mm")
+        return
+    if slonce and ksiezyc and w >= 220:
+        kol = min(130, w // 3)
+        _luk_slonca(c, (x0, y0, w - kol - 14, h), t, d.miejsce)
+        _ksiezyc(c, (x0 + w - kol, y0, kol, h), t, d.miejsce, negatyw)
+    elif slonce and ksiezyc and h >= 170:
+        _luk_slonca(c, (x0, y0, w, h // 2 - 4), t, d.miejsce)
+        _ksiezyc(c, (x0, y0 + h // 2 + 4, w, h - h // 2 - 4), t, d.miejsce, negatyw)
+    elif slonce:
+        _luk_slonca(c, (x0, y0, w, h), t, d.miejsce)
+    elif ksiezyc:
+        _ksiezyc(c, (x0, y0, w, h), t, d.miejsce, negatyw)
+
+
 RYSUJ: dict[str, Callable[[Plotno, dict, DanePanelu], None]] = {
     "tekst": _tekst, "encja": _encja, "pasek": _pasek, "baterie": lambda c, el, d: _z_tlem(c, el, d, _baterie),
     "czas": _czas, "pogoda": lambda c, el, d: _z_tlem(c, el, d, _pogoda),
     "zadania": lambda c, el, d: _z_tlem(c, el, d, _zadania),
     "kalendarz": lambda c, el, d: _z_tlem(c, el, d, _kalendarz),
     "odliczanie": _odliczanie, "imieniny": lambda c, el, d: _z_tlem(c, el, d, _imieniny),
+    "podpowiedzi": lambda c, el, d: _z_tlem(c, el, d, _podpowiedzi),
+    "slonce": lambda c, el, d: _z_tlem(c, el, d, _niebo),
     "zdjecie": _zdjecie, "ikona": _ikona, "linia": _linia, "prostokat": _prostokat, "wifi": _wifi, "kropki": _kropki,
 }
 

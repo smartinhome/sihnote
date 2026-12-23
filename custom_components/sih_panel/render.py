@@ -98,6 +98,7 @@ class DanePanelu:
     listy: dict[str, list[str]] = field(default_factory=dict)
     domyslna_pogoda: str | None = None
     domyslne_zadania: str | None = None
+    miejsce: tuple[float, float] | None = None    # szerokość i długość geograficzna domu
     kalendarze: dict[str, list[Wydarzenie]] = field(default_factory=dict)
     # Historia do wykresów: „encja|godziny” → [(czas unix, wartość)] rosnąco
     historie: dict[str, list[tuple[float, float]]] = field(default_factory=dict)

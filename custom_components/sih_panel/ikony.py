@@ -125,3 +125,41 @@ def ikona_domyslna(domena: str, klasa: str | None, stan: str) -> str:
     if domena in _DOMENY:
         return "mdi:" + _DOMENY[domena][0 if wl else 1]
     return "mdi:eye"
+
+
+# ── Ikona po słowach w tekście ───────────────────────────────────────────────
+def pasuje(tekst: str | None, slowa: tuple[str, ...]) -> bool:
+    """Czy w tekście jest któreś ze słów.
+
+    Słowo do 4 liter musi być całe („kot” nie trafia w „kotłownię”, „auto” w „automatykę”),
+    dłuższe wystarczy, że zaczyna wyraz („pralk” → pralka, pralki, pralkę).
+    """
+    wyrazy = re.findall(r"\w+", (tekst or "").lower())
+    return any(w == s if len(s) <= 4 else w.startswith(s) for w in wyrazy for s in slowa)
+
+
+IKONY_WYDARZEN = (
+    (("szkło", "szklo", "szkła", "szklan"), "bottle-wine-outline"),
+    (("plastik", "metal", "tworzyw", "opakowa"), "recycle"),
+    (("papier", "makulatur", "tektur"), "newspaper-variant-outline"),
+    (("bio", "bioodpad", "biodegrad", "zielone", "trawa", "liście", "ogrod"), "leaf"),
+    (("zmieszan", "niesegreg", "resztkow", "komunaln"), "trash-can-outline"),
+    (("gabaryt", "wielkogabaryt", "meble"), "sofa-outline"),
+    (("popiół", "popiol", "popioł", "żużel"), "fireplace"),
+    (("elektro", "elektroodpad", "elektrośmiec", "rtv", "agd"), "power-plug-outline"),
+    (("urodzin", "imienin", "rocznic"), "cake-variant-outline"),
+    (("dentyst", "stomatolog"), "tooth-outline"),
+    (("lekarz", "wizyta", "przychodn", "szczepien"), "doctor"),
+    (("szkoł", "szkol", "wywiadówk"), "school-outline"),
+    (("zebrani", "spotkani", "sąsiad"), "account-group-outline"),
+    (("przegląd", "serwis", "autoserwis", "mechanik", "opon", "opony"), "car-wrench"),
+    (("lot", "loty", "samolot", "wylot", "przylot", "urlop", "wakacj"), "airplane"),
+    (("praca", "biuro", "delegacj"), "briefcase-outline"),
+)
+IKONY_ODPADOW = {"bottle-wine-outline", "recycle", "newspaper-variant-outline", "leaf", "trash-can-outline",
+                 "sofa-outline", "fireplace", "power-plug-outline"}
+
+
+def ikona_wydarzenia(tytul: str) -> str:
+    """Ikona wydarzenia po słowach w tytule (pierwsze dopasowanie) – głównie wywóz śmieci."""
+    return next((ikona for slowa, ikona in IKONY_WYDARZEN if pasuje(tytul, slowa)), "calendar-blank-outline")

@@ -1047,12 +1047,14 @@ async def test_powiadomienia(hass: HomeAssistant, modul) -> None:
         "tytul": "Deszcz", "tresc": "Zamknij okno", "wyglad": "pasek", "na_ile": {"minutes": 2},
     }, blocking=True)
     assert len(manager.powiadomienia) == 2 and modul.obrazy[-1][1] is False
+    assert manager.powiadomienia[1].znika is None   # czas liczy się dopiero od pokazania
 
     # Dotknięcie zamyka bieżące (strona się nie zmienia, zdarzenie idzie dalej)
     await modul.wyslij({"typ": "przycisk", "akcja": "single"})
     await hass.async_block_till_done()
     assert manager.page_index == 0 and zdarzenia == ["single"]
     assert [x.tytul for x in manager.powiadomienia] == ["Deszcz"]
+    assert manager.powiadomienia[0].znika is not None
 
     # Po czasie znika samo
     async_fire_time_changed(hass, dt_util.utcnow() + timedelta(minutes=3))
@@ -1235,6 +1237,8 @@ async def test_slupki_ze_statystyk(hass: HomeAssistant, modul) -> None:
     def statystyki(_hass, start, koniec, ids, okres, jednostki, typy):
         zapytania.append((next(iter(ids)), start, okres, typy))
         pole = next(iter(typy))
+        if okres == "5minute":   # trwająca godzina
+            return {next(iter(ids)): [{"start": start.timestamp(), pole: 0.5}, {"start": start.timestamp() + 300, pole: 0.25}]}
         return {next(iter(ids)): [{"start": (dzis - timedelta(days=1)).timestamp(), pole: 11.5},
                                   {"start": datetime.fromtimestamp(dzis.timestamp(), dt_util.UTC), pole: 3.0}]}
 
@@ -1248,9 +1252,118 @@ async def test_slupki_ze_statystyk(hass: HomeAssistant, modul) -> None:
     ):
         await manager.async_save_pages([strona])
     assert {(z[0], z[2], frozenset(z[3])) for z in zapytania} == {
-        ("sensor.energia", "day", frozenset({"change"})), ("sensor.temp", "hour", frozenset({"mean"}))}
+        ("sensor.energia", "day", frozenset({"change"})), ("sensor.temp", "hour", frozenset({"mean"})),
+        ("sensor.energia", "5minute", frozenset({"change"})), ("sensor.temp", "5minute", frozenset({"mean"}))}
     start_dni = next(z[1] for z in zapytania if z[0] == "sensor.energia")
     assert dt_util.as_local(start_dni) == dzis - timedelta(days=6)
     dane = manager._snapshot()
-    assert dane.slupki[uklad.klucz_slupkow("sensor.energia", "7d", "auto")][-1] == (dzis.timestamp(), 3.0)
+    assert dane.slupki[uklad.klucz_slupkow("sensor.energia", "7d", "auto")][-1] == (dzis.timestamp(), 3.75)
+    # Słupek trwającej godziny nie jest pusty
+    assert dane.slupki[uklad.klucz_slupkow("sensor.temp", "24h", "auto")][-1][1] == pytest.approx(0.375)
+    await _zakoncz(hass, entry)
+
+
+# ── Podpowiedzi, słońce i księżyc ─────────────────────────────────────────────
+
+def test_ikony_po_slowach() -> None:
+    from custom_components.sih_panel.elementy import ikona_wydarzenia
+    from custom_components.sih_panel.powiadomienia import dobierz_ikone
+
+    assert dobierz_ikone("Window open") == "window-open-variant"        # nie „wind”
+    assert dobierz_ikone("Elektryk będzie jutro") == "bell-outline"     # nie „lek”
+    assert dobierz_ikone("Automatyka") == "bell-outline"                # nie „auto”
+    assert dobierz_ikone("Zaczyna padać") == "weather-pouring"
+    assert ikona_wydarzenia("Bio") == ikona_wydarzenia("Bioodpady") == "leaf"
+    assert ikona_wydarzenia("Plastik i metal") == "recycle"
+    assert ikona_wydarzenia("Pilot do bramy") == "calendar-blank-outline"   # nie „lot ”
+
+
+def test_niebo() -> None:
+    from datetime import UTC, date, datetime
+    from zoneinfo import ZoneInfo
+
+    from custom_components.sih_panel import niebo
+
+    waw = ZoneInfo("Europe/Warsaw")
+    for dzien, wsch, zach in ((date(2026, 12, 21), "07:43", "15:25"), (date(2026, 6, 21), "04:14", "21:01")):
+        a, b, dl = niebo.dzien_slonca(dzien, 52.23, 21.01, waw)
+        for t, wzor in ((a, wsch), (b, zach)):
+            g, m = map(int, wzor.split(":"))
+            assert abs((t - datetime(dzien.year, dzien.month, dzien.day, g, m, tzinfo=waw)).total_seconds()) < 120
+        assert dl == (b - a).total_seconds()
+    assert niebo.dzien_slonca(date(2026, 12, 21), 69.65, 18.96, waw) == (None, None, 0.0)       # noc polarna
+    assert niebo.dzien_slonca(date(2026, 6, 21), 69.65, 18.96, waw) == (None, None, 86400.0)
+    for od, kat, wzor in ((datetime(2026, 12, 20, tzinfo=UTC), 180, datetime(2026, 12, 24, 1, 28, tzinfo=UTC)),
+                          (datetime(2026, 8, 1, tzinfo=UTC), 0, datetime(2026, 8, 12, 17, 37, tzinfo=UTC))):
+        assert abs((niebo.nastepna_faza(od, kat) - wzor).total_seconds()) < 2700
+    assert niebo.ksiezyc(date(2026, 12, 23), waw) == ("przybywa", "pełnia", date(2026, 12, 24))
+    assert niebo.ksiezyc(date(2026, 12, 24), waw) == ("pełnia", "nów", date(2027, 1, 7))
+
+
+def test_podpowiedzi() -> None:
+    from datetime import date, datetime
+    from zoneinfo import ZoneInfo
+
+    from custom_components.sih_panel import elementy as E, uklad
+    from custom_components.sih_panel.render import DanePanelu, Pogoda, Prognoza, StanEncji, Wydarzenie
+
+    teraz = datetime(2026, 12, 23, 14, 32, tzinfo=ZoneInfo("Europe/Warsaw"))
+    godziny = [Prognoza(czas=teraz.replace(minute=0) + timedelta(hours=h), stan="rainy" if h >= 3 else "cloudy", temp=5.0)
+               for h in range(14)]
+    d = DanePanelu(
+        teraz=teraz, pogoda=Pogoda(stan="cloudy", temp=5.0, godziny=godziny), miejsce=(50.29, 21.42),
+        stany={"binary_sensor.o": StanEncji("on", "Okno sypialnia", klasa="window", domena="binary_sensor"),
+               "binary_sensor.d": StanEncji("off", "Drzwi", klasa="door", domena="binary_sensor"),
+               "sensor.b": StanEncji("8", "Termometr Bateria", "%", "battery", domena="sensor")},
+        kalendarze={"calendar.a": [Wydarzenie("Plastik", date(2026, 12, 24), date(2026, 12, 25)),
+                                   Wydarzenie("Dentysta", date(2026, 12, 23), date(2026, 12, 24), "09:00")]},
+    )
+    el = uklad.element("podpowiedzi", 0, 0, encja="calendar.a")
+    assert [p.tekst for p in E.lista_podpowiedzi(el, d)] == [   # wizyta z 9:00 już minęła
+        "Zamknij, deszcz ok. 17:00: Okno sypialnia", "Weź parasol: deszcz ok. 17:00", "Wystaw na jutro: Plastik",
+        "Jutro wolne: Wigilia", "Słaba bateria: Termometr (8%)"]
+    wyl = {**el, "encja": "", "pod_pogoda": False, "pod_wolne": False, "pod_baterie": False}
+    assert [p.tekst for p in E.lista_podpowiedzi(wyl, d)] == ["Otwarte: Okno sypialnia"]
+    assert E.lista_podpowiedzi({**wyl, "pod_otwarte": False}, d) == []
+    # Rysowanie bez wyjątku: także pusta lista, czarne tło, tryb szary i mały element
+    elementy = [el, {**wyl, "pod_otwarte": False}, uklad.element("slonce", 0, 0), uklad.element("slonce", 0, 0, tlo="czarne"),
+                uklad.element("slonce", 0, 0, w=60, h=30), uklad.element("slonce", 0, 0, w=150, h=200)]
+    for e in elementy:
+        for szary in (False, True):
+            for godz in (3, 14, 22):
+                d.teraz = teraz.replace(hour=godz)
+                E.RYSUJ[e["typ"]](E.Plotno(szary), e, d)
+    strona = {**uklad.szablon_pusty("Dziś"), "elementy": [{**e, "id": f"e{i}"} for i, e in enumerate(elementy)]}
+    assert uklad.waliduj([strona])[0]["elementy"][0]["pod_pogoda"] is True
+
+
+async def test_podpowiedzi_z_ha(hass: HomeAssistant, modul) -> None:
+    """Element sam znajduje czujniki otwarcia i baterii; wydarzenie do północy nie zajmuje następnego dnia."""
+    from custom_components.sih_panel import uklad
+
+    await _dane_ha(hass)
+    hass.states.async_set("binary_sensor.okno", "off", {"device_class": "window", "friendly_name": "Okno"})
+    hass.states.async_set("sensor.bat", "5", {"device_class": "battery", "friendly_name": "Pilot Bateria"})
+    hass.states.async_set("calendar.dom", "off")
+    dzis = dt_util.start_of_local_day()
+
+    async def get_events(call: ServiceCall):
+        return {"calendar.dom": {"events": [{"summary": "Kino", "start": (dzis + timedelta(hours=20)).isoformat(),
+                                             "end": (dzis + timedelta(days=1)).isoformat()}]}}
+
+    hass.services.async_register("calendar", "get_events", get_events, supports_response=SupportsResponse.ONLY)
+    entry = _wpis()
+    manager = await _uruchom(hass, entry)
+    strona = uklad.szablon_pusty("Dziś")
+    strona["elementy"].append(uklad.element("podpowiedzi", 10, 10, encja="calendar.dom"))
+    await manager.async_save_pages([strona])
+    dane = manager._snapshot()
+    assert {"binary_sensor.okno", "sensor.bat"} <= dane.stany.keys()
+    assert dane.miejsce == (hass.config.latitude, hass.config.longitude)
+    w = dane.kalendarze["calendar.dom"][0]
+    assert (w.start, w.koniec) == (dzis.date(), dzis.date() + timedelta(days=1))
+    # Otwarcie okna od razu planuje odświeżenie panelu
+    hass.states.async_set("binary_sensor.okno", "on", {"device_class": "window", "friendly_name": "Okno"})
+    await hass.async_block_till_done()
+    assert manager._zmiana_cancel is not None
     await _zakoncz(hass, entry)
