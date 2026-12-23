@@ -52,6 +52,7 @@ from .klient import BladModulu, KlientNote, ZlyKlucz
 from .pages import renderuj
 from .powiadomienia import MAKS_KOLEJKA, Powiadomienie
 from .render import DanePanelu, Pogoda, Prognoza, StanEncji, Wydarzenie
+from .zmiany import PamiecZmian
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -102,6 +103,7 @@ class PanelManager:
         # Strony z edytora (zapisywane w .storage/sih_panel.<entry_id>)
         self._store: Store[dict[str, Any]] = Store(hass, 1, f"{DOMAIN}.{entry.entry_id}")
         self.strony: list[dict] = []
+        self._zmiany = PamiecZmian(hass, entry, f"{DOMAIN}.{entry.entry_id}.zmiany")
 
         self._prognozy: dict[str, tuple[list[dict], list[dict]]] = {}  # encja → (dzienna, godzinowa)
         self._listy: dict[str, list[str]] = {}                          # encja todo → zadania
@@ -144,6 +146,8 @@ class PanelManager:
     # ── Cykl życia ──────────────────────────────────────────────────────────
     async def async_start(self) -> None:
         await self._load_pages()
+        await self._zmiany.async_load()
+        self._zmiany.sledz(uklad.ze_zmiana(self.strony))
         self._planuj_powrot()
         self._planuj_rotacje()
         await self.hass.async_add_executor_job(self._utworz_folder_zdjec)
@@ -197,6 +201,7 @@ class PanelManager:
         for unsub in self._unsub:
             unsub()
         self._unsub.clear()
+        self._zmiany.stop()
         if self._nasluch:
             self._nasluch.cancel()
             self._nasluch = None
@@ -262,6 +267,7 @@ class PanelManager:
         aktywne = [s["id"] for s in self.pages]
         self.page_index = aktywne.index(biezaca) if biezaca in aktywne else 0
         await self._store.async_save(self._do_zapisu())
+        self._zmiany.sledz(uklad.ze_zmiana(strony))
         self._powiadom_strona()
         self._planuj_powrot()
         self._planuj_rotacje()
@@ -832,6 +838,7 @@ class PanelManager:
             precyzja=precyzja if isinstance(precyzja, int) else None,
             atrybuty=proste,
             domena=st.domain,
+            zmieniono=dt_util.as_local(self._zmiany.od_kiedy(st)),
         )
 
     @callback

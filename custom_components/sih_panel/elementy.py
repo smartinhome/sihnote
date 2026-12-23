@@ -156,8 +156,47 @@ def _z_jednostka(v: str, j: str) -> str:
     return f"{v}{j}" if j.startswith(BEZ_SPACJI) else f"{v} {j}"
 
 
+def tekst_encji(st: StanEncji | None, el: dict) -> str:
+    """Wartość z jednostką albo własny tekst dla włączonego / wyłączonego."""
+    wl = ikony.wlaczone(st.stan) if st and not wartosc(el, "atrybut") else None
+    wlasny = "" if wl is None else wartosc(el, "tekst_wl" if wl else "tekst_wyl")
+    return wlasny or _z_jednostka(*wartosc_encji(st, el))
+
+
+def tekst_zmiany(st: StanEncji | None, tryb: str | None, teraz: datetime) -> str:
+    """Kiedy stan się zmienił: „od 14:20” albo „5 min temu” (skokami, żeby nie odświeżać co minutę)."""
+    if st is None or st.zmieniono is None or tryb not in ("godzina", "ile"):
+        return ""
+    z = st.zmieniono.astimezone(teraz.tzinfo)
+    teraz = teraz.astimezone(z.tzinfo)
+    if tryb == "godzina":
+        dni = (teraz.date() - z.date()).days
+        return f"od {z:%H:%M}" if dni <= 0 else f"od wczoraj {z:%H:%M}" if dni == 1 else f"od {z:%d.%m}"
+    minut = int((teraz - z).total_seconds() // 60)
+    if minut < 5:
+        return "przed chwilą"
+    if minut < 60:
+        return f"{minut // 5 * 5} min temu"
+    if minut < 24 * 60:
+        return f"{minut // 60} h temu"
+    dni = minut // (24 * 60)
+    return "1 dzień temu" if dni == 1 else f"{dni} dni temu"
+
+
+def czarne_tlo(st: StanEncji | None, el: dict) -> bool:
+    """Czy stan encji spełnia warunek „Czarne tło”."""
+    tryb = wartosc(el, "czarne_gdy") or "nigdy"
+    if st is None or tryb == "nigdy":
+        return False
+    if tryb in ("wlaczone", "wylaczone"):
+        return ikony.wlaczone(st.stan) is (tryb == "wlaczone")
+    return widoczny({"pokaz_gdy": tryb, "pokaz_encja": "x", "pokaz_wartosc": wartosc(el, "czarne_wartosc")}, {"x": st})
+
+
 def ikona_encji(st: StanEncji | None, el: dict) -> str | None:
     wybor = (wartosc(el, "ikona") or "").strip()
+    if st and (wl := (wartosc(el, "ikona_wl") or "").strip()) and ikony.wlaczone(st.stan):
+        wybor = wl
     if wybor == "brak":
         return None
     if wybor:
@@ -208,10 +247,14 @@ def _odwroc(c: Plotno, el: dict, promien: int) -> None:
     c.img.paste(Image.composite(odwr, kawalek, maska), box[:2])
 
 
-def _z_tlem(c: Plotno, el: dict, d: DanePanelu, rysuj: Callable[[Plotno, dict, DanePanelu], None]) -> int:
-    """Rysuje element jako kafelek (ramka albo czarne tło, zaokrąglone rogi); zwraca promień rogów."""
+def _z_tlem(c: Plotno, el: dict, d: DanePanelu, rysuj: Callable[[Plotno, dict, DanePanelu], None],
+            czarne: bool = False) -> int:
+    """Rysuje element jako kafelek (ramka albo czarne tło, zaokrąglone rogi); zwraca promień rogów.
+
+    `czarne`: kafelek chwilowo czarny (włączone światło) – treść stoi w tym samym miejscu co w ramce.
+    """
     tlo = wartosc(el, "tlo") or "brak"
-    if tlo == "brak":
+    if tlo == "brak" and not czarne:
         rysuj(c, el, d)
         return 0
     promien = min(wartosc(el, "promien") or 0, el["w"] // 2, el["h"] // 2)
@@ -224,7 +267,7 @@ def _z_tlem(c: Plotno, el: dict, d: DanePanelu, rysuj: Callable[[Plotno, dict, D
     wnetrze = {**el, "x": el["x"] + m, "y": el["y"] + my, "w": el["w"] - 2 * m, "h": el["h"] - 2 * my}
     if wnetrze["w"] > 8 and wnetrze["h"] > 8:
         rysuj(c, wnetrze, d)
-    if tlo == "czarne":
+    if tlo == "czarne" or czarne:
         _odwroc(c, el, promien)
     else:
         c.d.rounded_rectangle((el["x"], el["y"], el["x"] + el["w"] - 1, el["y"] + el["h"] - 1),
@@ -233,8 +276,11 @@ def _z_tlem(c: Plotno, el: dict, d: DanePanelu, rysuj: Callable[[Plotno, dict, D
 
 
 def _encja(c: Plotno, el: dict, d: DanePanelu) -> None:
-    promien = _z_tlem(c, el, d, _encja_rysuj)
     st = d.stany.get(wartosc(el, "encja") or "")
+    if wartosc(el, "tlo") != "czarne" and czarne_tlo(st, el):
+        _z_tlem(c, el, d, _encja_rysuj, czarne=True)
+        return
+    promien = _z_tlem(c, el, d, _encja_rysuj)
     if wartosc(el, "negacja_alert") and (alert_aktywny(st) or (st and ostrzezenie_pl(st.atrybuty) and st.stan == "on")):
         # Alert: cały element odwrócony, żeby był widoczny z daleka
         _odwroc(c, el, promien)
@@ -242,9 +288,10 @@ def _encja(c: Plotno, el: dict, d: DanePanelu) -> None:
 
 def _encja_rysuj(c: Plotno, el: dict, d: DanePanelu) -> None:
     st = d.stany.get(wartosc(el, "encja") or "")
-    v, j = wartosc_encji(st, el)
-    tekst_w = _z_jednostka(v, j)
+    tekst_w = tekst_encji(st, el)
     znak = ikona_encji(st, el)
+    zmiana = tekst_zmiany(st, wartosc(el, "zmiana"), d.teraz)
+    f_zm = font_tekst(12)
     rozm, gruby, wyr, styl = wartosc(el, "rozmiar"), wartosc(el, "gruby"), wartosc(el, "wyrownanie"), wartosc(el, "styl")
     etykieta = wartosc(el, "etykieta") or (st.nazwa if st else wartosc(el, "encja") or "")
     f = font_dla(rozm, gruby)
@@ -259,6 +306,13 @@ def _encja_rysuj(c: Plotno, el: dict, d: DanePanelu) -> None:
         _encja_slupki(c, el, d, st, znak, etykieta)
         return
 
+    # Za niski na dwa wiersze przycisk wygląda jak zwykły wiersz
+    if styl == "przycisk" and h < rozm + _drugi_wiersz(rozm) + 2:
+        styl = "wiersz"
+    if styl == "przycisk":
+        _encja_przycisk(c, el, tekst_w, znak, etykieta, zmiana)
+        return
+
     if styl == "kafel":
         f_et = font_tekst(16 if h >= 56 else 12, bool(wartosc(el, "gruba_nazwa")))
         rz_et = 16 if h >= 56 else 12
@@ -270,6 +324,11 @@ def _encja_rysuj(c: Plotno, el: dict, d: DanePanelu) -> None:
         c.tekst((xx, y_et), c.przytnij(etykieta, f_et, x0 + w - xx), f_et, anchor="lm")
         dol = {**el, "y": y0 + rz_et + 4, "h": h - rz_et - 4}
         x, a = _x(dol, wyr)
+        if zmiana and dol["h"] >= rozm + 13:
+            dol["h"] -= 13        # czas zmiany pod wartością
+            c.tekst((x, y0 + h), c.przytnij(zmiana, f_zm, w), f_zm, anchor=a + "d")
+        elif zmiana and wyr == "l" and c.szer(tekst_w, f) + 8 + c.szer(zmiana, f_zm) <= w:
+            c.tekst((x0 + w, _srodek_y(dol)), zmiana, f_zm, anchor="rm")
         c.tekst((x, _srodek_y(dol)), c.przytnij(tekst_w, f, w), f, anchor=a + "m")
         return
 
@@ -284,12 +343,53 @@ def _encja_rysuj(c: Plotno, el: dict, d: DanePanelu) -> None:
         szer_w = c.szer(tekst_w, f)
         c.tekst((x0 + w, ym), tekst_w, f, anchor="rm")
         miejsce = x0 + w - szer_w - 8 - xx
+        if zmiana and miejsce > 40 and h >= rozm + 14:
+            # Wysoki wiersz: czas zmiany pod nazwą
+            c.tekst((xx, ym + rozm // 2 + 1), c.przytnij(zmiana, f_zm, miejsce), f_zm, anchor="lm")
+            ym -= 7
+        elif zmiana and (szer_z := c.szer(zmiana, f_zm)) + 40 < miejsce:
+            c.tekst((x0 + w - szer_w - 6, ym), zmiana, f_zm, anchor="rm")
+            miejsce -= szer_z + 6
         if miejsce > 10:
             c.tekst((xx, ym), c.przytnij(etykieta, f_et, miejsce), f_et, anchor="lm")
         return
     # styl „wartosc”: sama wartość (z ikoną po lewej)
     x, a = _x({**el, "x": xx, "w": x0 + w - xx}, wyr)
     c.tekst((x, ym), c.przytnij(tekst_w, f, x0 + w - xx), f, anchor=a + "m")
+
+
+def _drugi_wiersz(rozm: int) -> int:
+    return 12 if rozm <= 16 else 16 if rozm <= 28 else 21
+
+
+def _encja_przycisk(c: Plotno, el: dict, stan: str, znak: str | None, nazwa: str, zmiana: str) -> None:
+    """Jak przycisk w dashboardzie: ikona z lewej, obok nazwa, a pod nią stan i czas zmiany."""
+    x0, w, h, ym = el["x"], el["w"], el["h"], _srodek_y(el)
+    rozm = wartosc(el, "rozmiar")
+    rozm_s = _drugi_wiersz(rozm)
+    f_n, f_s = font_dla(rozm, bool(wartosc(el, "gruba_nazwa"))), font_dla(rozm_s, bool(wartosc(el, "gruby")))
+    if znak:
+        px = min(h, w // 3, int(rozm * 1.5))
+        c.tekst((x0, ym), znak, font_ikony(px), anchor="lm")
+        x0, w = x0 + px + 6, w - px - 6
+    # Długa nazwa w dwóch wierszach, jeśli przycisk jest dość wysoki
+    wiersze = c.zawin(nazwa, f_n, w, 2) if h >= 2 * rozm + rozm_s + 4 else [c.przytnij(nazwa, f_n, w)]
+    opisy = [stan]
+    if zmiana:
+        # Obok stanu, krócej, a gdy brakuje szerokości – w osobnym wierszu, jeśli jest na niego miejsce
+        krotko = zmiana.removeprefix("od ").removesuffix(" temu").replace("przed chwilą", "teraz")
+        warianty = [f"{stan} · {z}" for z in (zmiana, krotko, krotko.split()[0] if "wczoraj" in krotko else krotko)]
+        if obok := next((o for o in warianty if c.szer(o, f_s) <= w), None):
+            opisy = [obok]
+        elif len(wiersze) * (rozm + 1) + 2 * (rozm_s + 1) <= h:
+            opisy = [stan, zmiana]
+    y = ym - (len(wiersze) * (rozm + 1) + len(opisy) * (rozm_s + 1)) // 2
+    for t in wiersze:
+        c.tekst((x0, y + rozm // 2), t, f_n, anchor="lm")
+        y += rozm + 1
+    for t in opisy:
+        c.tekst((x0, y + 1 + rozm_s // 2), c.przytnij(t, f_s, w), f_s, anchor="lm")
+        y += rozm_s + 1
 
 
 def _encja_wykres(c: Plotno, el: dict, d: DanePanelu, st: StanEncji | None, tekst_w: str,

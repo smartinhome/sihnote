@@ -1424,3 +1424,107 @@ def test_pogrubienie() -> None:
     for styl in ("wiersz", "kafel", "slupki"):
         el = uklad.element("encja", 0, 0, w=300, h=140, encja="sensor.b", styl=styl)
         assert rysuj(el) != rysuj({**el, "gruba_nazwa": True}), styl
+
+
+def test_przycisk_i_kolor_od_stanu() -> None:
+    """Styl „Przycisk”: czarny, gdy włączone; własne teksty, ikona i czas zmiany; stare elementy bez zmian."""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    from custom_components.sih_panel import elementy as E, uklad
+    from custom_components.sih_panel.render import DanePanelu, StanEncji
+
+    teraz = datetime(2026, 12, 23, 14, 32, tzinfo=ZoneInfo("Europe/Warsaw"))
+
+    def st(stan: str, minut: float = 41, domena: str = "light", **k) -> StanEncji:
+        return StanEncji(stan, "Hol", domena=domena, zmieniono=teraz - timedelta(minutes=minut), **k)
+
+    def rysuj(stan: StanEncji, **pola) -> E.Plotno:
+        c = E.Plotno()
+        el = uklad.element("encja", 0, 0, encja="light.h", **{"w": 180, "h": 50, "styl": "przycisk", "tlo": "ramka", **pola})
+        E.RYSUJ["encja"](c, el, DanePanelu(teraz=teraz, stany={"light.h": stan}))
+        return c
+
+    def czarny(c: E.Plotno) -> bool:
+        return c.img.getpixel((90, 1)) == 0 and c.img.getpixel((90, 3)) == 0
+
+    # Kolor kafelka według stanu
+    for tryb, wartosc, stan, wynik in (
+        ("nigdy", "", "on", False), ("wlaczone", "", "on", True), ("wlaczone", "", "off", False),
+        ("wlaczone", "", "unavailable", False), ("wylaczone", "", "unavailable", False), ("wylaczone", "", "off", True),
+        ("rowny", "off, idle", "off", True), ("rowny", "idle", "off", False),
+        ("powyzej", "20,5", "21", True), ("ponizej", "20", "21", False), ("powyzej", "20", "on", False),
+    ):
+        assert czarny(rysuj(st(stan), czarne_gdy=tryb, czarne_wartosc=wartosc)) is wynik, (tryb, wartosc, stan)
+    for styl in ("wiersz", "kafel", "wartosc", "wykres"):
+        assert czarny(rysuj(st("on"), styl=styl, tlo="brak", czarne_gdy="wlaczone")), styl
+    # Alert w kafelku, który już jest czarny, nie odwraca go drugi raz
+    dym = st("on", domena="binary_sensor", klasa="smoke")
+    assert czarny(rysuj(dym)) and czarny(rysuj(dym, czarne_gdy="wlaczone"))
+
+    # Własne teksty i ikona
+    el = uklad.element("encja", 0, 0, tekst_wl="Świeci", tekst_wyl="Zgaszone", ikona_wl="mdi:ceiling-light")
+    assert E.tekst_encji(st("on"), el) == "Świeci"
+    assert E.tekst_encji(st("off"), el) == "Zgaszone"
+    assert E.tekst_encji(st("unavailable"), el) == "—"
+    assert E.tekst_encji(st("21", domena="sensor", jednostka="°C"), el) == "21°C"
+    assert E.ikona_encji(st("on"), el) != E.ikona_encji(st("on"), {**el, "ikona_wl": ""})
+    assert E.ikona_encji(st("off"), el) == E.ikona_encji(st("off"), {**el, "ikona_wl": ""})
+
+    # Kiedy stan się zmienił
+    def zm(minut: float, tryb: str) -> str:
+        return E.tekst_zmiany(st("on", minut), tryb, teraz)
+
+    assert [zm(m, "godzina") for m in (12, 24 * 60, 5 * 24 * 60)] == ["od 14:20", "od wczoraj 14:32", "od 18.12"]
+    assert [zm(m, "ile") for m in (-1, 4, 5, 9, 59, 60, 1439, 1440, 4400)] == [
+        "przed chwilą", "przed chwilą", "5 min temu", "5 min temu", "55 min temu", "1 h temu", "23 h temu",
+        "1 dzień temu", "3 dni temu"]
+    assert zm(5, "brak") == "" and E.tekst_zmiany(StanEncji("on"), "ile", teraz) == ""
+    for styl, h in (("przycisk", 50), ("przycisk", 24), ("kafel", 60), ("wiersz", 40), ("wiersz", 24)):
+        bez = rysuj(st("on"), styl=styl, h=h, w=240, tlo="brak")
+        assert bez.img.tobytes() != rysuj(st("on"), styl=styl, h=h, w=240, tlo="brak", zmiana="ile").img.tobytes(), (styl, h)
+    # „Ile temu” zmienia się skokami – ekran nie odświeża się co minutę
+    assert rysuj(st("on", 41), zmiana="ile").img.tobytes() == rysuj(st("on", 44), zmiana="ile").img.tobytes()
+
+    # Zapis z edytora
+    strona = {"id": "a1", "nazwa": "Dom", "elementy": [{**el, "styl": "przycisk", "czarne_gdy": "wlaczone", "zmiana": "ile", "encja": "light.h"},
+                                                       {**el, "id": "b2", "styl": "wykres", "zmiana": "ile", "encja": "sensor.x"}]}
+    zapis = uklad.waliduj([strona])
+    assert zapis[0]["elementy"][0]["czarne_gdy"] == "wlaczone"
+    assert uklad.ze_zmiana(zapis) == {"light.h"}
+
+
+async def test_czas_zmiany_po_restarcie(hass: HomeAssistant, modul, hass_storage) -> None:
+    """Od kiedy trwa stan: chwilowa niedostępność i restart HA nie zerują czasu."""
+    entry = _wpis()
+    manager = await _uruchom(hass, entry)
+    hass.states.async_set("light.hol", "on")
+    strony = [{"id": "s1", "nazwa": "Dom", "elementy": [
+        {"id": "e1", "typ": "encja", "x": 0, "y": 0, "w": 180, "h": 50, "encja": "light.hol", "styl": "przycisk", "zmiana": "godzina"}]}]
+    await manager.async_save_pages(strony)
+    od = hass.states.get("light.hol").last_changed
+    assert manager._stan("light.hol").zmieniono == od
+
+    # Zniknięcie z sieci i powrót z tym samym stanem
+    hass.states.async_set("light.hol", "unavailable")
+    hass.states.async_set("light.hol", "on")
+    await hass.async_block_till_done()
+    assert hass.states.get("light.hol").last_changed > od
+    assert manager._stan("light.hol").zmieniono == od
+
+    # Restart: stan znika, a po starcie pojawia się od nowa
+    await _zakoncz(hass, entry)
+    assert hass_storage[f"{DOMAIN}.{entry.entry_id}.zmiany"]["data"] == {"light.hol": ["on", od.isoformat()]}
+    hass.states.async_remove("light.hol")
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    manager = entry.runtime_data
+    hass.states.async_set("light.hol", "on")
+    await hass.async_block_till_done()
+    assert manager._stan("light.hol").zmieniono == od
+
+    # Prawdziwa zmiana
+    hass.states.async_set("light.hol", "off")
+    await hass.async_block_till_done()
+    assert manager._stan("light.hol").zmieniono == hass.states.get("light.hol").last_changed > od
+    await _zakoncz(hass, entry)

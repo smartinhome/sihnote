@@ -110,7 +110,22 @@ _DOMENY = {  # domena: (ikona włączony, ikona wyłączony)
     "sun": ("white-balance-sunny", "weather-night"),
     "vacuum": ("robot-vacuum", "robot-vacuum"),
 }
-_WLACZONE = {"on", "open", "opening", "unlocked", "home", "playing", "heat", "cool", "above_horizon", "cleaning"}
+_WLACZONE = {"on", "open", "opening", "unlocked", "home", "playing", "heat", "cool", "above_horizon", "cleaning",
+             "heat_cool", "auto", "dry", "fan_only", "active", "returning", "charging", "true"}
+
+
+def wlaczone(stan: str | None) -> bool | None:
+    """Czy stan oznacza coś włączonego (wł., otwarte, w domu, gra…); None – nie wiadomo albo liczba."""
+    s = str(stan or "").strip().lower()
+    if s in ("", "unavailable", "unknown"):
+        return None
+    if s in _WLACZONE:
+        return True
+    try:
+        float(s)
+    except ValueError:
+        return False
+    return None
 
 
 def ikona_domyslna(domena: str, klasa: str | None, stan: str) -> str:

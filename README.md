@@ -15,6 +15,8 @@ myszą, a panel je wyświetla. Ekran zmienia się sam, gdy zmieniają się dane 
 - **Elementy**: dowolne encje, zegar i data, pogoda z prognozą, kalendarz (np. wywóz śmieci),
   listy zadań, wykresy, słupki dzienne (np. zużycie prądu), paski postępu, baterie czujników,
   odliczanie dni, imieniny i święta, słońce i księżyc, ikony, zdjęcia w 4 odcieniach szarości.
+- **Przyciski stanu**: kafelek z ikoną, nazwą i stanem, który robi się czarny, gdy światło jest włączone,
+  drzwi otwarte itp., i pokazuje, od kiedy tak jest.
 - **Podpowiedzi**: jeden element, który sam wybiera, co dziś ważne: deszcz, otwarte okna, wywóz śmieci,
   jutrzejszy dzień wolny, słabe baterie.
 - **Kilka stron**: przełączanie przyciskiem dotykowym, z HA albo automatycznie. Każda strona może mieć

@@ -31,7 +31,8 @@ TYPY = ("tekst", "encja", "pasek", "baterie", "czas", "pogoda", "zadania", "kale
 WIDOKI_KALENDARZA = ("dni", "lista", "najblizsze", "tydzien", "miesiac")
 WYGLADY_POGODY = ("opis", "duzy", "kompakt", "dni", "godziny")
 TLO = {"tlo": "brak", "promien": 8, "grubosc": 1}
-STYLE_ENCJI = ("wartosc", "wiersz", "kafel", "wykres", "slupki")
+STYLE_ENCJI = ("wartosc", "wiersz", "kafel", "przycisk", "wykres", "slupki")
+STYLE_ZE_ZMIANA = ("wiersz", "kafel", "przycisk")   # pokazują, kiedy stan się zmienił
 # Słupki ze statystyk długoterminowych: okres → (liczba słupków, okres statystyk HA)
 OKRESY = {"24h": (24, "hour"), "7d": (7, "day"), "14d": (14, "day"), "30d": (30, "day"), "12m": (12, "month")}
 AGREGACJE = ("auto", "suma", "max", "srednia", "min")
@@ -63,6 +64,8 @@ DOMYSLNE: dict[str, dict[str, Any]] = {
         "godziny": 24, "wypelnienie": True, "negacja_alert": True,
         "okres": "7d", "agregacja": "auto", "liczba": "dzis", "podpisy": True, "dzis_czarny": True,
         "tlo": "brak", "promien": 8, "grubosc": 1,
+        # Wygląd zależny od stanu (jak przyciski w dashboardzie)
+        "czarne_gdy": "nigdy", "czarne_wartosc": "", "ikona_wl": "", "tekst_wl": "", "tekst_wyl": "", "zmiana": "brak",
     },
     # Pasek postępu / poziomu: liczba z encji jako wypełnienie (też w kształcie baterii)
     "pasek": {
@@ -151,6 +154,12 @@ ELEMENT = vol.Schema(
         vol.Optional("godziny"): vol.All(_INT, vol.In(GODZINY_WYKRESU)),
         vol.Optional("wypelnienie"): bool,
         vol.Optional("negacja_alert"): bool,
+        vol.Optional("czarne_gdy"): vol.In(["nigdy", "wlaczone", "wylaczone", "rowny", "powyzej", "ponizej"]),
+        vol.Optional("czarne_wartosc"): _txt(200),
+        vol.Optional("ikona_wl"): _txt(100),
+        vol.Optional("tekst_wl"): _txt(60),
+        vol.Optional("tekst_wyl"): _txt(60),
+        vol.Optional("zmiana"): vol.In(["brak", "godzina", "ile"]),
         vol.Optional("kierunek"): vol.In(["poziomo", "pionowo"]),
         vol.Optional("tlo"): vol.In(["brak", "ramka", "czarne"]),
         vol.Optional("filtr"): _txt(200),
@@ -227,6 +236,15 @@ ELEMENT = vol.Schema(
     },
     extra=vol.REMOVE_EXTRA,
 )
+
+def ze_zmiana(strony: list[dict]) -> set[str]:
+    """Encje, przy których widać, kiedy stan się zmienił."""
+    return {
+        el["encja"] for s in strony for el in s.get("elementy", [])
+        if el.get("typ") == "encja" and el.get("encja")
+        and (el.get("zmiana") or "brak") != "brak" and wartosc(el, "styl") in STYLE_ZE_ZMIANA
+    }
+
 
 def widoczny(el: dict, stany: dict) -> bool:
     """Warunek widoczności elementu (stany: encja → obiekt z polem .stan)."""

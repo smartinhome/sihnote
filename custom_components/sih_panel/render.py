@@ -72,6 +72,7 @@ class StanEncji:
     precyzja: int | None = None     # wyświetlana precyzja z ustawień encji
     atrybuty: dict = field(default_factory=dict)
     domena: str = ""                # light, sensor, binary_sensor…
+    zmieniono: datetime | None = None   # od kiedy trwa obecny stan
 
 
 @dataclass

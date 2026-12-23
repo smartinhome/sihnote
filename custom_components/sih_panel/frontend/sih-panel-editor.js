@@ -8,6 +8,7 @@
 const TYPY = {
   tekst: ["Tekst", "mdi:format-text"],
   encja: ["Encja", "mdi:eye-outline"],
+  przycisk: ["Przycisk stanu", "mdi:gesture-tap-button"],
   pasek: ["Pasek / bateria", "mdi:battery-70"],
   baterie: ["Baterie czujników", "mdi:battery-alert-variant-outline"],
   czas: ["Zegar / data", "mdi:clock-outline"],
@@ -28,21 +29,26 @@ const TYPY = {
 
 // Lewa kolumna: elementy w grupach
 const GRUPY = [
-  ["Dane z domu", ["encja", "pasek", "pogoda", "podpowiedzi", "kalendarz", "zadania", "baterie"]],
+  ["Dane z domu", ["encja", "przycisk", "pasek", "pogoda", "podpowiedzi", "kalendarz", "zadania", "baterie"]],
   ["Czas i kalendarium", ["czas", "odliczanie", "imieniny", "slonce"]],
   ["Tekst i grafika", ["tekst", "ikona", "zdjecie", "linia", "prostokat"]],
   ["Stan panelu", ["wifi", "kropki"]],
 ];
+// Gotowe warianty elementów w lewej kolumnie (element zapisuje się pod swoim typem)
+const PRZYCISK = { styl: "przycisk", gruba_nazwa: true, gruby: false, tlo: "ramka", czarne_gdy: "wlaczone", zmiana: "godzina" };
+const WARIANTY = { przycisk: { typ: "encja", w: 126, h: 48, ...PRZYCISK } };
+const PRZYCISK_MIN_H = 44;
 // Prawa kolumna: pola spoza tych list trafiają do sekcji „Co pokazuje”
 const SEKCJE = {
   wyglad: ["styl", "rozmiar", "gruby", "gruba_nazwa", "wyrownanie", "odwrocony", "tlo", "promien", "grubosc", "wyglad_paska", "kierunek", "segmenty",
     "wypelnienie_paska", "napis", "wyglad", "widok", "ikony", "wyroznij", "wyglad_odl", "czarne_od", "kolumny", "dopasowanie", "dithering",
-    "autokontrast", "jasnosc", "kontrast", "wypelniony", "negacja_alert"],
+    "autokontrast", "jasnosc", "kontrast", "wypelniony"],
   wykres: ["godziny", "wypelnienie", "okres", "agregacja", "liczba", "podpisy", "dzis_czarny"],
+  stan: ["czarne_gdy", "czarne_wartosc", "ikona_wl", "tekst_wl", "tekst_wyl", "zmiana", "negacja_alert"],
 };
 const sekcjaPola = (pole) => Object.keys(SEKCJE).find((k) => SEKCJE[k].includes(pole)) || "dane";
 // Zmiana tych pól pokazuje albo ukrywa inne pola
-const ZMIENIA_POLA = ["styl", "kierunek", "tlo", "widok", "wyglad", "pokaz_gdy", "wyglad_paska", "napis", "alarm", "data_z", "wyglad_odl", "nazwa", "pod_baterie", "zrodlo"];
+const ZMIENIA_POLA = ["styl", "kierunek", "tlo", "widok", "wyglad", "pokaz_gdy", "wyglad_paska", "napis", "alarm", "data_z", "wyglad_odl", "nazwa", "pod_baterie", "zrodlo", "czarne_gdy"];
 // Po dodaniu tych elementów od razu otwiera się wybór encji
 const WYMAGA_ENCJI = ["encja", "pasek", "kalendarz"];
 const IKONY_DOMEN = { binary_sensor: "checkbox-blank-circle-outline", sensor: "gauge", light: "lightbulb-outline", switch: "toggle-switch-outline", input_boolean: "toggle-switch-outline",
@@ -90,11 +96,18 @@ const POLA = {
     ["ikona", "ikona", "Ikona|automatyczna, „brak” = bez"],
     ["jednostka", "bool", "Pokaż jednostkę"],
     ["precyzja", "precyzja", "Miejsca po przecinku"],
-    ["rozmiar", "rozmiar", "Rozmiar wartości"],
+    ["rozmiar", "rozmiar", "Rozmiar tekstu"],
     ["gruby", "bool", "Pogrubiona wartość"],
-    ["gruba_nazwa", "bool", "Pogrubiona nazwa i podpisy", (el, w) => ["wiersz", "kafel", "slupki"].includes(w(el, "styl"))],
-    ["wyrownanie", "wyr", "Wyrównanie wartości"],
+    ["gruba_nazwa", "bool", "Pogrubiona nazwa i podpisy", (el, w) => ["wiersz", "kafel", "przycisk", "slupki"].includes(w(el, "styl"))],
+    ["wyrownanie", "wyr", "Wyrównanie wartości", (el, w) => w(el, "styl") !== "przycisk"],
     ...POLA_TLA,
+    ["czarne_gdy", "czarne_gdy", "Czarne tło", (el, w) => w(el, "tlo") !== "czarne"],
+    ["czarne_wartosc", "text", "Stan albo liczba|kilka stanów po przecinku, np. on, home",
+      (el, w) => w(el, "tlo") !== "czarne" && ["rowny", "powyzej", "ponizej"].includes(w(el, "czarne_gdy"))],
+    ["zmiana", "zmiana", "Kiedy stan się zmienił", (el, w) => ["wiersz", "kafel", "przycisk"].includes(w(el, "styl"))],
+    ["ikona_wl", "ikona", "Ikona, gdy włączone|taka sama"],
+    ["tekst_wl", "text", "Tekst, gdy włączone|np. Świeci", (el, w) => w(el, "styl") !== "slupki"],
+    ["tekst_wyl", "text", "Tekst, gdy wyłączone|np. Zgaszone", (el, w) => w(el, "styl") !== "slupki"],
     ["negacja_alert", "bool", "Alert odwraca kolory|meteoalarm, dym, zalanie…"],
     ["godziny", "godziny", "Zakres historii", (el, w) => w(el, "styl") === "wykres"],
     ["wypelnienie", "bool", "Jasnoszare wypełnienie pod linią", (el, w) => w(el, "styl") === "wykres"],
@@ -255,7 +268,7 @@ const POLA = {
   kropki: [],
 };
 
-const STYLE = [["wiersz", "Wiersz: nazwa … wartość"], ["kafel", "Kafel: nazwa nad dużą wartością"], ["wykres", "Wykres: nazwa, wartość i wykres historii (jak kafelek HA)"],
+const STYLE = [["wiersz", "Wiersz: nazwa … wartość"], ["kafel", "Kafel: nazwa nad dużą wartością"], ["przycisk", "Przycisk: ikona, nazwa i stan pod nią"], ["wykres", "Wykres: nazwa, wartość i wykres historii (jak kafelek HA)"],
   ["slupki", "Słupki: dzień po dniu ze statystyk (jak panel Energia)"], ["wartosc", "Sama wartość"]];
 const OKRESY = [["24h", "24 godziny (słupek na godzinę)"], ["7d", "7 dni"], ["14d", "14 dni"], ["30d", "30 dni"], ["12m", "12 miesięcy"]];
 const AGREGACJE = [["auto", "automatycznie: licznik – suma, czujnik – średnia"], ["suma", "suma (licznik: prąd, woda, gaz, PV)"],
@@ -309,6 +322,9 @@ const SEGMENTY = {
 const LISTY = {
   godziny: GODZINY, widok: WIDOKI, wyglad: WYGLADY, kiedy: KIEDY, co_ile: CO_ILE, okres: OKRESY, agregacja: AGREGACJE, liczba_slupki: LICZBA_SLUPKI,
   data_z: DATA_ZRODLA, wyglad_odl: WYGLAD_ODL, jutro_od: JUTRO_OD, styl: STYLE, pokaz_co: POKAZ_CO, pokaz_gdy: WARUNKI, dithering: DITHERING,
+  czarne_gdy: [["nigdy", "nie zmieniaj"], ["wlaczone", "gdy włączone (wł., otwarte, w domu…)"], ["wylaczone", "gdy wyłączone"],
+    ["rowny", "gdy stan to…"], ["powyzej", "gdy wartość większa niż…"], ["ponizej", "gdy wartość mniejsza niż…"]],
+  zmiana: [["brak", "nie pokazuj"], ["godzina", "od kiedy (od 14:20, od 12.12)"], ["ile", "ile temu (15 min temu, 2 h temu)"]],
   alarm: [["brak", "nie"], ["ponizej", "gdy wartość poniżej progu (np. słaba bateria)"], ["powyzej", "gdy wartość powyżej progu (np. pełne szambo)"]],
 };
 const LICZBOWE = ["rozmiar", "rozmiar_maly", "rozmiar_kal", "precyzja", "godziny", "co_ile", "pokaz_co", "kolumny", "jutro_od"];
@@ -556,7 +572,7 @@ class SihPanelEditor extends HTMLElement {
     this._seq = 0;
     this._siatka = false;
     this._min = new Map();      // miniatury stron: id → {klucz, src}
-    this._otwarte = { dane: true, wyglad: true, wykres: true, strona: true, kiedy: true };
+    this._otwarte = { dane: true, wyglad: true, stan: true, wykres: true, strona: true, kiedy: true };
   }
 
   set hass(h) {
@@ -1036,15 +1052,15 @@ class SihPanelEditor extends HTMLElement {
   _dodaj(dane, px, py) {
     const s = this._strona;
     if (!s || s.typ === "wbudowana") return;
-    const typ = dane.typ;
-    const dom = this._meta.domyslne[typ];
-    if (!dom) return;
+    const wariant = WARIANTY[dane.typ], typ = wariant?.typ || dane.typ;
+    if (!this._meta.domyslne[typ]) return;
+    const dom = { ...this._meta.domyslne[typ], ...wariant };
     const [W, H] = this._meta.rozmiar;
     const k = this._krok, sn = (v) => Math.round(v / k) * k;
     const w = dom.w, h = dom.h;
     const x = Math.min(Math.max(sn((px ?? W / 2) - w / 2), 0), Math.max(0, W - w));
     const y = Math.min(Math.max(sn((py ?? H / 2) - h / 2), 0), Math.max(0, H - h));
-    const el = { id: losoweId("e"), typ, x, y, ...klon(dom) };
+    const el = { ...klon(dom), id: losoweId("e"), typ };
     el.x = x; el.y = y;
     this._zmiana(() => { s.elementy.push(el); this._sel = el.id; });
     this._pokazKarte("prawa");
@@ -1144,7 +1160,7 @@ class SihPanelEditor extends HTMLElement {
     const widoczne = (lista) => lista.filter(([, , , war]) => !war || war(el, w));
     const pola = widoczne(POLA[el.typ] || []);
     const grupa = (nazwa) => this._polaHtml(el, pola.filter(([p]) => sekcjaPola(p) === nazwa));
-    const [nazwa, ikona] = TYPY[el.typ] || [el.typ, "mdi:help"];
+    const [nazwa, ikona] = TYPY[el.typ === "encja" && w(el, "styl") === "przycisk" ? "przycisk" : el.typ] || [el.typ, "mdi:help"];
     const encja = el.encja && (this._hass.states[el.encja]?.attributes.friendly_name || el.encja);
     const war = w(el, "pokaz_gdy") || "zawsze";
     prawa.innerHTML = `
@@ -1154,6 +1170,7 @@ class SihPanelEditor extends HTMLElement {
         .map(([a, t, i]) => `<button data-a="${a}" class="${a}" title="${t}" aria-label="${t}">${ik(i)}</button>`).join("")}</div>`
       + this._sekcja("dane", "Co pokazuje", grupa("dane"))
       + this._sekcja("wyglad", "Wygląd", grupa("wyglad"))
+      + this._sekcja("stan", "Zależnie od stanu", grupa("stan"))
       + this._sekcja("wykres", "Wykres", grupa("wykres"))
       + this._sekcja("widocznosc", "Widoczność", this._polaHtml(el, widoczne(POLA_WIDOCZNOSC)), war === "zawsze" ? "zawsze" : "z warunkiem")
       + this._sekcja("polozenie", "Położenie i rozmiar", `<div class="siatka4">${["x", "y", "w", "h"].map((p) =>
@@ -1477,6 +1494,12 @@ class SihPanelEditor extends HTMLElement {
       if (rodzaj === "kierunek" && nowa !== this._wart(el, "kierunek")) {
         const [w, h] = [el.w, el.h];
         el.w = h; el.h = w;
+      }
+      if (rodzaj === "styl" && nowa === "przycisk" && this._wart(el, "styl") !== nowa) {
+        // Pola, których nikt nie zmieniał, dostają od razu wygląd przycisku
+        const dom = this._meta.domyslne[el.typ];
+        for (const [k, v] of Object.entries(PRZYCISK)) if (this._wart(el, k) === dom[k]) el[k] = v;
+        el.h = Math.max(el.h, PRZYCISK_MIN_H);
       }
       el[pole] = nowa;
       if (przed !== JSON.stringify(this._strony)) { this._hist.push(przed); this._fut = []; }

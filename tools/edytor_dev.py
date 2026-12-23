@@ -61,6 +61,8 @@ STANY: dict[str, S] = {
         "awareness_level": "2; yellow; Moderate", "awareness_type": "2; snow-ice",
         "headline": "Yellow Freezing precipitation warning for Poland - Podkarpackie Province Mielecki County"}),
 }
+for _i, _s in enumerate(STANY.values()):
+    _s.zmieniono = datetime.now().astimezone() - timedelta(minutes=7 + 170 * _i)
 ZADANIA = ["Mleko", "Chleb", "Wynieść śmieci"]
 
 
