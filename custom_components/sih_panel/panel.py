@@ -587,9 +587,9 @@ class PanelManager:
         self._listy[encja] = [i.get("summary", "") for i in items if i.get("summary")]
 
     async def _refresh_calendar(self, encja: str) -> None:
-        """Wydarzenia od początku bieżącego miesiąca na ~2 miesiące naprzód."""
+        """Wydarzenia od początku siatki bieżącego miesiąca (z końcówką poprzedniego) na ~2 miesiące naprzód."""
         teraz = dt_util.now()
-        od = teraz.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+        od = teraz.replace(day=1, hour=0, minute=0, second=0, microsecond=0) - timedelta(days=6)
         do = teraz.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=70)
         try:
             resp = await self.hass.services.async_call(
@@ -769,6 +769,13 @@ class PanelManager:
             pogoda.cisnienie = _float(atr.get("pressure"))
             pogoda.cisnienie_jedn = str(atr.get("pressure_unit") or "hPa")
             pogoda.odczuwalna = _float(atr.get("apparent_temperature"))
+            pogoda.porywy = _float(atr.get("wind_gust_speed"))
+            pogoda.uv = _float(atr.get("uv_index"))
+            pogoda.zachmurzenie = _float(atr.get("cloud_coverage"))
+            pogoda.zasieg = _float(atr.get("visibility"))
+            pogoda.zasieg_jedn = str(atr.get("visibility_unit") or "km")
+            pogoda.rosa = _float(atr.get("dew_point"))
+            pogoda.opady_jedn = str(atr.get("precipitation_unit") or "mm")
         dzienna, godzinowa = self._prognozy.get(encja, ([], []))
         dzis = teraz.date()
         for f in dzienna:
@@ -779,7 +786,8 @@ class PanelManager:
             if dt.date() < dzis:
                 continue
             p = Prognoza(czas=dt, stan=f.get("condition"), temp=_float(f.get("temperature")),
-                         temp_min=_float(f.get("templow")), opady=_float(f.get("precipitation_probability")))
+                         temp_min=_float(f.get("templow")), opady=_float(f.get("precipitation_probability")),
+                         ilosc=_float(f.get("precipitation")), wiatr=_float(f.get("wind_speed")))
             if dt.date() == dzis and pogoda.dzis_max is None:
                 pogoda.dzis_max, pogoda.dzis_min, pogoda.opady = p.temp, p.temp_min, p.opady
             if len(pogoda.dni) < 8:
@@ -790,7 +798,8 @@ class PanelManager:
                 continue
             pogoda.godziny.append(Prognoza(czas=dt_util.as_local(dt), stan=f.get("condition"),
                                            temp=_float(f.get("temperature")),
-                                           opady=_float(f.get("precipitation_probability"))))
+                                           opady=_float(f.get("precipitation_probability")),
+                                           ilosc=_float(f.get("precipitation")), wiatr=_float(f.get("wind_speed"))))
             if len(pogoda.godziny) >= 48:
                 break
         # „potem”: pierwszy inny stan w prognozie godzinowej na najbliższe 12 h

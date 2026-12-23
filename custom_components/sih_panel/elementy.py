@@ -40,7 +40,7 @@ from .render import (
     stopnie,
     szer_tekstu,
 )
-from .uklad import KLASY_OTWARCIA, OKRESY, klucz_slupkow, klucz_wykresu, wartosc, widoczny
+from .uklad import KALENDARZE_DODATKOWE, KLASY_OTWARCIA, OKRESY, klucz_slupkow, klucz_wykresu, wartosc, widoczny
 
 # ── Wartości encji po polsku ─────────────────────────────────────────────────
 STANY_PL = {
@@ -837,7 +837,42 @@ def _szczegoly_pogody(el: dict, p: Pogoda) -> list[tuple[str, str]]:
         wynik.append(("gauge", f"{round(p.cisnienie)} {p.cisnienie_jedn}"))
     if wartosc(el, "opady") and p.opady is not None:
         wynik.append(("umbrella-outline", f"{round(p.opady)}%"))
+    if wartosc(el, "porywy") and p.porywy is not None:
+        wynik.append(("weather-windy-variant", f"{round(p.porywy)} {p.wiatr_jedn}"))
+    if wartosc(el, "uv") and p.uv is not None:
+        wynik.append(("sun-wireless-outline", f"UV {round(p.uv)}"))
+    if wartosc(el, "zachmurzenie") and p.zachmurzenie is not None:
+        wynik.append(("cloud-outline", f"{round(p.zachmurzenie)}%"))
+    if wartosc(el, "zasieg") and p.zasieg is not None:
+        wynik.append(("eye-outline", f"{round(p.zasieg)} {p.zasieg_jedn}"))
+    if wartosc(el, "rosa") and p.rosa is not None:
+        wynik.append(("water-thermometer-outline", stopnie(p.rosa)))
     return wynik
+
+
+STRONY_SWIATA = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"]
+
+
+def _tabela_pogody(el: dict, p: Pogoda) -> list[tuple[str, str]]:
+    """Szczegóły z nazwami: tylko włączone i te, które podaje encja pogody."""
+    kier = "" if p.wiatr_kierunek is None else " " + STRONY_SWIATA[round(p.wiatr_kierunek / 45) % 8]
+    pola = [
+        ("odczuwalna", "Odczuwalna", p.odczuwalna, stopnie),
+        ("wilgotnosc", "Wilgotność", p.wilgotnosc, lambda v: f"{round(v)}%"),
+        ("wiatr", "Wiatr", p.wiatr, lambda v: f"{round(v)} {p.wiatr_jedn}{kier}"),
+        ("porywy", "Porywy", p.porywy, lambda v: f"{round(v)} {p.wiatr_jedn}"),
+        ("cisnienie", "Ciśnienie", p.cisnienie, lambda v: f"{round(v)} {p.cisnienie_jedn}"),
+        ("uv", "Indeks UV", p.uv, lambda v: str(round(v))),
+        ("zachmurzenie", "Chmury", p.zachmurzenie, lambda v: f"{round(v)}%"),
+        ("zasieg", "Widoczność", p.zasieg, lambda v: f"{round(v)} {p.zasieg_jedn}"),
+        ("opady", "Opady dziś", p.opady, lambda v: f"{round(v)}%"),
+        ("rosa", "Punkt rosy", p.rosa, stopnie),
+    ]
+    return [(nazwa, fmt(v)) for pole, nazwa, v, fmt in pola if wartosc(el, pole) and v is not None]
+
+
+SZEROKIE_SZCZEGOLY = ("Wiatr", "Porywy", "Ciśnienie", "Widoczność")
+KROTKIE_SZCZEGOLY = {"Odczuwalna": "Odczuw.", "Wilgotność": "Wilgotn.", "Indeks UV": "UV", "Opady dziś": "Opady", "Punkt rosy": "Rosa"}
 
 
 def _wiersze_szczegolow(c: Plotno, w: int, pozycje: list[tuple[str, str]], rozm: int) -> list[list[tuple[str, str]]]:
@@ -877,6 +912,8 @@ def _pogoda(c: Plotno, el: dict, d: DanePanelu) -> None:
     wyglad = wartosc(el, "wyglad")
     if wyglad in ("dni", "godziny"):
         _pogoda_kolumny(c, el, d, p, wyglad == "godziny")
+    elif wyglad == "strona":
+        _pogoda_strona(c, el, d, p)
     elif wyglad == "duzy":
         _pogoda_duza(c, el, p)
     elif wyglad == "kompakt":
@@ -968,6 +1005,146 @@ def _pogoda_kompakt(c: Plotno, el: dict, p: Pogoda) -> None:
         c.tekst((x, ym), c.przytnij(opis_pogody(p), f, prawa - x), f, anchor="lm")
 
 
+def _teraz_strona(c: Plotno, el: dict, p: Pogoda, y0: int, h: int) -> None:
+    """Góra strony pogody: ikona, duża temperatura i opis, po prawej tabela szczegółów."""
+    x0, w = el["x"], el["w"]
+    f, fb = font_tekst(12), font_tekst(12, True)
+    tabela = _tabela_pogody(el, p)
+    na_kol = max(1, h // 15)
+    # Szczegóły w dwóch kolumnach, a gdy jest ich mało – w jednej; lewa część potrzebuje min. 44% szerokości
+    kolumn = 1 if len(tabela) <= min(6, na_kol) else 2
+    prawa = 0
+    while kolumn:
+        wys = min(na_kol, math.ceil(len(tabela) / kolumn))
+        # Najważniejsze, które się zmieszczą; długie wartości razem w prawej kolumnie, żeby obie były wąskie
+        wybrane = tabela[: wys * kolumn]
+        if kolumn == 2:
+            wybrane = [(KROTKIE_SZCZEGOLY.get(n, n), v) for n, v in sorted(wybrane, key=lambda r: r[0] in SZEROKIE_SZCZEGOLY)]
+        czesci = [wybrane[k * wys:(k + 1) * wys] for k in range(kolumn)]
+        szer = [max((c.szer(a, f) + 8 + c.szer(b, fb) for a, b in cz), default=0) for cz in czesci]
+        prawa = sum(szer) + 14 * (kolumn - 1)
+        if prawa <= w * 0.6:
+            break
+        kolumn -= 1
+        prawa = 0
+    if kolumn and tabela:
+        krok = min(20, h // max(1, wys))
+        x = x0 + w - prawa
+        for cz, sz in zip(czesci, szer):
+            for i, (nazwa, tekst) in enumerate(cz):
+                ym = y0 + (h - krok * wys) // 2 + i * krok + krok // 2
+                c.tekst((x, ym), nazwa, f, anchor="lm")
+                c.tekst((x + sz, ym), tekst, fb, anchor="rm")
+            x += sz + 14
+    szer_l = w - (prawa + 14 if prawa else 0)
+    # Opis pod temperaturą i ikoną, na całą szerokość lewej części
+    opis = ""
+    fo = font_tekst(16)
+    if wartosc(el, "pokaz_opis"):
+        opis = opis_pogody(p)
+        for proba, fo in ((opis, font_tekst(16)), (opis.split(",")[0], font_tekst(16)), (opis, f), (opis.split(",")[0], f)):
+            if c.szer(proba, fo) <= szer_l:
+                opis = proba
+                break
+    h_op = 19 if opis else 0
+    px = max(24, min(h - h_op, 72, int(szer_l * 0.42)))
+    ym = y0 + (h - h_op) // 2
+    c.tekst((x0, ym), IKONA.get(p.stan or "", IKONA_BRAK), font_ikony(px), anchor="lm")
+    t = p.temp
+    temp = stopnie(t) if t is None or abs(t - round(t)) < 0.05 else f"{t:.1f}°".replace(".", ",")
+    ft = next((ff for r in (64, 56, 48, 42, 36, 32, 28) if r <= h - h_op + 4
+               and c.szer(temp, ff := font_dla(r, True)) <= szer_l - px - 8), font_dla(21, True))
+    c.tekst((x0 + px + 8, ym), temp, ft, anchor="lm")
+    if opis:
+        c.tekst((x0 + 2, y0 + h - 18), c.przytnij(opis, fo, szer_l), fo)
+
+
+def _pogoda_strona(c: Plotno, el: dict, d: DanePanelu, p: Pogoda) -> None:
+    """Cała strona pogody: teraz ze szczegółami, najbliższe godziny i kolejne dni."""
+    x0, y0, w, h = el["x"], el["y"], el["w"], el["h"]
+    f, fb = font_tekst(12), font_tekst(12, True)
+    opady_on, mm = wartosc(el, "opady"), p.opady_jedn
+    godziny = p.godziny[:: max(1, wartosc(el, "co_ile"))][: wartosc(el, "ile_godzin")] if wartosc(el, "sek_godziny") else []
+    dni = p.dni[: wartosc(el, "ile_dni")] if wartosc(el, "sek_dni") else []
+    teraz = wartosc(el, "sek_teraz") or not (godziny or dni)
+
+    def sekcja(lista: list, godzinowa: bool) -> tuple[list[list[str]], list[str] | None, bool]:
+        """(wiersze pod temperaturą, od najważniejszego; wiersz opadów z jednostką w nagłówku; minimum obok maksimum)."""
+        kol = w / max(1, len(lista)) - 3
+        wiersze, skrot = [], None
+        obok = not godzinowa and all(c.szer(stopnie(x.temp), fb) + 4 + c.szer(stopnie(x.temp_min), f) <= kol for x in lista)
+        if not godzinowa and not obok:
+            wiersze.append([stopnie(x.temp_min) if x.temp_min is not None else "" for x in lista])
+        if opady_on:
+            proc = [f"{round(x.opady)}%" if x.opady else "" for x in lista]
+            suma = [_liczba(x.ilosc, 1) if x.ilosc and x.ilosc >= 0.05 else "" for x in lista]
+            z_jedn = [f"{s} {mm}" if s else "" for s in suma]
+            if any(suma) and max(c.szer(s, f) for s in z_jedn) <= kol:
+                suma = z_jedn
+            else:
+                skrot = suma if any(suma) else None
+            wiersze += [r for r in (proc, suma) if any(r)]
+        if not godzinowa and wartosc(el, "wiatr_dni") and any(x.wiatr for x in lista):
+            wiersze.append([f"{round(x.wiatr)} {p.wiatr_jedn}" if x.wiatr is not None else "" for x in lista])
+        return wiersze, skrot, obok
+
+    czesci = [(l, g, *sekcja(l, g)) for l, g in ((godziny, True), (dni, False)) if l]
+    LINIA, NAGL, ODST = 13, 16, 9
+    min_gora = 62 if teraz else 0
+
+    def wysokosc(ikona: int) -> int:
+        return sum(NAGL + 2 * LINIA + ikona + 3 + LINIA * len(cz[2]) for cz in czesci)
+
+    # Dopasowanie do ramki: najpierw mniejsze ikony, potem mniej wierszy, na końcu mniej sekcji
+    while True:
+        przerwy = ODST * (len(czesci) - (0 if teraz else 1))
+        ikona = next((i for i in range(34, 15, -2) if wysokosc(i) + przerwy + min_gora <= h), 0)
+        if ikona or not czesci:
+            break
+        if max(len(cz[2]) for cz in czesci):
+            max(reversed(czesci), key=lambda cz: len(cz[2]) - (not cz[1] and not cz[4]))[2].pop()   # minimum dnia na końcu
+        elif len(czesci) > 1 or teraz:
+            czesci.pop()
+        else:
+            ikona = 14
+            break
+    y = y0
+    if teraz:
+        gora = h if not czesci else min(96, h - wysokosc(ikona) - przerwy)
+        _teraz_strona(c, el, p, y, gora)
+        y += gora
+    zapas = max(0, y0 + h - y - wysokosc(ikona) - przerwy) // max(1, len(czesci)) if czesci else 0
+    dzis = d.teraz.date()
+    for nr, (lista, godzinowa, wiersze, skrot, obok) in enumerate(czesci):
+        if nr or teraz:
+            c.linia(x0, y + ODST // 2, x0 + w - 1, y + ODST // 2)
+            y += ODST
+        c.tekst((x0, y), "Najbliższe godziny" if godzinowa else "Kolejne dni", fb)
+        if skrot and any(r is skrot for r in wiersze):
+            c.tekst((x0 + w, y), f"opady w {mm}", f, anchor="ra")
+        yk, kol = y + NAGL + zapas // 2, w / len(lista)
+        pelna = c.szer("00:00", fb) <= kol - 2
+        for i, pr in enumerate(lista):
+            cx = int(x0 + kol * (i + 0.5))
+            if godzinowa:
+                nazwa = f"{pr.czas.hour:02d}:00" if pelna else str(pr.czas.hour)
+            else:
+                nazwa = "dziś" if pr.czas.date() == dzis else DNI_KR[pr.czas.weekday()]
+            c.tekst((cx, yk), nazwa, fb, anchor="ma")
+            yy = yk + LINIA
+            c.tekst((cx, yy + ikona // 2 + 1), IKONA.get(pr.stan or "", IKONA_BRAK), font_ikony(ikona), anchor="mm")
+            yy += ikona + 3
+            tmax, tmin = stopnie(pr.temp), stopnie(pr.temp_min) if pr.temp_min is not None and obok else ""
+            xt = cx - (c.szer(tmax, fb) + (c.szer(tmin, f) + 4 if tmin else 0)) // 2
+            c.tekst((xt, yy), tmax, fb)
+            if tmin:
+                c.tekst((xt + c.szer(tmax, fb) + 4, yy), tmin, f)
+            for r in wiersze:
+                yy += LINIA
+                c.tekst((cx, yy), c.przytnij(r[i], f, int(kol)), f, anchor="ma")
+        y += NAGL + 2 * LINIA + ikona + 3 + LINIA * len(wiersze) + zapas
+
+
 def _pogoda_kolumny(c: Plotno, el: dict, d: DanePanelu, p: Pogoda, godzinowa: bool) -> None:
     """Prognoza w kolumnach: dni (nazwa, ikona, max, min) albo godziny (godzina, ikona, temp.)."""
     x0, y0, w, h = el["x"], el["y"], el["w"], el["h"]
@@ -1052,18 +1229,26 @@ def _kiedy(z: Wydarzenie, dzis: date, tryb: str) -> str:
     return f"{_data_kr(z.start, dzis)}, {za_ile(dni)}"
 
 
+def _wszystkie_wydarzenia(el: dict, d: DanePanelu) -> list[Wydarzenie]:
+    """Wydarzenia ze wszystkich kalendarzy elementu (też minione), po filtrze słów."""
+    slowa = [s.strip().lower() for s in (wartosc(el, "filtr") or "").split(",") if s.strip()]
+    encje = list(dict.fromkeys(e for k in ("encja", *KALENDARZE_DODATKOWE) if (e := wartosc(el, k))))
+    wynik: list[Wydarzenie] = []
+    for encja in encje:
+        # To samo wydarzenie w dwóch kalendarzach pokazujemy raz
+        wynik += [w for w in d.kalendarze.get(encja, []) if encja == encje[0] or w not in wynik]
+    return [w for w in wynik if not slowa or any(s in w.tytul.lower() for s in slowa)]
+
+
 def _wydarzenia(el: dict, d: DanePanelu) -> list[Wydarzenie]:
     """Wydarzenia kalendarza od dziś (trwające też), po filtrze słów i zakresie dni, w kolejności dat."""
     dzis = d.teraz.date()
-    slowa = [s.strip().lower() for s in (wartosc(el, "filtr") or "").split(",") if s.strip()]
     zakres = wartosc(el, "zakres_dni") or 0
     wynik = []
-    for w in d.kalendarze.get(wartosc(el, "encja") or "", []):
+    for w in _wszystkie_wydarzenia(el, d):
         if w.koniec <= dzis and not (w.godzina and w.start == dzis):
             continue
         if zakres and (w.start - dzis).days > zakres:
-            continue
-        if slowa and not any(s in w.tytul.lower() for s in slowa):
             continue
         wynik.append(w)
     return sorted(wynik, key=lambda w: (w.start, w.godzina or ""))
@@ -1083,6 +1268,9 @@ def _kalendarz(c: Plotno, el: dict, d: DanePanelu) -> None:
     widok = wartosc(el, "widok")
     if widok == "miesiac":
         _kalendarz_miesiac(c, el, d)
+        return
+    if widok == "miesiac_wyd":
+        _kalendarz_wydarzenia(c, el, d)
         return
     rozm = wartosc(el, "rozmiar")
     rozm = 12 if rozm <= 12 else 16 if rozm <= 16 else 21
@@ -1230,12 +1418,7 @@ def _kalendarz_miesiac(c: Plotno, el: dict, d: DanePanelu) -> None:
     for i, n in enumerate(DNI_SIATKA):
         c.tekst((x0 + i * kol + kol // 2, y0 + naglowek), n, f, anchor="ma")
     dni_z = set()
-    for z in _wydarzenia(el, d) + [
-        w for w in d.kalendarze.get(wartosc(el, "encja") or "", []) if w.start < dzis
-    ]:
-        slowa = [s.strip().lower() for s in (wartosc(el, "filtr") or "").split(",") if s.strip()]
-        if slowa and not any(s in z.tytul.lower() for s in slowa):
-            continue
+    for z in _wydarzenia(el, d) + [w for w in _wszystkie_wydarzenia(el, d) if w.start < dzis]:
         dz = z.start
         while dz < max(z.koniec, z.start + timedelta(days=1)):
             dni_z.add(dz)
@@ -1256,6 +1439,141 @@ def _kalendarz_miesiac(c: Plotno, el: dict, d: DanePanelu) -> None:
             ky = cy + rozm + 1
             if ky < cy + wiersz - 2:
                 c.d.line((cx - 5, ky, cx + 5, ky), fill=WHITE if dzien == dzis else BLACK, width=2)
+
+
+def _utnij(c: Plotno, tekst: str, f, szer: int) -> str:
+    """Jak przytnij, ale bez wielokropka: w wąskiej kolumnie mieszczą się za niego jeszcze dwie litery."""
+    while tekst and c.szer(tekst, f) > szer:
+        tekst = tekst[:-1]
+    return tekst.rstrip()
+
+
+def _pasek_calodniowy(c: Plotno, box: tuple[int, int, int, int], tekst: str, f, wyglad: str) -> None:
+    """Wydarzenie całodniowe: pasek przez wszystkie swoje dni, z tytułem na początku."""
+    xa, ya, xb, yb = box
+    kolor = BLACK
+    if wyglad == "czarne":
+        c.d.rounded_rectangle(box, radius=2, fill=BLACK)
+        kolor = WHITE
+    elif wyglad == "ramka":
+        c.d.rounded_rectangle(box, radius=2, outline=BLACK)
+    else:
+        # Szary z rzadkich kropek zostaje czarno-biały, więc ekran nadal odświeża się szybko
+        for y in range(ya, yb + 1):
+            for x in range(xa, xb + 1):
+                if x % 2 == 0 and y % 2 == 0:
+                    c.d.point((x, y), fill=BLACK)
+    tekst, xy = _utnij(c, tekst, f, xb - xa - 3), (xa + 3, (ya + yb + 1) // 2)
+    if wyglad == "szare":
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                c.tekst((xy[0] + dx, xy[1] + dy), tekst, f, anchor="lm", fill=_kolor_bialy(c))
+    c.tekst(xy, tekst, f, anchor="lm", fill=kolor if kolor == BLACK else _kolor_bialy(c))
+
+
+def _kalendarz_wydarzenia(c: Plotno, el: dict, d: DanePanelu) -> None:
+    """Siatka miesiąca (albo kilku tygodni) z tytułami wydarzeń w dniach."""
+    x0, y0, w, h = el["x"], el["y"], el["w"], el["h"]
+    dzis = d.teraz.date()
+    ile_tyg = wartosc(el, "ile_tygodni") or 0
+    pierwszy = dzis.replace(day=1)
+    if not ile_tyg and wartosc(el, "ktory_miesiac"):
+        pierwszy = (pierwszy + timedelta(days=32)).replace(day=1)
+    nastepny = (pierwszy + timedelta(days=32)).replace(day=1)
+    if ile_tyg:
+        start = dzis - timedelta(days=dzis.weekday())
+        tygodni = ile_tyg
+        koniec = start + timedelta(days=7 * tygodni - 1)
+        a, b = MIESIACE_M[start.month - 1], MIESIACE_M[koniec.month - 1]
+        tytul = f"{a} {start.year}" if a == b else f"{a} – {b} {koniec.year}"
+    else:
+        start = pierwszy - timedelta(days=pierwszy.weekday())
+        tygodni = ((nastepny - start).days + 6) // 7
+        tytul = f"{MIESIACE_M[pierwszy.month - 1]} {pierwszy.year}"
+    rozm = 12 if wartosc(el, "rozmiar") <= 12 else 16
+    f, fg = font_tekst(rozm), font_tekst(rozm, True)
+    f12, ft = font_tekst(12), font_tekst(16, True)
+    c.tekst((x0 + w // 2, y0), c.przytnij(tytul.capitalize(), ft, w), ft, anchor="ma")
+    xs = [x0 + round(i * (w - 1) / 7) for i in range(8)]
+    for i, n in enumerate(DNI_SIATKA):
+        c.tekst(((xs[i] + xs[i + 1]) // 2, y0 + 20), n, f12, anchor="ma")
+    gora = y0 + 35
+    ys = [gora + round(i * (y0 + h - 1 - gora) / tygodni) for i in range(tygodni + 1)]
+    krok, h_nr = rozm + (0 if rozm == 12 else 1), rozm + 2
+    sasiednie, wyglad = wartosc(el, "sasiednie"), wartosc(el, "calodniowe")
+
+    def w_siatce(dzien: date) -> bool:
+        return bool(sasiednie or ile_tyg or pierwszy <= dzien < nastepny)
+
+    def napis(z: Wydarzenie) -> str:
+        return _tytul(z, el).removeprefix("0")      # „8:15 …” – w wąskiej kolumnie liczy się każdy znak
+
+
+    # Linie: pełne między tygodniami, kropkowane między dniami
+    for y in ys:
+        c.linia(x0, y, x0 + w - 1, y)
+    for x in xs[1:-1]:
+        for y in range(gora + 2, ys[-1], 3):
+            c.d.point((x, y), fill=BLACK)
+
+    wydarzenia = [(z, z.start, max(z.koniec, z.start + timedelta(days=1)) - timedelta(days=1)) for z in _wszystkie_wydarzenia(el, d)]
+    # Najpierw paski (całodniowe i kilkudniowe, dłuższe wyżej), potem godziny po kolei
+    wydarzenia.sort(key=lambda t: (t[0].godzina is not None and t[1] == t[2],
+                                   *((t[1], -(t[2] - t[1]).days, "") if t[0].godzina is None or t[1] != t[2]
+                                     else (t[1], 0, t[0].godzina.zfill(5))), t[0].tytul))
+    for t in range(tygodni):
+        pon = start + timedelta(days=7 * t)
+        y = ys[t]
+        miejsc = max(0, (ys[t + 1] - y - h_nr) // krok)
+        zajete: list[set[int]] = [set() for _ in range(7)]
+        ukryte = [0] * 7
+        z_godzina: list[list[Wydarzenie]] = [[] for _ in range(7)]
+        for z, od, do in wydarzenia:
+            dni = [i for i in range(7) if od <= pon + timedelta(days=i) <= do and w_siatce(pon + timedelta(days=i))]
+            if not dni:
+                continue
+            if z.godzina is not None and od == do:
+                z_godzina[dni[0]].append(z)
+                continue
+            slot = next(s for s in range(99) if all(s not in zajete[i] for i in dni))
+            for i in dni:
+                zajete[i].add(slot)
+                ukryte[i] += slot >= miejsc
+            if slot < miejsc:
+                ye = y + h_nr + slot * krok
+                box = (xs[dni[0]] + 2, ye, xs[dni[-1] + 1] - 2, ye + krok - 2)
+                _pasek_calodniowy(c, box, napis(z) if od >= pon else z.tytul, fg if wyglad == "szare" else f, wyglad)
+        for i, lista in enumerate(z_godzina):
+            wolne = [s for s in range(miejsc) if s not in zajete[i]]
+            zapas = len(wolne) - len(lista)
+            xt = xs[i] + 3
+            szer = xs[i + 1] - xt - 1
+            for z in lista:
+                if not wolne:
+                    ukryte[i] += 1
+                    continue
+                teksty = [napis(z)]
+                if zapas > 0 and c.szer(teksty[0], f) > szer:
+                    # Jest wolny wiersz: godzina osobno, tytuł pod nią (długi tytuł bez godziny – w dwóch)
+                    teksty = teksty[0].split(" ", 1) if wartosc(el, "pokaz_godziny") else c.zawin(z.tytul, f, szer, 2)
+                    zapas -= len(teksty) - 1
+                for tekst in teksty:
+                    c.tekst((xt, y + h_nr + wolne.pop(0) * krok), _utnij(c, tekst, f, szer), f)
+        for i in range(7):
+            dzien = pon + timedelta(days=i)
+            if not w_siatce(dzien):
+                continue
+            nr = str(dzien.day)
+            if dzien == dzis:
+                c.d.rounded_rectangle((xs[i] + 1, y + 1, xs[i] + 6 + c.szer(nr, fg), y + rozm + 2), radius=2, fill=BLACK)
+                c.tekst((xs[i] + 4, y + 2), nr, fg, fill=_kolor_bialy(c))
+            else:
+                # Dni sąsiednich miesięcy cieńszą czcionką
+                c.tekst((xs[i] + 4, y + 2), nr, fg if ile_tyg or pierwszy <= dzien < nastepny else f)
+            if ukryte[i] and c.szer(nr, fg) + c.szer(f"+{ukryte[i]}", f) + 12 > xs[i + 1] - xs[i]:
+                c.d.rectangle((xs[i + 1] - 6, y + 6, xs[i + 1] - 4, y + 8), fill=BLACK)   # wąsko: sama kropka
+            elif ukryte[i]:
+                c.tekst((xs[i + 1] - 3, y + 2), f"+{ukryte[i]}", f, anchor="ra")
 
 
 def _zdjecie(c: Plotno, el: dict, d: DanePanelu) -> None:

@@ -56,6 +56,7 @@ STANY: dict[str, S] = {
     "sensor.czujnik_drzwi_bateria": S("45", "Czujnik drzwi bateria", "%", "battery", domena="sensor"),
     "sensor.zalanie_lazienka_bateria": S("18", "Czujnik zalania łazienka", "%", "battery", domena="sensor"),
     "calendar.wywoz_smieci": S("off", "Wywóz śmieci", domena="calendar"),
+    "calendar.rodzinny": S("off", "Rodzinny", domena="calendar"),
     "binary_sensor.meteoalarm": S("on", "meteoalarm", klasa="safety", domena="binary_sensor", atrybuty={
         "event": "Yellow snow-ice warning", "severity": "Moderate", "urgency": "Expected",
         "awareness_level": "2; yellow; Moderate", "awareness_type": "2; snow-ice",
@@ -79,7 +80,16 @@ def _wywozy() -> list:
     return wyn
 
 
-KALENDARZE = {"calendar.wywoz_smieci": _wywozy()}
+def _rodzinny() -> list:
+    from datetime import date, timedelta
+    d1 = date.today().replace(day=1)
+    W = render.Wydarzenie
+    return [W(t, d1 + timedelta(days=a), d1 + timedelta(days=a + n), g) for t, a, n, g in (
+        ("Ferie", 8, 12, None), ("Urodziny Ani", 14, 1, None), ("Fryzjer", 4, 1, "10:00"), ("Dentysta", 14, 1, "8:15"),
+        ("Basen", 13, 1, "18:30"), ("Kino", 25, 1, "18:00"), ("Mecz", 25, 1, "14:00"), ("Kolacja", 25, 1, "20:00"), ("Zebranie", 18, 1, "17:30"))]
+
+
+KALENDARZE = {"calendar.wywoz_smieci": _wywozy(), "calendar.rodzinny": _rodzinny()}
 
 
 def _historia(encja: str, godziny: int) -> list:
@@ -97,14 +107,15 @@ def _prognoza() -> tuple[list, list]:
     teraz = datetime.now().replace(minute=0, second=0, microsecond=0)
     stany = ["cloudy", "rainy", "snowy", "partlycloudy", "sunny", "snowy-rainy", "fog", "lightning-rainy"]
     dni = [render.Prognoza(czas=teraz + timedelta(days=i), stan=stany[i % 8], temp=3 - i % 4 * 2,
-                           temp_min=-1 - i % 3 * 3, opady=(i * 23) % 90) for i in range(8)]
+                           temp_min=-1 - i % 3 * 3, opady=(i * 23) % 90, ilosc=(i * 7 % 5) * 0.7, wiatr=8 + i * 4) for i in range(8)]
     godz = [render.Prognoza(czas=teraz + timedelta(hours=i), stan=stany[(i // 4) % 8], temp=2.4 + math.sin(i / 4) * 3,
-                            opady=(i * 7) % 60) for i in range(48)]
+                            opady=(i * 7) % 60, ilosc=max(0, (i % 9) - 5) * 0.4, wiatr=12) for i in range(48)]
     return dni, godz
 
 
 POGODA = render.Pogoda(stan="cloudy", potem="rainy", temp=2.4, dzis_max=3, dzis_min=-1, wilgotnosc=87, wiatr=14.4,
                        wiatr_kierunek=230, cisnienie=1013, odczuwalna=-1.6, opady=40,
+                       porywy=31, uv=1, zachmurzenie=92, zasieg=10, rosa=0.4,
                        dni=_prognoza()[0], godziny=_prognoza()[1])
 
 stan = {"strony": uklad.waliduj([uklad.szablon_pulpit("Mielec"), uklad.strona_wbudowana("test")]), "biezaca": 0}
@@ -179,7 +190,7 @@ def obsluz(msg: dict) -> dict:
     if typ == "strony":
         return {
             "strony": copy.deepcopy(stan["strony"]), "biezaca": aktywne()[stan["biezaca"] % len(aktywne())]["id"],
-            "rozmiar": [render.WIDTH, render.HEIGHT], "domyslne": uklad.DOMYSLNE, "rozmiary": list(uklad.ROZMIARY),
+            "rozmiar": [render.WIDTH, render.HEIGHT], "domyslne": uklad.DOMYSLNE, "presety": uklad.PRESETY, "rozmiary": list(uklad.ROZMIARY),
             "formaty_czasu": list(uklad.FORMATY_CZASU),
             "wbudowane": [{"klucz": k, "nazwa": v} for k, v in uklad.WBUDOWANE.items()],
             "pogoda": "weather.forecast_dom", "zadania": "todo.lista_zakupow", "podpis": "Mielec",
@@ -202,7 +213,7 @@ def obsluz(msg: dict) -> dict:
         return {"ikony": ikony.szukaj(msg["szukaj"], msg.get("limit", 60))}
     if typ == "szablon":
         n = msg["szablon"]
-        s = uklad.szablon_pulpit("Mielec") if n == "pulpit" else uklad.strona_wbudowana(n) if n in uklad.WBUDOWANE else uklad.szablon_pusty()
+        s = uklad.szablon_pulpit("Mielec") if n == "pulpit" else uklad.SZABLONY[n]() if n in uklad.SZABLONY else uklad.strona_wbudowana(n) if n in uklad.WBUDOWANE else uklad.szablon_pusty()
         return {"strona": s}
     raise ValueError(f"nieznane polecenie {msg['type']}")
 

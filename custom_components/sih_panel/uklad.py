@@ -14,6 +14,7 @@ pozwala ją włączyć, nazwać i przesunąć, ale nie zmienia jej wyglądu.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 import copy
 from datetime import timedelta
 import secrets
@@ -28,8 +29,9 @@ WARUNKI = ("zawsze", "rowny", "rozny", "powyzej", "ponizej")
 
 TYPY = ("tekst", "encja", "pasek", "baterie", "czas", "pogoda", "zadania", "kalendarz", "odliczanie", "imieniny",
         "podpowiedzi", "slonce", "zdjecie", "ikona", "linia", "prostokat", "wifi", "kropki")
-WIDOKI_KALENDARZA = ("dni", "lista", "najblizsze", "tydzien", "miesiac")
-WYGLADY_POGODY = ("opis", "duzy", "kompakt", "dni", "godziny")
+WIDOKI_KALENDARZA = ("dni", "lista", "najblizsze", "tydzien", "miesiac", "miesiac_wyd")
+KALENDARZE_DODATKOWE = ("encja2", "encja3", "encja4")
+WYGLADY_POGODY = ("opis", "duzy", "kompakt", "dni", "godziny", "strona")
 TLO = {"tlo": "brak", "promien": 8, "grubosc": 1}
 STYLE_ENCJI = ("wartosc", "wiersz", "kafel", "przycisk", "wykres", "slupki")
 STYLE_ZE_ZMIANA = ("wiersz", "kafel", "przycisk")   # pokazują, kiedy stan się zmienił
@@ -84,11 +86,15 @@ DOMYSLNE: dict[str, dict[str, Any]] = {
         "w": 184, "h": 88, "gruby": False, "encja": "", "wyglad": "opis", "ile": 4, "co_ile": 3, "rozmiar": 48,
         "pokaz_opis": True, "pokaz_zakres": True, "odczuwalna": False, "wilgotnosc": False,
         "wiatr": False, "cisnienie": False, "opady": False, **TLO,
+        "porywy": False, "uv": False, "zachmurzenie": False, "zasieg": False, "rosa": False,
+        # Wygląd „strona”: teraz, najbliższe godziny i kolejne dni w jednym elemencie
+        "sek_teraz": True, "sek_godziny": True, "sek_dni": True, "ile_godzin": 12, "ile_dni": 7, "wiatr_dni": True,
     },
     "zadania": {"w": 170, "h": 84, "gruby": False, "encja": "", "rozmiar": 16, **TLO},
     "kalendarz": {
         "w": 184, "h": 84, "gruby": False, "encja": "", "widok": "dni", "filtr": "", "rozmiar": 16, "etykieta": "",
         "kiedy": "auto", "ile": 0, "zakres_dni": 0, "ikony": False, "wyroznij": False, "pokaz_godziny": True, **TLO,
+        "encja2": "", "encja3": "", "encja4": "", "ktory_miesiac": 0, "ile_tygodni": 0, "calodniowe": "szare", "sasiednie": True,
     },
     "zdjecie": {
         "w": 200, "h": 150, "zrodlo": "", "dopasowanie": "wypelnij", "dithering": "atkinson",
@@ -178,6 +184,17 @@ ELEMENT = vol.Schema(
         vol.Optional("ikony"): bool,
         vol.Optional("wyroznij"): bool,
         vol.Optional("pokaz_godziny"): bool,
+        # Pogoda: więcej szczegółów i cała strona
+        **{vol.Optional(k): bool for k in ("porywy", "uv", "zachmurzenie", "zasieg", "rosa",
+                                           "sek_teraz", "sek_godziny", "sek_dni", "wiatr_dni")},
+        vol.Optional("ile_godzin"): vol.All(_INT, vol.Range(min=3, max=12)),
+        vol.Optional("ile_dni"): vol.All(_INT, vol.Range(min=2, max=8)),
+        # Kalendarz: dodatkowe kalendarze i miesiąc z wydarzeniami
+        **{vol.Optional(k): _txt(255) for k in KALENDARZE_DODATKOWE},
+        vol.Optional("ktory_miesiac"): vol.All(_INT, vol.In([0, 1])),
+        vol.Optional("ile_tygodni"): vol.All(_INT, vol.Range(min=0, max=6)),
+        vol.Optional("calodniowe"): vol.In(["szare", "czarne", "ramka"]),
+        vol.Optional("sasiednie"): bool,
         vol.Optional("zrodlo"): _txt(500),
         vol.Optional("dopasowanie"): vol.In(["wypelnij", "zmiesc"]),
         vol.Optional("dithering"): vol.In(["atkinson", "fs", "brak"]),
@@ -317,6 +334,16 @@ def nowe_id(prefiks: str = "e") -> str:
     return prefiks + secrets.token_hex(3)
 
 
+# Wygląd na całą stronę: po wyborze w edytorze element dostaje ten rozmiar i ustawienia (pole → wartość → pola)
+PRESETY: dict[str, dict[str, dict[str, dict[str, Any]]]] = {
+    "pogoda": {"wyglad": {"strona": {
+        "x": 8, "y": 6, "w": 384, "h": 288, "co_ile": 1, "odczuwalna": True, "wilgotnosc": True, "wiatr": True, "porywy": True,
+        "cisnienie": True, "uv": True, "zachmurzenie": True, "zasieg": True, "rosa": True, "opady": True,
+    }}},
+    "kalendarz": {"widok": {"miesiac_wyd": {"x": 4, "y": 4, "w": 392, "h": 292, "rozmiar": 12}}},
+}
+
+
 def element(typ: str, x: int, y: int, **pola: Any) -> dict:
     el = {"id": nowe_id(), "typ": typ, "x": x, "y": y, **copy.deepcopy(DOMYSLNE[typ])}
     el.update(pola)
@@ -353,6 +380,18 @@ def szablon_pulpit(podpis: str = "", nazwa: str = "Pulpit") -> dict:
     if podpis:
         el.append(element("tekst", 200, 274, w=186, h=22, tekst=podpis, wyrownanie="p"))
     return {"id": nowe_id("s"), "nazwa": nazwa, "typ": "uklad", "aktywna": True, "elementy": el}
+
+
+def _szablon_calosc(nazwa: str, typ: str, pole: str, wybor: str) -> dict:
+    """Strona z jednym elementem na cały ekran."""
+    el = {**element(typ, 0, 0), pole: wybor, **PRESETY[typ][pole][wybor]}
+    return {"id": nowe_id("s"), "nazwa": nazwa, "typ": "uklad", "aktywna": True, "elementy": [el]}
+
+
+SZABLONY: dict[str, Callable[[], dict]] = {
+    "pogoda": lambda: _szablon_calosc("Pogoda", "pogoda", "wyglad", "strona"),
+    "kalendarz": lambda: _szablon_calosc("Kalendarz", "kalendarz", "widok", "miesiac_wyd"),
+}
 
 
 def strona_wbudowana(klucz: str) -> dict:
@@ -465,6 +504,9 @@ def kalendarze(strona: dict) -> set[str]:
         if el.get("encja") and (el.get("typ") in ("kalendarz", "podpowiedzi")
                                 or (el.get("typ") == "odliczanie" and wartosc(el, "data_z") == "kalendarz"))
     }
+    for el in strona.get("elementy", []):
+        if el.get("typ") == "kalendarz":
+            wynik |= {el[k] for k in KALENDARZE_DODATKOWE if el.get(k)}
     if strona.get("warunek") == "kalendarz" and strona.get("warunek_encja"):
         wynik.add(strona["warunek_encja"])
     return wynik

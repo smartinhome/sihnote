@@ -58,6 +58,7 @@ def _strony(hass: HomeAssistant, connection, msg) -> None:
         "biezaca": m.current_page["id"],
         "rozmiar": [WIDTH, HEIGHT],
         "domyslne": uklad.DOMYSLNE,
+        "presety": uklad.PRESETY,
         "rozmiary": list(uklad.ROZMIARY),
         "formaty_czasu": list(uklad.FORMATY_CZASU),
         "wbudowane": [{"klucz": k, "nazwa": v} for k, v in uklad.WBUDOWANE.items()],
@@ -144,6 +145,8 @@ def _szablon(hass: HomeAssistant, connection, msg) -> None:
     nazwa = msg["szablon"]
     if nazwa == "pulpit":
         strona = uklad.szablon_pulpit(m.label)
+    elif nazwa in uklad.SZABLONY:
+        strona = uklad.SZABLONY[nazwa]()
     elif nazwa in uklad.WBUDOWANE:
         strona = uklad.strona_wbudowana(nazwa)
     else:

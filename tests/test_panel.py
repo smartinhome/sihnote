@@ -1528,3 +1528,116 @@ async def test_czas_zmiany_po_restarcie(hass: HomeAssistant, modul, hass_storage
     await hass.async_block_till_done()
     assert manager._stan("light.hol").zmieniono == hass.states.get("light.hol").last_changed > od
     await _zakoncz(hass, entry)
+
+
+def test_strona_pogody() -> None:
+    """Pogoda na całą stronę: sekcje, szczegóły, dopasowanie do ramki i braki danych."""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    from custom_components.sih_panel import elementy as E, uklad
+    from custom_components.sih_panel.render import DanePanelu, Pogoda, Prognoza
+
+    teraz = datetime(2026, 12, 14, 14, 20, tzinfo=ZoneInfo("Europe/Warsaw"))
+    pogoda = Pogoda(
+        stan="cloudy", temp=-10.5, wilgotnosc=60, wiatr=21, wiatr_kierunek=315, cisnienie=1016, porywy=43, uv=2, zachmurzenie=75,
+        dni=[Prognoza(teraz + timedelta(days=i), "rainy", 11, -7, 80, ilosc=3.5, wiatr=32) for i in range(8)],
+        godziny=[Prognoza(teraz + timedelta(hours=i), "rainy", 9, opady=60, ilosc=0.4) for i in range(24)],
+    )
+    baza = uklad.SZABLONY["pogoda"]()["elementy"][0]
+
+    def rysuj(p: Pogoda = pogoda, szary: bool = False, **pola) -> E.Plotno:
+        c = E.Plotno(szary)
+        E.RYSUJ["pogoda"](c, {**baza, **pola}, DanePanelu(teraz=teraz, pogoda=p))
+        return c
+
+    pelna = rysuj().img.tobytes()
+    for pole in ("sek_teraz", "sek_godziny", "sek_dni", "wiatr_dni", "opady", "wilgotnosc", "porywy", "uv", "zachmurzenie", "pokaz_opis"):
+        assert rysuj(**{pole: False}).img.tobytes() != pelna, pole
+    assert rysuj(ile_godzin=6).img.tobytes() != pelna and rysuj(ile_dni=4).img.tobytes() != pelna
+    # Pola bez danych z encji nic nie zmieniają (np. Met.no nie podaje widoczności)
+    assert rysuj(zasieg=False, odczuwalna=False, rosa=False).img.tobytes() == pelna
+    assert [n for n, _ in E._tabela_pogody(baza, pogoda)] == ["Wilgotność", "Wiatr", "Porywy", "Ciśnienie", "Indeks UV", "Chmury"]
+    assert dict(E._tabela_pogody(baza, pogoda))["Wiatr"] == "21 km/h NW"
+    # Każda wysokość, też bez prognozy i bez stanu: nic nie wychodzi poza ramkę ani nie zgłasza błędu
+    for p in (pogoda, Pogoda(stan="sunny", temp=20), Pogoda()):
+        for h in (30, 60, 90, 120, 170, 230, 288):
+            for sekcje in ((True, True, True), (False, True, True), (False, False, True), (False, True, False), (False, False, False)):
+                c = rysuj(p, x=0, y=0, w=400, h=h, **dict(zip(("sek_teraz", "sek_godziny", "sek_dni"), sekcje)))
+                if h >= 90:
+                    assert c.img.crop((0, h, 400, 300)).getextrema()[0] > 0, (h, sekcje)   # poniżej ramki sama biel
+    rysuj(szary=True)
+
+
+def test_miesiac_z_wydarzeniami() -> None:
+    """Siatka miesiąca z tytułami: kilka kalendarzy, paski całodniowe, zakres tygodni, następny miesiąc."""
+    from datetime import date, datetime
+    from zoneinfo import ZoneInfo
+
+    from custom_components.sih_panel import elementy as E, uklad
+    from custom_components.sih_panel.render import DanePanelu, Wydarzenie as W
+
+    kal = {
+        "calendar.a": [W("Ferie", date(2026, 12, 12), date(2026, 12, 21)), W("Kino", date(2026, 12, 15), date(2026, 12, 16), "08:15"),
+                       W("Dawno", date(2026, 12, 1), date(2026, 12, 2)), W("Nowy Rok", date(2027, 1, 1), date(2027, 1, 2))],
+        "calendar.b": [W("Urodziny", date(2026, 12, 15), date(2026, 12, 16)), W("Ferie", date(2026, 12, 12), date(2026, 12, 21))],
+    }
+    baza = {**uklad.SZABLONY["kalendarz"]()["elementy"][0], "encja": "calendar.a"}
+
+    def rysuj(dzien: int = 14, szary: bool = False, **pola) -> bytes:
+        c = E.Plotno(szary)
+        d = DanePanelu(teraz=datetime(2026, 12, dzien, 14, 20, tzinfo=ZoneInfo("Europe/Warsaw")), kalendarze=kal)
+        E.RYSUJ["kalendarz"](c, {**baza, **pola}, d)
+        return c.img.tobytes()
+
+    zwykly = rysuj()
+    for pola in ({"encja2": "calendar.b"}, {"ile_tygodni": 2}, {"ktory_miesiac": 1}, {"calodniowe": "czarne"}, {"calodniowe": "ramka"},
+                 {"sasiednie": False}, {"pokaz_godziny": False}, {"filtr": "kino"}, {"rozmiar": 16}, {"encja": ""}):
+        assert rysuj(**pola) != zwykly, pola
+    assert rysuj(dzien=20) != zwykly                      # dziś zaznaczone
+    for dzien in (1, 31):
+        for pola in ({}, {"h": 60, "w": 100}, {"ile_tygodni": 6}, {"ktory_miesiac": 1, "szary": True}):
+            rysuj(dzien=dzien, **pola)
+    # To samo wydarzenie z dwóch kalendarzy tylko raz; stare widoki też łączą kalendarze
+    d = DanePanelu(teraz=datetime(2026, 12, 14, 14, 20, tzinfo=ZoneInfo("Europe/Warsaw")), kalendarze=kal)
+    oba = {**baza, "encja2": "calendar.b"}
+    assert [w.tytul for w in E._wydarzenia(oba, d)] == ["Ferie", "Urodziny", "Kino", "Nowy Rok"]
+    assert "Dawno" in [w.tytul for w in E._wszystkie_wydarzenia(oba, d)]
+    assert uklad.kalendarze({"elementy": [oba]}) == {"calendar.a", "calendar.b"}
+
+
+async def test_gotowe_strony_z_ha(hass: HomeAssistant, modul) -> None:
+    """Szablony przechodzą zapis z edytora, a szczegóły pogody i opady trafiają z HA do rysowania."""
+    from custom_components.sih_panel import uklad
+
+    await _dane_ha(hass)
+    hass.states.async_set(WEATHER, "rainy", {"temperature": 4.9, "wind_gust_speed": 43, "uv_index": 2, "cloud_coverage": 75,
+                                             "visibility": 10, "dew_point": 3.1, "precipitation_unit": "mm"})
+    dzis = dt_util.now().replace(minute=0, second=0, microsecond=0) + timedelta(hours=1)
+
+    async def get_forecasts(call: ServiceCall):
+        return {WEATHER: {"forecast": [{"datetime": dzis.isoformat(), "condition": "rainy", "temperature": 5, "templow": 1,
+                                        "precipitation": 3.5, "wind_speed": 32}]}}
+
+    zapytania: list[ServiceCall] = []
+
+    async def get_events(call: ServiceCall):
+        zapytania.append(call)
+        return {call.data["entity_id"][0] if isinstance(call.data["entity_id"], list) else call.data["entity_id"]: {"events": []}}
+
+    hass.services.async_register("weather", "get_forecasts", get_forecasts, supports_response=SupportsResponse.ONLY)
+    hass.services.async_register("calendar", "get_events", get_events, supports_response=SupportsResponse.ONLY)
+    entry = _wpis()
+    manager = await _uruchom(hass, entry)
+    pogoda, kalendarz = uklad.SZABLONY["pogoda"](), uklad.SZABLONY["kalendarz"]()
+    kalendarz["elementy"][0].update(encja="calendar.a", encja2="calendar.b")
+    zapis = await manager.async_save_pages([pogoda, kalendarz])
+    assert zapis[0]["elementy"][0]["wyglad"] == "strona" and zapis[1]["elementy"][0]["encja2"] == "calendar.b"
+    p = manager._pogoda(WEATHER, dt_util.now())
+    assert (p.porywy, p.uv, p.zachmurzenie, p.zasieg, p.rosa, p.opady_jedn) == (43, 2, 75, 10, 3.1, "mm")
+    assert (p.dni[0].ilosc, p.dni[0].wiatr, p.godziny[0].ilosc) == (3.5, 32, 3.5)
+    assert manager._kalendarze.keys() == {"calendar.a", "calendar.b"}
+    # Siatka miesiąca pokazuje też koniec poprzedniego
+    od = dt_util.parse_datetime(str(zapytania[0].data["start_date_time"]))
+    assert dt_util.as_local(od).date() == dt_util.now().date().replace(day=1) - timedelta(days=6)
+    await _zakoncz(hass, entry)

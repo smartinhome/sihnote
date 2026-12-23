@@ -47,6 +47,13 @@ class Pogoda:
     cisnienie_jedn: str = "hPa"
     odczuwalna: float | None = None
     opady: float | None = None            # prawdopodobieństwo opadów dziś, %
+    porywy: float | None = None
+    uv: float | None = None
+    zachmurzenie: float | None = None     # %
+    zasieg: float | None = None           # widoczność
+    zasieg_jedn: str = "km"
+    rosa: float | None = None             # punkt rosy
+    opady_jedn: str = "mm"
     dni: list[Prognoza] = field(default_factory=list)       # prognoza dzienna od dziś
     godziny: list[Prognoza] = field(default_factory=list)   # prognoza godzinowa od teraz
 
@@ -58,6 +65,8 @@ class Prognoza:
     temp: float | None = None             # dzienna: maksimum
     temp_min: float | None = None
     opady: float | None = None            # prawdopodobieństwo, %
+    ilosc: float | None = None            # suma opadów (mm)
+    wiatr: float | None = None
 
 
 @dataclass
