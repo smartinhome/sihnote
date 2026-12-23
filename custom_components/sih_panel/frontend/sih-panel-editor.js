@@ -22,22 +22,48 @@ const TYPY = {
   ikona: ["Ikona", "mdi:emoticon-outline"],
   linia: ["Linia", "mdi:minus"],
   prostokat: ["Prostokąt", "mdi:rectangle-outline"],
-  wifi: ["Sygnał Wi-Fi", "mdi:wifi"],
+  wifi: ["Sygnał Wi‑Fi", "mdi:wifi"],
   kropki: ["Kropki stron", "mdi:dots-horizontal"],
 };
 
+// Lewa kolumna: elementy w grupach
+const GRUPY = [
+  ["Dane z domu", ["encja", "pasek", "pogoda", "podpowiedzi", "kalendarz", "zadania", "baterie"]],
+  ["Czas i kalendarium", ["czas", "odliczanie", "imieniny", "slonce"]],
+  ["Tekst i grafika", ["tekst", "ikona", "zdjecie", "linia", "prostokat"]],
+  ["Stan panelu", ["wifi", "kropki"]],
+];
+// Prawa kolumna: pola spoza tych list trafiają do sekcji „Co pokazuje”
+const SEKCJE = {
+  wyglad: ["styl", "rozmiar", "gruby", "gruba_nazwa", "wyrownanie", "odwrocony", "tlo", "promien", "grubosc", "wyglad_paska", "kierunek", "segmenty",
+    "wypelnienie_paska", "napis", "wyglad", "widok", "ikony", "wyroznij", "wyglad_odl", "czarne_od", "kolumny", "dopasowanie", "dithering",
+    "autokontrast", "jasnosc", "kontrast", "wypelniony", "negacja_alert"],
+  wykres: ["godziny", "wypelnienie", "okres", "agregacja", "liczba", "podpisy", "dzis_czarny"],
+};
+const sekcjaPola = (pole) => Object.keys(SEKCJE).find((k) => SEKCJE[k].includes(pole)) || "dane";
+// Zmiana tych pól pokazuje albo ukrywa inne pola
+const ZMIENIA_POLA = ["styl", "kierunek", "tlo", "widok", "wyglad", "pokaz_gdy", "wyglad_paska", "napis", "alarm", "data_z", "wyglad_odl", "nazwa", "pod_baterie", "zrodlo"];
+// Po dodaniu tych elementów od razu otwiera się wybór encji
+const WYMAGA_ENCJI = ["encja", "pasek", "kalendarz"];
+const IKONY_DOMEN = { binary_sensor: "checkbox-blank-circle-outline", sensor: "gauge", light: "lightbulb-outline", switch: "toggle-switch-outline", input_boolean: "toggle-switch-outline",
+  person: "account-outline", device_tracker: "map-marker-outline", weather: "weather-partly-cloudy", todo: "clipboard-list-outline", calendar: "calendar-outline", climate: "thermostat",
+  cover: "window-shutter", media_player: "speaker", input_datetime: "calendar-clock", sun: "white-balance-sunny", automation: "robot-outline", script: "script-text-outline",
+  camera: "camera-outline", lock: "lock-outline", number: "ray-vertex", input_number: "ray-vertex", select: "format-list-bulleted", input_select: "format-list-bulleted", update: "package-up", zone: "map-marker-radius-outline" };
+const TYP_STRONY = "application/x-sih-strona";
+const PUSTY_OBRAZ = "data:image/gif;base64,R0lGODlhAQABAIAAAP///wAAACwAAAAAAQABAAACAkQBADs=";
+
 // Tło kafelka – wspólne dla encji, pogody, kalendarza i listy zadań
 const POLA_TLA = [
-  ["tlo", "tlo", "Tło kafelka"],
+  ["tlo", "tlo", "Tło"],
   ["promien", "int:0:40", "Zaokrąglenie rogów", (el, w) => w(el, "tlo") !== "brak"],
   ["grubosc", "int:1:6", "Grubość ramki", (el, w) => w(el, "tlo") === "ramka"],
 ];
 // Widoczność – wspólna dla wszystkich elementów (jak karta warunkowa w HA)
 const WARUNEK = (el, w) => (w(el, "pokaz_gdy") || "zawsze") !== "zawsze";
 const POLA_WIDOCZNOSC = [
-  ["pokaz_gdy", "pokaz_gdy", "Widoczność elementu"],
-  ["pokaz_encja", "encja", "Encja warunku", WARUNEK],
-  ["pokaz_wartosc", "text", "Stan albo liczba (kilka stanów po przecinku, np. on, home)", WARUNEK],
+  ["pokaz_gdy", "pokaz_gdy", "Pokaż element"],
+  ["pokaz_encja", "encja", "Encja warunku|Wybierz encję", WARUNEK],
+  ["pokaz_wartosc", "text", "Stan albo liczba|kilka stanów po przecinku, np. on, home", WARUNEK],
 ];
 const ROZSZ_ZDJEC = /\.(jpe?g|png|webp|gif|bmp)$/i;
 const FOLDER = (el) => /^media-source:\/\/media_source\//.test(el.zrodlo || "") && !ROZSZ_ZDJEC.test(el.zrodlo || "");
@@ -59,9 +85,9 @@ const POLA = {
   encja: [
     ["encja", "encja", "Encja"],
     ["styl", "styl", "Styl"],
-    ["etykieta", "text", "Etykieta (puste = nazwa encji)"],
-    ["atrybut", "atrybut", "Atrybut zamiast stanu (opcjonalnie)"],
-    ["ikona", "ikona", "Ikona (puste = automatyczna, „brak” = bez)"],
+    ["etykieta", "text", "Etykieta|nazwa encji"],
+    ["atrybut", "atrybut", "Wartość"],
+    ["ikona", "ikona", "Ikona|automatyczna, „brak” = bez"],
     ["jednostka", "bool", "Pokaż jednostkę"],
     ["precyzja", "precyzja", "Miejsca po przecinku"],
     ["rozmiar", "rozmiar", "Rozmiar wartości"],
@@ -69,44 +95,44 @@ const POLA = {
     ["gruba_nazwa", "bool", "Pogrubiona nazwa i podpisy", (el, w) => ["wiersz", "kafel", "slupki"].includes(w(el, "styl"))],
     ["wyrownanie", "wyr", "Wyrównanie wartości"],
     ...POLA_TLA,
-    ["negacja_alert", "bool", "Alert (meteoalarm, dym, zalanie…): odwróć kolory"],
-    ["godziny", "godziny", "Wykres: zakres historii", (el, w) => w(el, "styl") === "wykres"],
-    ["wypelnienie", "bool", "Wykres: jasnoszare wypełnienie pod linią", (el, w) => w(el, "styl") === "wykres"],
-    ["okres", "okres", "Słupki: okres", SLUPKI],
+    ["negacja_alert", "bool", "Alert odwraca kolory|meteoalarm, dym, zalanie…"],
+    ["godziny", "godziny", "Zakres historii", (el, w) => w(el, "styl") === "wykres"],
+    ["wypelnienie", "bool", "Jasnoszare wypełnienie pod linią", (el, w) => w(el, "styl") === "wykres"],
+    ["okres", "okres", "Okres", SLUPKI],
     ["agregacja", "agregacja", "Słupek to", SLUPKI],
     ["liczba", "liczba_slupki", "Liczba u góry", SLUPKI],
     ["podpisy", "bool", "Wartości nad słupkami", SLUPKI],
-    ["dzis_czarny", "bool", "Bieżący słupek czarny (poprzednie jasnoszare)", SLUPKI],
+    ["dzis_czarny", "bool", "Bieżący słupek czarny|poprzednie jasnoszare", SLUPKI],
   ],
   pasek: [
-    ["encja", "encja", "Encja (liczba: procent, poziom, postęp…)"],
-    ["atrybut", "atrybut", "Atrybut zamiast stanu (opcjonalnie)"],
+    ["encja", "encja", "Encja|Wybierz encję z liczbą"],
+    ["atrybut", "atrybut", "Wartość"],
     ["wyglad_paska", "wyglad_paska", "Wygląd"],
     ["kierunek", "kierunek", "Kierunek"],
     ["min", "liczba", "Wartość pustego paska"],
     ["max", "liczba", "Wartość pełnego paska"],
-    ["segmenty", "int:0:20", "Segmenty (0 = pasek ciągły)"],
+    ["segmenty", "int:0:20", "Segmenty|0 = pasek ciągły"],
     ["wypelnienie_paska", "wypelnienie_paska", "Wypełnienie"],
     ["napis", "napis", "Napis"],
     ["nazwa", "bool", "Pokaż nazwę"],
-    ["etykieta", "text", "Nazwa (puste = nazwa encji)", (el, w) => w(el, "nazwa")],
+    ["etykieta", "text", "Nazwa|nazwa encji", (el, w) => w(el, "nazwa")],
     ["rozmiar", "rozmiar", "Rozmiar wartości"],
     ["gruby", "bool", "Pogrubienie"],
     ["promien", "int:0:99", "Zaokrąglenie rogów", (el, w) => w(el, "wyglad_paska") === "pasek"],
-    ["znacznik", "liczba", "Znacznik progu (np. cel ładowania; puste = bez)"],
-    ["ladowanie", "encja", "Ładowanie: encja (stan on/charging albo moc > 0 → błyskawica)"],
+    ["znacznik", "liczba", "Znacznik progu|np. cel ładowania, puste = bez"],
+    ["ladowanie", "encja", "Błyskawica przy ładowaniu|Wybierz encję ładowania"],
     ["alarm", "alarm", "Alarm: odwróć kolory"],
     ["prog", "liczba", "Próg alarmu", (el, w) => w(el, "alarm") !== "brak"],
     ["jednostka", "bool", "Pokaż jednostkę", (el, w) => w(el, "napis") === "wartosc"],
     ["precyzja", "precyzja", "Miejsca po przecinku", (el, w) => w(el, "napis") === "wartosc"],
   ],
   baterie: [
-    ["etykieta", "text", "Nagłówek (puste = bez)"],
-    ["ponizej", "int:0:100", "Pokaż baterie do (%) – 100 = wszystkie, np. 30 = tylko słabe"],
-    ["prog", "liczba", "Słaba bateria (%) – wiersz białym na czarnym"],
+    ["etykieta", "text", "Nagłówek|bez nagłówka"],
+    ["ponizej", "int:0:100", "Pokaż baterie do (%)|100 = wszystkie"],
+    ["prog", "liczba", "Słaba bateria od (%)|biel na czerni"],
     ["sortuj", "sortuj", "Kolejność"],
-    ["filtr", "text", "Tylko zawierające (np. termometr, czujnik; puste = wszystkie)"],
-    ["ile", "int:0:20", "Ile pozycji (0 = ile się zmieści)"],
+    ["filtr", "text", "Tylko zawierające|np. termometr, czujnik"],
+    ["ile", "int:0:20", "Ile pozycji|0 = ile się zmieści"],
     ["kolumny", "kolumny", "Kolumny"],
     ["rozmiar", "rozmiar_maly", "Rozmiar"],
     ["gruby", "bool", "Pogrubienie"],
@@ -119,64 +145,64 @@ const POLA = {
     ["wyrownanie", "wyr", "Wyrównanie"],
   ],
   pogoda: [
-    ["encja", "encja:weather", "Pogoda (puste = z ustawień integracji)"],
+    ["encja", "encja:weather", "Pogoda|Domyślna z ustawień integracji"],
     ["wyglad", "wyglad", "Wygląd"],
     ["ile", "int:2:8", "Liczba kolumn prognozy", PROGNOZA],
     ["co_ile", "co_ile", "Odstęp między kolumnami", (el, w) => w(el, "wyglad") === "godziny"],
     ["rozmiar", "rozmiar", "Rozmiar temperatury", (el, w) => w(el, "wyglad") === "duzy"],
     ["gruby", "bool", "Pogrubienie"],
-    ["pokaz_opis", "bool", "Opis (np. „Pochmurno, potem deszcz”)", BIEZACA],
-    ["pokaz_zakres", "bool", "Temperatura dziś: min/max", BIEZACA],
+    ["pokaz_opis", "bool", "Opis|np. „Pochmurno, potem deszcz”", BIEZACA],
+    ["pokaz_zakres", "bool", "Temperatura dziś|najniższa i najwyższa", BIEZACA],
     ["odczuwalna", "bool", "Temperatura odczuwalna", BIEZACA],
     ["wilgotnosc", "bool", "Wilgotność", BIEZACA],
-    ["wiatr", "bool", "Wiatr: prędkość i kierunek", BIEZACA],
+    ["wiatr", "bool", "Wiatr|prędkość i kierunek", BIEZACA],
     ["cisnienie", "bool", "Ciśnienie", BIEZACA],
     ["opady", "bool", "Szansa opadów (%)"],
     ...POLA_TLA,
   ],
   zadania: [
-    ["encja", "encja:todo", "Lista (puste = z ustawień integracji)"],
+    ["encja", "encja:todo", "Lista|Domyślna z ustawień integracji"],
     ["rozmiar", "rozmiar_maly", "Rozmiar"],
     ["gruby", "bool", "Pogrubienie"],
     ...POLA_TLA,
   ],
   kalendarz: [
-    ["encja", "encja:calendar", "Kalendarz"],
+    ["encja", "encja:calendar", "Kalendarz|Wybierz kalendarz"],
     ["widok", "widok", "Widok"],
-    ["etykieta", "text", "Nagłówek (np. Wywóz śmieci; puste = bez nagłówka)"],
-    ["filtr", "text", "Tylko wydarzenia zawierające (np. plastik, papier; puste = wszystkie)"],
+    ["etykieta", "text", "Nagłówek|bez nagłówka"],
+    ["filtr", "text", "Tylko zawierające|np. plastik, papier"],
     ["kiedy", "kiedy", "Jak pokazywać termin", (el, w) => w(el, "widok") !== "miesiac" && w(el, "widok") !== "tydzien"],
-    ["ile", "int:0:20", "Ile wydarzeń (0 = ile się zmieści)", (el, w) => w(el, "widok") !== "miesiac" && w(el, "widok") !== "tydzien"],
-    ["zakres_dni", "int:0:400", "Tylko najbliższe dni (0 = bez limitu)", (el, w) => w(el, "widok") !== "miesiac"],
-    ["ikony", "bool", "Ikony wydarzeń (plastik, papier, szkło, bio, urodziny, lekarz…)", (el, w) => w(el, "widok") !== "miesiac"],
-    ["wyroznij", "bool", "Dziś i jutro: białe na czarnym", LISTA_KAL],
+    ["ile", "int:0:20", "Ile wydarzeń|0 = ile się zmieści", (el, w) => w(el, "widok") !== "miesiac" && w(el, "widok") !== "tydzien"],
+    ["zakres_dni", "int:0:400", "Tylko najbliższe dni|0 = bez limitu", (el, w) => w(el, "widok") !== "miesiac"],
+    ["ikony", "bool", "Ikony wydarzeń|plastik, papier, szkło, urodziny, lekarz…", (el, w) => w(el, "widok") !== "miesiac"],
+    ["wyroznij", "bool", "Wyróżnij dziś i jutro|białe na czarnym", LISTA_KAL],
     ["pokaz_godziny", "bool", "Godzina wydarzenia", (el, w) => w(el, "widok") !== "miesiac"],
     ["rozmiar", "rozmiar_kal", "Rozmiar", (el, w) => w(el, "widok") !== "tydzien"],
     ["gruby", "bool", "Pogrubienie"],
     ...POLA_TLA,
   ],
   odliczanie: [
-    ["etykieta", "text", "Nazwa (puste = tytuł wydarzenia z kalendarza)"],
+    ["etykieta", "text", "Nazwa|tytuł wydarzenia z kalendarza"],
     ["data_z", "data_z", "Data z"],
-    ["data", "text", "Data (np. 24.12 albo 27.06.2027)", DATA_Z("data")],
-    ["encja", "encja", "Encja z datą (input_datetime, sensor daty)", DATA_Z("encja")],
-    ["encja", "encja:calendar", "Kalendarz – najbliższe wydarzenie", DATA_Z("kalendarz")],
-    ["filtr", "text", "Tytuł zawiera (opcjonalnie, kilka po przecinku)", DATA_Z("kalendarz")],
-    ["co_roku", "bool", "Co roku (urodziny, rocznica)", (el, w) => w(el, "data_z") !== "kalendarz"],
+    ["data", "text", "Data|np. 24.12 albo 27.06.2027", DATA_Z("data")],
+    ["encja", "encja", "Encja z datą|Wybierz encję z datą", DATA_Z("encja")],
+    ["encja", "encja:calendar", "Kalendarz|Wybierz kalendarz", DATA_Z("kalendarz")],
+    ["filtr", "text", "Tytuł zawiera|opcjonalnie, kilka po przecinku", DATA_Z("kalendarz")],
+    ["co_roku", "bool", "Co roku|urodziny, rocznica", (el, w) => w(el, "data_z") !== "kalendarz"],
     ["wyglad_odl", "wyglad_odl", "Wygląd"],
-    ["ikona", "ikona", "Ikona (puste = bez, przy kalendarzu – dobrana do tytułu)"],
-    ["rozmiar", "rozmiar", "Rozmiar liczby (największy, jaki się zmieści)", (el, w) => w(el, "wyglad_odl") !== "wiersz"],
+    ["ikona", "ikona", "Ikona|bez ikony albo dobrana do tytułu"],
+    ["rozmiar", "rozmiar", "Rozmiar liczby|największy, jaki się zmieści", (el, w) => w(el, "wyglad_odl") !== "wiersz"],
     ["gruby", "bool", "Pogrubienie"],
-    ["czarne_od", "int:-1:365", "Biel na czerni od tylu dni przed (−1 = nigdy, 0 = w dniu terminu)"],
+    ["czarne_od", "int:-1:365", "Biel na czerni tyle dni przed|−1 = nigdy, 0 = w dniu terminu"],
     ["po_terminie", "po_terminie", "Po terminie"],
-    ["tygodnie", "bool", "Dalekie daty w tygodniach („za 6 tygodni”)"],
+    ["tygodnie", "bool", "Dalekie daty w tygodniach|„za 6 tygodni”"],
     ...POLA_TLA,
   ],
   imieniny: [
     ["imieniny", "bool", "Imieniny"],
-    ["swieta", "bool", "Święta i dni wolne (też Wielkanoc, Boże Ciało)"],
-    ["nietypowe", "bool", "Dni nietypowe (przesilenie, Dzień Babci, Dzień Kota…)"],
-    ["info", "bool", "Tydzień · dzień roku · do końca roku"],
+    ["swieta", "bool", "Święta i dni wolne|też Wielkanoc, Boże Ciało"],
+    ["nietypowe", "bool", "Dni nietypowe|przesilenie, Dzień Babci, Dzień Kota…"],
+    ["info", "bool", "Numer tygodnia i dnia|oraz ile dni do końca roku"],
     ["ile", "int:1:6", "Imion najwyżej"],
     ["jutro_od", "jutro_od", "Dzień"],
     ["rozmiar", "rozmiar_kal", "Rozmiar"],
@@ -184,21 +210,21 @@ const POLA = {
     ...POLA_TLA,
   ],
   podpowiedzi: [
-    ["etykieta", "text", "Nagłówek (puste = bez)"],
-    ["pod_pogoda", "bool", "Pogoda: deszcz, śnieg, burza, mróz, upał"],
-    ["pod_otwarte", "bool", "Otwarte okna i drzwi (wszystkie czujniki otwarcia)"],
-    ["encja", "encja:calendar", "Kalendarz: wywóz śmieci i wydarzenia na dziś i jutro (puste = bez)"],
+    ["etykieta", "text", "Nagłówek|bez nagłówka"],
+    ["pod_pogoda", "bool", "Pogoda|deszcz, śnieg, burza, mróz, upał"],
+    ["pod_otwarte", "bool", "Otwarte okna i drzwi|wszystkie czujniki otwarcia"],
+    ["encja", "encja:calendar", "Kalendarz (wywóz śmieci, wydarzenia)|Bez kalendarza"],
     ["pod_wolne", "bool", "Jutro dzień wolny"],
     ["pod_baterie", "bool", "Słabe baterie czujników"],
     ["prog", "liczba", "Słaba bateria od (%)", (el, w) => w(el, "pod_baterie")],
-    ["ile", "int:0:20", "Najwyżej podpowiedzi (0 = ile się zmieści)"],
+    ["ile", "int:0:20", "Najwyżej podpowiedzi|0 = ile się zmieści"],
     ["rozmiar", "rozmiar_kal", "Rozmiar"],
     ["gruby", "bool", "Pogrubienie"],
     ...POLA_TLA,
   ],
   slonce: [
-    ["pokaz_slonce", "bool", "Słońce: wschód, zachód, długość dnia"],
-    ["pokaz_ksiezyc", "bool", "Księżyc: faza i najbliższa pełnia albo nów"],
+    ["pokaz_slonce", "bool", "Słońce|wschód, zachód, długość dnia"],
+    ["pokaz_ksiezyc", "bool", "Księżyc|faza i najbliższa pełnia albo nów"],
     ["gruby", "bool", "Pogrubienie"],
     ...POLA_TLA,
   ],
@@ -208,9 +234,9 @@ const POLA = {
     ["losowo", "bool", "Pokaz slajdów: losowa kolejność", FOLDER],
     ["dopasowanie", "dopasowanie", "Dopasowanie do ramki"],
     ["dithering", "dithering", "Przejścia między 4 odcieniami szarości"],
-    ["autokontrast", "bool", "Automatyczny kontrast (pełny zakres od czerni do bieli)"],
-    ["jasnosc", "int:-100:100", "Jasność (−100…100)"],
-    ["kontrast", "int:-100:100", "Kontrast (−100…100)"],
+    ["autokontrast", "bool", "Automatyczny kontrast|pełny zakres od czerni do bieli"],
+    ["jasnosc", "int:-100:100", "Jasność|od −100 do 100"],
+    ["kontrast", "int:-100:100", "Kontrast|od −100 do 100"],
   ],
   ikona: [
     ["ikona", "ikona", "Ikona"],
@@ -222,14 +248,13 @@ const POLA = {
   ],
   prostokat: [
     ["grubosc", "int:1:20", "Grubość ramki"],
-    ["wypelniony", "bool", "Wypełniony (czarny)"],
+    ["wypelniony", "bool", "Wypełniony na czarno"],
     ["promien", "int:0:150", "Zaokrąglenie rogów"],
   ],
   wifi: [],
   kropki: [],
 };
 
-const WYROWNANIE = [["l", "do lewej"], ["s", "do środka"], ["p", "do prawej"]];
 const STYLE = [["wiersz", "Wiersz: nazwa … wartość"], ["kafel", "Kafel: nazwa nad dużą wartością"], ["wykres", "Wykres: nazwa, wartość i wykres historii (jak kafelek HA)"],
   ["slupki", "Słupki: dzień po dniu ze statystyk (jak panel Energia)"], ["wartosc", "Sama wartość"]];
 const OKRESY = [["24h", "24 godziny (słupek na godzinę)"], ["7d", "7 dni"], ["14d", "14 dni"], ["30d", "30 dni"], ["12m", "12 miesięcy"]];
@@ -257,110 +282,261 @@ const WARUNKI = [["zawsze", "zawsze widoczny"], ["rowny", "gdy encja ma stan…"
   ["powyzej", "gdy wartość jest większa niż…"], ["ponizej", "gdy wartość jest mniejsza niż…"]];
 const POWROT = [[0, "nie wracaj"], [1, "po 1 min"], [2, "po 2 min"], [5, "po 5 min"], [10, "po 10 min"], [15, "po 15 min"],
   [30, "po 30 min"], [60, "po godzinie"], [180, "po 3 godzinach"]];
-const DOPASOWANIE = [["wypelnij", "wypełnij ramkę (przytnij brzegi)"], ["zmiesc", "zmieść całe (białe pasy)"]];
 const DITHERING = [["atkinson", "Atkinson – kontrastowe, czyste światła"], ["fs", "Floyd–Steinberg – więcej szczegółów"],
   ["brak", "bez rozpraszania – plakat (4 płaskie kolory)"]];
 // Wgrane zdjęcia trafiają do Multimediów HA → Local Media → sihnote (folder tworzy integracja)
 const FOLDER_ZDJEC = "media-source://media_source/local/sihnote";
 const MAKS_BOK_ZDJECIA = 1600;
-const PRECYZJA = [[-1, "automatycznie"], [0, "0"], [1, "1"], [2, "2"], [3, "3"]];
 const POMOC_CZASU = "{HH} godz · {MM} min · {D}/{DD} dzień · {MC} miesiąc · {RRRR} rok · {dzien} nazwa dnia · {miesiaca} / {miesiac} nazwa miesiąca · {imieniny} · {swieto} · {tydzien} nr tygodnia · {dzien_roku} · {do_konca_roku}";
 
+// Krótki wybór: przyciski obok siebie
+const SEGMENTY = {
+  tlo: [["brak", "Brak"], ["ramka", "Ramka"], ["czarne", "Czarne"]],
+  wyr: [["l", "Do lewej", "format-align-left"], ["s", "Do środka", "format-align-center"], ["p", "Do prawej", "format-align-right"]],
+  rozmiar_maly: [[12, "12 px"], [16, "16 px"]],
+  rozmiar_kal: [[12, "12 px"], [16, "16 px"], [21, "21 px"]],
+  kierunek: [["poziomo", "Poziomo"], ["pionowo", "Pionowo"]],
+  precyzja: [[-1, "Auto"], [0, "0"], [1, "1"], [2, "2"], [3, "3"]],
+  wyglad_paska: [["pasek", "Pasek"], ["bateria", "Bateria"]],
+  napis: [["procent", "Procent"], ["wartosc", "Wartość"], ["brak", "Brak"]],
+  wypelnienie_paska: [["czarne", "Czarne"], ["szare", "Szare"]],
+  sortuj: [["poziom", "Od najsłabszej"], ["nazwa", "Po nazwie"]],
+  kolumny: [[1, "1"], [2, "2"]],
+  po_terminie: [["ukryj", "Ukryj"], ["pokaz", "„3 dni temu”"]],
+  dopasowanie: [["wypelnij", "Wypełnij"], ["zmiesc", "Zmieść całe"]],
+};
+// Dłuższy wybór: lista
+const LISTY = {
+  godziny: GODZINY, widok: WIDOKI, wyglad: WYGLADY, kiedy: KIEDY, co_ile: CO_ILE, okres: OKRESY, agregacja: AGREGACJE, liczba_slupki: LICZBA_SLUPKI,
+  data_z: DATA_ZRODLA, wyglad_odl: WYGLAD_ODL, jutro_od: JUTRO_OD, styl: STYLE, pokaz_co: POKAZ_CO, pokaz_gdy: WARUNKI, dithering: DITHERING,
+  alarm: [["brak", "nie"], ["ponizej", "gdy wartość poniżej progu (np. słaba bateria)"], ["powyzej", "gdy wartość powyżej progu (np. pełne szambo)"]],
+};
+const LICZBOWE = ["rozmiar", "rozmiar_maly", "rozmiar_kal", "precyzja", "godziny", "co_ile", "pokaz_co", "kolumny", "jutro_od"];
+
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const ik = (n) => `<ha-icon icon="${esc(n.includes(":") ? n : "mdi:" + n)}"></ha-icon>`;
 const klon = (o) => JSON.parse(JSON.stringify(o));
 const losoweId = (p) => p + Math.random().toString(16).slice(2, 8);
 
 const CSS = `
-:host { display: block; height: 100%; color: var(--primary-text-color); background: var(--primary-background-color);
-  font-family: var(--ha-font-family-body, Roboto, sans-serif); font-size: 14px; }
+:host { display: block; position: relative; height: 100vh; height: 100dvh; container-type: inline-size; overflow: hidden;
+  --akcent: var(--primary-color, #03a9f4); --na-akcencie: var(--text-primary-color, #fff);
+  --tlo: var(--primary-background-color, #fafafa); --karta: var(--card-background-color, #fff); --linia: var(--divider-color, #e0e0e0);
+  --tekst: var(--primary-text-color, #212121); --tekst2: var(--secondary-text-color, #727272); --zle: var(--error-color, #db4437);
+  --pole: color-mix(in srgb, var(--tekst) 7%, var(--karta)); --pole-h: color-mix(in srgb, var(--tekst) 14%, var(--karta));
+  --akcent-tlo: color-mix(in srgb, var(--akcent) 17%, transparent); --akcent-tekst: color-mix(in srgb, var(--akcent) 72%, var(--tekst));
+  --cien: 0 10px 32px rgba(0,0,0,.32);
+  color: var(--tekst); background: var(--tlo); font: 14px/1.4 var(--ha-font-family-body, Roboto, sans-serif); }
 * { box-sizing: border-box; }
-.gora { display: flex; align-items: center; gap: 8px; height: 56px; padding: 0 12px; background: var(--app-header-background-color, var(--primary-color));
-  color: var(--app-header-text-color, #fff); }
-.gora h1 { font-size: 20px; font-weight: 400; margin: 0 12px 0 0; white-space: nowrap; }
-.gora .odstep { flex: 1; }
-.gora .status { font-size: 13px; opacity: .9; white-space: nowrap; }
+[hidden] { display: none !important; }
+button, select, input { font: inherit; color: inherit; }
+button { cursor: pointer; border: 0; background: none; padding: 0; }
+button:disabled { opacity: .35; cursor: default; }
+:focus-visible { outline: 2px solid var(--akcent); outline-offset: 1px; }
+ha-icon { --mdc-icon-size: 20px; flex: none; display: inline-flex; }
+.odstep { flex: 1; }
+.calosc { height: 100%; display: flex; flex-direction: column; }
+
+/* Góra */
+.gora { flex: none; min-height: 56px; display: flex; align-items: center; gap: 8px; padding: 0 12px; background: var(--karta); border-bottom: 1px solid var(--linia); position: relative; }
+.gora h1 { font-size: 18px; font-weight: 500; margin: 0 4px; white-space: nowrap; }
 .gora select { max-width: 200px; }
-button, select, input { font: inherit; }
-button { cursor: pointer; border: 1px solid var(--divider-color); background: var(--card-background-color); color: var(--primary-text-color);
-  border-radius: 6px; padding: 6px 10px; }
-button:disabled { opacity: .45; cursor: default; }
-button.glowny { background: var(--primary-color); color: var(--text-primary-color, #fff); border-color: var(--primary-color); }
-.gora button { border-color: rgba(255,255,255,.4); }
-.gora button.glowny { background: #fff; color: var(--primary-color); }
-.uklad { display: grid; grid-template-columns: 230px minmax(0, 1fr) 290px; height: calc(100% - 56px); }
-@media (max-width: 900px) {
-  .uklad { grid-template-columns: 1fr; height: auto; }
-  .kolumna { border: 0; border-bottom: 1px solid var(--divider-color); max-height: 320px; }
-  .gora h1 { display: none; }
-}
-.kolumna { overflow: auto; padding: 12px; border-right: 1px solid var(--divider-color); background: var(--card-background-color); }
-.kolumna.prawa { border-right: 0; border-left: 1px solid var(--divider-color); }
-.srodek { overflow: auto; padding: 12px 16px; }
-h2 { font-size: 13px; font-weight: 500; text-transform: uppercase; letter-spacing: .04em; color: var(--secondary-text-color); margin: 14px 0 8px; }
+.ib { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; color: var(--tekst2); flex: none; }
+.ib:hover:not(:disabled) { background: var(--pole-h); color: var(--tekst); }
+.status { display: flex; align-items: center; gap: 7px; font-size: 13px; color: var(--tekst2); margin-right: 6px; }
+.status::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: #43a047; flex: none; }
+.status.zmiany::before { background: #ffb300; }
+.status.blad::before { background: var(--zle); }
+.btn { min-height: 36px; padding: 0 14px; border-radius: 10px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; font-weight: 500; background: var(--pole); white-space: nowrap; }
+.btn:hover:not(:disabled) { background: var(--pole-h); }
+.btn.glowny { background: var(--akcent); color: var(--na-akcencie); }
+.btn.glowny:hover { background: color-mix(in srgb, var(--akcent) 88%, var(--tekst)); }
+.btn ha-icon { --mdc-icon-size: 18px; }
+
+/* Układ */
+.uklad { flex: 1; min-height: 0; display: grid; grid-template-columns: 268px minmax(0, 1fr) 328px; }
+.kolumna { background: var(--karta); overflow: hidden auto; scrollbar-width: thin; }
+#lewa { border-right: 1px solid var(--linia); padding: 14px 12px; }
+#prawa { border-left: 1px solid var(--linia); }
+h2 { font-size: 13px; font-weight: 500; color: var(--tekst2); margin: 16px 4px 8px; }
 h2:first-child { margin-top: 0; }
-.paleta { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-.kafelek { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border: 1px solid var(--divider-color); border-radius: 6px;
-  cursor: grab; user-select: none; background: var(--primary-background-color); font-size: 13px; }
-.kafelek:hover { border-color: var(--primary-color); }
-.kafelek ha-icon { --mdc-icon-size: 18px; color: var(--secondary-text-color); }
-input[type=text], input[type=number], input[type=search], select { width: 100%; padding: 6px 8px; border: 1px solid var(--divider-color);
-  border-radius: 6px; background: var(--primary-background-color); color: var(--primary-text-color); }
-.encje { margin-top: 6px; display: flex; flex-direction: column; gap: 2px; }
-.encje .poz { padding: 5px 6px; border-radius: 4px; cursor: grab; user-select: none; }
-.encje .poz:hover { background: var(--secondary-background-color); }
-.encje .poz { display: flex; gap: 6px; align-items: flex-start; }
-.encje .poz > span { min-width: 0; }
-.encje .poz input { margin-top: 2px; }
-.masowo { margin: 8px 0 4px; padding: 8px; border: 1px solid var(--primary-color); border-radius: 6px; display: grid; gap: 6px; font-size: 13px; }
-.masowo label { display: grid; grid-template-columns: 70px 1fr; align-items: center; gap: 6px; }
-code { font-size: 11px; background: var(--secondary-background-color); padding: 0 3px; border-radius: 3px; }
-.encje .poz small { display: block; color: var(--secondary-text-color); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.zakladki { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 10px; }
-.zakladki button.akt { background: var(--primary-color); color: var(--text-primary-color, #fff); border-color: var(--primary-color); }
-.zakladki button.wyl { opacity: .55; text-decoration: line-through; }
-.zakladki .naPanelu::after { content: " ●"; font-size: 10px; }
-.narzedzia { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 10px; }
-.narzedzia input[type=text] { width: 200px; }
-.narzedzia label { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
-.scena { position: relative; outline: none; box-shadow: 0 2px 10px rgba(0,0,0,.25); background: #fff; margin: 4px 0 12px; }
+.paleta { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.kafelek { min-height: 42px; padding: 6px 8px; display: flex; align-items: center; gap: 9px; border-radius: 10px; background: var(--pole);
+  font-size: 13px; line-height: 1.2; text-align: left; cursor: grab; user-select: none; }
+.kafelek ha-icon { color: var(--akcent-tekst); }
+.kafelek:hover:not(:disabled) { background: var(--pole-h); }
+
+/* Strony i ekran */
+.srodek { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.strony { flex: none; display: flex; gap: 10px; padding: 12px 16px 10px; overflow-x: auto; scrollbar-width: thin; align-items: flex-start; }
+.str { width: 108px; flex: none; text-align: center; position: relative; border-radius: 8px; }
+.str .min { width: 88px; height: 66px; margin: 0 auto; border-radius: 7px; background: #fff; overflow: hidden; box-shadow: 0 0 0 1px var(--linia); }
+.str img { width: 100%; height: 100%; display: block; }
+.str:hover .min { box-shadow: 0 0 0 2px var(--tekst2); }
+.str.akt .min { box-shadow: 0 0 0 3px var(--akcent); }
+.str.wyl .min { opacity: .4; }
+.str.cel .min { box-shadow: 0 0 0 3px var(--akcent-tekst); transform: scale(1.05); }
+.str .nz { display: flex; align-items: center; justify-content: center; gap: 4px; margin-top: 7px; font-size: 12.5px; color: var(--tekst2); }
+.str .nz span.n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.str .nz ha-icon { --mdc-icon-size: 14px; }
+.str.akt .nz { color: var(--tekst); font-weight: 500; }
+.str .teraz { width: 7px; height: 7px; border-radius: 50%; background: #43a047; flex: none; }
+.str.nowa .min { background: none; box-shadow: none; border: 1.5px dashed var(--tekst2); display: grid; place-items: center; color: var(--tekst2); }
+.str.nowa:hover .min { border-color: var(--akcent); color: var(--akcent-tekst); }
+.str.nowa select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.str.nowa select option { color: #212121; background: #fff; }
+.str.nowa:focus-within .min { outline: 2px solid var(--akcent); outline-offset: 2px; }
+.obszar { flex: 1; min-height: 0; overflow: auto; display: grid; padding: 14px; }
+.obudowa { margin: auto; background: #eceae4; padding: 12px; border-radius: 14px; box-shadow: var(--cien); }
+.scena { position: relative; outline: none; box-shadow: 0 0 0 1px rgba(0,0,0,.16); background: #fff; }
 .scena img { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; pointer-events: none; user-select: none; }
+.scena.siatka::after { content: ""; position: absolute; inset: 0; pointer-events: none; background-image: radial-gradient(rgba(2,119,189,.5) 1px, transparent 1px); background-size: var(--oczko) var(--oczko); }
+.scena.upuszczanie { box-shadow: 0 0 0 4px var(--akcent); }
 .nakladka { position: absolute; inset: 0; }
-.el { position: absolute; outline: 1px dashed rgba(33,150,243,.55); cursor: move; }
+.pusto { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 20px; color: #5f6b73; pointer-events: none; }
+.el { position: absolute; outline: 1px dashed rgba(2,119,189,.55); cursor: move; touch-action: none; }
 .el.bez-ramek { outline-color: transparent; }
-.el:hover { outline: 1px solid rgba(33,150,243,.9); }
-.el.zazn { outline: 2px solid #2196f3; z-index: 5; }
-.uchwyt { position: absolute; right: -6px; bottom: -6px; width: 12px; height: 12px; background: #2196f3; border: 2px solid #fff;
-  border-radius: 2px; cursor: nwse-resize; }
-.scena.upuszczanie { box-shadow: 0 0 0 3px var(--primary-color); }
-.info { color: var(--secondary-text-color); font-size: 13px; line-height: 1.45; }
-.pole { margin-bottom: 10px; }
-.pole > span { display: block; font-size: 12px; color: var(--secondary-text-color); margin-bottom: 3px; }
-.pole.bool { display: flex; align-items: center; gap: 6px; }
-.pole.bool > span { margin: 0; font-size: 14px; color: var(--primary-text-color); }
-.siatka4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 10px; }
-.siatka4 label span { display: block; font-size: 11px; color: var(--secondary-text-color); }
-.przyciski { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 14px; }
-.przyciski button { font-size: 12px; padding: 4px 8px; }
-.ikonaPodglad { display: flex; gap: 6px; align-items: center; }
-.ikonaPodglad ha-icon { --mdc-icon-size: 28px; }
-.blad { color: var(--error-color, #db4437); }
-.ustawienia { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; font-size: 13px; color: var(--secondary-text-color); }
-.ustawienia select { width: auto; }
-.okno { position: fixed; inset: 0; z-index: 20; background: rgba(0,0,0,.45); display: flex; align-items: center; justify-content: center; }
-.okno-w { width: min(860px, 94vw); height: min(640px, 88vh); display: flex; flex-direction: column; background: var(--card-background-color);
-  border-radius: 10px; box-shadow: 0 8px 30px rgba(0,0,0,.4); overflow: hidden; }
-.okno-g { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--divider-color); }
-.okno-g .odstep { flex: 1; }
-.okno-g .sciezka { color: var(--secondary-text-color); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.el:hover { outline: 1.5px solid rgba(2,119,189,.85); }
+.el.zazn { outline: 2px solid #0288d1; z-index: 5; }
+.uchwyt { position: absolute; right: -8px; bottom: -8px; width: 14px; height: 14px; background: #fff; border: 2px solid #0288d1; border-radius: 4px; cursor: nwse-resize; touch-action: none; }
+.dol { flex: none; min-height: 46px; display: flex; align-items: center; gap: 8px; padding: 5px 16px; font-size: 13px; color: var(--tekst2); }
+.prz { height: 32px; padding: 0 10px; border-radius: 9px; display: flex; align-items: center; gap: 7px; white-space: nowrap; }
+.prz ha-icon { --mdc-icon-size: 18px; }
+.prz:hover { background: var(--pole-h); }
+.prz.akt { background: var(--akcent-tlo); color: var(--akcent-tekst); }
+.dol select { height: 32px; border: 0; border-radius: 9px; background: var(--pole); padding: 0 6px; }
+.dol select option { background: var(--karta); color: var(--tekst); }
+#skala { min-width: 42px; text-align: center; }
+
+/* Ustawienia */
+.nag { position: sticky; top: 0; z-index: 4; display: flex; align-items: center; gap: 11px; padding: 12px 14px; background: var(--karta); border-bottom: 1px solid var(--linia); }
+.nag > div { min-width: 0; flex: 1; }
+.nag .znak { width: 38px; height: 38px; border-radius: 11px; display: grid; place-items: center; background: var(--akcent-tlo); color: var(--akcent-tekst); flex: none; }
+.nag b, .nag small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nag b { font-weight: 500; font-size: 15px; }
+.nag small { color: var(--tekst2); font-size: 12.5px; }
+.akcje { display: flex; gap: 6px; padding: 10px 14px; border-bottom: 1px solid var(--linia); }
+.akcje button { flex: 1; min-height: 36px; border-radius: 10px; background: var(--pole); display: flex; align-items: center; justify-content: center; gap: 7px; color: var(--tekst2); }
+.akcje button:hover:not(:disabled) { background: var(--pole-h); color: var(--tekst); }
+.akcje button.usun:hover:not(:disabled) { color: var(--zle); }
+.akcje.dolne { border: 0; }
+details { border-bottom: 1px solid var(--linia); padding: 0 14px; }
+summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 8px; height: 44px; font-weight: 500; user-select: none; }
+summary::-webkit-details-marker { display: none; }
+summary ha-icon { color: var(--tekst2); transition: transform .15s; }
+summary em { margin-left: auto; font-style: normal; font-weight: 400; font-size: 13px; color: var(--tekst2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+details[open] summary ha-icon { transform: rotate(90deg); }
+details[open] summary em { display: none; }
+.wnetrze { padding-bottom: 14px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 13px; }
+.pole { display: block; min-width: 0; }
+.pole > span { display: block; font-size: 13px; color: var(--tekst2); margin-bottom: 5px; }
+.pole input[type=text], .pole input[type=number], .pole input[type=time], .pole select, .gora select {
+  width: 100%; height: 38px; border: 1px solid transparent; border-radius: 10px; background: var(--pole); padding: 0 11px; }
+.pole select option, .gora select option { background: var(--karta); color: var(--tekst); }
+.pole input::placeholder { color: var(--tekst2); opacity: 1; }
+.pole.bool { display: flex; align-items: center; gap: 12px; cursor: pointer; min-height: 26px; }
+.pole.bool > span { flex: 1; margin: 0; font-size: 14px; color: var(--tekst); }
+.pole.bool small { display: block; color: var(--tekst2); font-size: 12.5px; }
+.pole.bool input { order: 2; appearance: none; width: 38px; height: 22px; border-radius: 11px; background: var(--tekst2); position: relative; margin: 0; flex: none; cursor: pointer; transition: background .15s; }
+.pole.bool input::before { content: ""; position: absolute; width: 16px; height: 16px; left: 3px; top: 3px; border-radius: 50%; background: var(--karta); transition: left .15s; }
+.pole.bool input:checked { background: var(--akcent); }
+.pole.bool input:checked::before { left: 19px; background: var(--na-akcencie); }
+.seg { display: flex; background: var(--pole); border-radius: 10px; padding: 3px; gap: 2px; min-width: 0; }
+.seg label { flex: 1 1 auto; position: relative; min-width: 0; }
+.seg input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.seg span { height: 32px; border-radius: 8px; display: flex; align-items: center; justify-content: center; color: var(--tekst2); font-size: 13px; padding: 0 6px; white-space: nowrap; }
+.seg ha-icon { --mdc-icon-size: 18px; }
+.seg label:hover span { color: var(--tekst); }
+.seg input:checked + span { background: color-mix(in srgb, var(--tekst) 14%, var(--karta)); color: var(--tekst); font-weight: 500; }
+.seg input:focus-visible + span, .gruby input:focus-visible + span { outline: 2px solid var(--akcent); }
+.rzad { display: flex; gap: 8px; }
+.rzad > :first-child { flex: 1; min-width: 0; }
+.gruby { position: relative; flex: none; }
+.gruby input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.gruby span { width: 40px; height: 38px; border-radius: 10px; background: var(--pole); display: grid; place-items: center; color: var(--tekst2); }
+.gruby:hover span { background: var(--pole-h); }
+.gruby input:checked + span { background: var(--akcent); color: var(--na-akcencie); }
+.siatka4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.siatka4 .pole input { padding: 0 8px; }
+.encja { width: 100%; min-height: 50px; display: flex; align-items: center; gap: 10px; text-align: left; padding: 7px 11px; border-radius: 10px; background: var(--pole); }
+.encja:hover { background: var(--pole-h); }
+.encja > div { flex: 1; min-width: 0; }
+.encja > div, .encja small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.encja small { display: block; color: var(--tekst2); font-size: 12px; }
+.encja ha-icon, .encja .pusta { color: var(--tekst2); }
+.encja small.blad { color: var(--zle); }
+.przyciski { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+.przyciski .btn { flex: 1; font-weight: 400; font-size: 13px; padding: 0 8px; }
+.ikonaPodglad { display: flex; gap: 10px; align-items: center; }
+.ikonaPodglad ha-icon { --mdc-icon-size: 26px; }
+.pomoc { font-size: 12.5px; color: var(--tekst2); margin-top: 5px; line-height: 1.45; overflow-wrap: anywhere; }
+.pomoc b { color: var(--tekst); font-weight: 500; }
+.info { color: var(--tekst2); font-size: 13px; }
+.blad { color: var(--zle); }
+code { font-size: 11.5px; background: var(--pole); padding: 1px 4px; border-radius: 4px; }
+.zdjMin { width: 100%; max-height: 120px; object-fit: contain; filter: grayscale(1); margin-top: 6px; border-radius: 8px; background: var(--pole); }
+
+/* Wybór encji */
+.wybor { position: absolute; z-index: 20; width: 380px; max-width: calc(100% - 24px); max-height: min(460px, calc(100% - 24px)); background: var(--karta); border: 1px solid var(--linia);
+  border-radius: 14px; box-shadow: var(--cien); display: flex; flex-direction: column; overflow: hidden; }
+.wybor .szukaj { flex: none; display: flex; align-items: center; gap: 9px; padding: 9px 13px; border-bottom: 1px solid var(--linia); color: var(--tekst2); }
+.wybor input { flex: 1; min-width: 0; border: 0; background: none; height: 28px; outline: 0; color: var(--tekst); }
+.wybor .lista { overflow: auto; padding: 6px; scrollbar-width: thin; }
+.wybor .lista button { width: 100%; display: flex; align-items: center; gap: 11px; padding: 7px 9px; border-radius: 9px; text-align: left; }
+.wybor .lista button.kursor { background: var(--pole-h); }
+.wybor .lista button.wybrana .n { color: var(--akcent-tekst); font-weight: 500; }
+.wybor .lista div { flex: 1; min-width: 0; }
+.wybor .lista small { display: block; color: var(--tekst2); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wybor .lista ha-icon, .wybor .st { color: var(--tekst2); }
+.wybor .st { font-size: 13px; max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wybor p { margin: 12px 10px; color: var(--tekst2); font-size: 13px; }
+
+/* Multimedia */
+.okno { position: absolute; inset: 0; z-index: 20; background: rgba(0,0,0,.5); display: flex; align-items: center; justify-content: center; }
+.okno-w { width: min(860px, 94%); height: min(640px, 88%); display: flex; flex-direction: column; background: var(--karta); border-radius: 16px; box-shadow: var(--cien); overflow: hidden; }
+.okno-g { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--linia); }
+.okno-g .sciezka { color: var(--tekst2); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .media { flex: 1; overflow: auto; padding: 12px; display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 10px; align-content: start; }
-.media .poz { border: 1px solid var(--divider-color); border-radius: 6px; cursor: pointer; overflow: hidden; display: flex; flex-direction: column; }
-.media .poz:hover { border-color: var(--primary-color); }
-.media .poz .min { height: 96px; display: flex; align-items: center; justify-content: center; background: var(--secondary-background-color); }
+.media .poz { border-radius: 10px; background: var(--pole); cursor: pointer; overflow: hidden; display: flex; flex-direction: column; }
+.media .poz:hover { box-shadow: 0 0 0 2px var(--akcent); }
+.media .poz .min { height: 96px; display: flex; align-items: center; justify-content: center; }
 .media .poz .min img { width: 100%; height: 100%; object-fit: cover; filter: grayscale(1); }
-.media .poz .min ha-icon { --mdc-icon-size: 40px; color: var(--secondary-text-color); }
-.media .poz span { font-size: 12px; padding: 4px 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.zdjMin { width: 100%; max-height: 120px; object-fit: contain; filter: grayscale(1); margin-top: 6px; border-radius: 4px; background: var(--secondary-background-color); }
-.pomoc { font-size: 12px; color: var(--secondary-text-color); margin-top: 4px; line-height: 1.4; }
+.media .poz .min ha-icon { --mdc-icon-size: 40px; color: var(--tekst2); }
+.media .poz span { font-size: 12.5px; padding: 5px 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Węższe okno, telefon */
+.karty { display: none; }
+@container (max-width: 1180px) {
+  .uklad { grid-template-columns: 236px minmax(0, 1fr) 300px; }
+  .kafelek { font-size: 12px; padding: 6px; gap: 6px; }
+  .kafelek ha-icon { --mdc-icon-size: 18px; }
+  .dol { gap: 4px; padding: 5px 10px; }
+  .dol .prz { padding: 0 8px; }
+  #siatka span { display: none; }
+  #pokaz span, .ekran { display: none; }
+  #pokaz { padding: 0 11px; }
+}
+@container (max-width: 860px) {
+  .gora { gap: 4px; padding: 0 8px; }
+  .status { margin: 0 2px; }
+  .status span { display: none; }
+  .status.blad { position: absolute; z-index: 9; left: 8px; right: 8px; top: calc(100% + 6px); margin: 0; padding: 9px 12px; border-radius: 10px; background: var(--karta); box-shadow: var(--cien); }
+  .status.blad span { display: inline; }
+  .uklad { display: flex; flex-direction: column; }
+  .kafelek { font-size: 13px; padding: 6px 8px; gap: 9px; }
+  .srodek { flex: none; }
+  .strony { padding: 10px 12px 6px; }
+  .str { width: 84px; } .str .min { width: 72px; height: 54px; }
+  .obszar { padding: 8px; } .obudowa { padding: 6px; border-radius: 10px; }
+  .dol { min-height: 40px; padding: 3px 10px; }
+  .prz span { display: none; }
+  .kolumna { display: none; order: 2; flex: 1; min-height: 0; border: 0 !important; border-top: 1px solid var(--linia) !important; }
+  .uklad[data-karta=lewa] #lewa, .uklad[data-karta=prawa] #prawa { display: block; }
+  .karty { display: flex; flex: none; background: var(--karta); border-top: 1px solid var(--linia); padding-bottom: env(safe-area-inset-bottom); }
+  .karty button { flex: 1; height: 54px; display: grid; place-items: center; align-content: center; gap: 2px; font-size: 12px; color: var(--tekst2); }
+  .karty button.akt { color: var(--akcent-tekst); }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 `;
 
 class SihPanelEditor extends HTMLElement {
@@ -378,10 +554,9 @@ class SihPanelEditor extends HTMLElement {
     this._hist = [];
     this._fut = [];
     this._seq = 0;
-    this._szukaj = "";
-    this._obszar = "";
-    this._wybrane = new Set();
-    this._masowo = { styl: "kafel", kolumny: 2, tlo: "ramka" };
+    this._siatka = false;
+    this._min = new Map();      // miniatury stron: id → {klucz, src}
+    this._otwarte = { dane: true, wyglad: true, wykres: true, strona: true, kiedy: true };
   }
 
   set hass(h) {
@@ -397,9 +572,15 @@ class SihPanelEditor extends HTMLElement {
 
   connectedCallback() {
     this._bu = (e) => { if (this._dirty) { e.preventDefault(); e.returnValue = ""; } };
+    this._rozmiarOkna = () => this._wysokosc();
     window.addEventListener("beforeunload", this._bu);
+    window.addEventListener("resize", this._rozmiarOkna);
+    this._wysokosc();
   }
-  disconnectedCallback() { window.removeEventListener("beforeunload", this._bu); }
+  disconnectedCallback() {
+    window.removeEventListener("beforeunload", this._bu);
+    window.removeEventListener("resize", this._rozmiarOkna);
+  }
 
   // ── Start ────────────────────────────────────────────────────────────────
   async _start() {
@@ -420,7 +601,7 @@ class SihPanelEditor extends HTMLElement {
     this._strony = r.strony;
     this._naPanelu = r.biezaca;
     this._i = Math.max(0, this._strony.findIndex((s) => s.id === r.biezaca));
-    this._sel = null; this._hist = []; this._fut = []; this._ustawDirty(false);
+    this._sel = null; this._hist = []; this._fut = []; this._min.clear(); this._ustawDirty(false);
     this._rysujWszystko();
   }
 
@@ -437,27 +618,29 @@ class SihPanelEditor extends HTMLElement {
   // ── Szkielet ─────────────────────────────────────────────────────────────
   _szkielet() {
     const r = this.shadowRoot;
-    r.innerHTML = `<style>${CSS}</style>
-      <div class="gora">
+    r.innerHTML = `<style>${CSS}</style><div class="calosc">
+      <header class="gora">
         <span id="menu"></span>
         <h1>SIH Note</h1>
         <span id="wyborPanelu"></span>
         <span class="odstep"></span>
-        <span class="status" id="status"></span>
-        <button id="cofnij" title="Cofnij (Ctrl+Z)">Cofnij</button>
-        <button id="ponow" title="Ponów (Ctrl+Y)">Ponów</button>
-        <button id="pokaz" title="Zapisz i przełącz panel na tę stronę">Pokaż na panelu</button>
-        <button id="zapisz" class="glowny">Zapisz</button>
-      </div>
-      <div class="uklad">
-        <div class="kolumna" id="lewa"></div>
-        <div class="srodek">
-          <div class="zakladki" id="zakladki"></div>
-          <div class="narzedzia" id="narzedzia"></div>
-          <div class="scena" id="scena" tabindex="0"><img id="podglad" alt=""><div class="nakladka" id="nakladka"></div></div>
-          <div class="ustawienia" id="ustawienia"></div>
-        </div>
-        <div class="kolumna prawa" id="prawa"></div>
+        <span class="status" id="status" role="status"></span>
+        <button class="ib" id="cofnij" title="Cofnij (Ctrl+Z)" aria-label="Cofnij">${ik("undo")}</button>
+        <button class="ib" id="ponow" title="Ponów (Ctrl+Y)" aria-label="Ponów">${ik("redo")}</button>
+        <button class="btn" id="pokaz" title="Zapisz i przełącz panel na tę stronę" aria-label="Pokaż na panelu">${ik("monitor-share")}<span>Pokaż na panelu</span></button>
+        <button class="btn glowny" id="zapisz" title="Zapisz (Ctrl+S)">Zapisz</button>
+      </header>
+      <main class="uklad" data-karta="prawa">
+        <aside class="kolumna" id="lewa"></aside>
+        <section class="srodek">
+          <nav class="strony" id="strony"></nav>
+          <div class="obszar" id="obszar"><div class="obudowa">
+            <div class="scena" id="scena" tabindex="0"><img id="podglad" alt=""><div class="nakladka" id="nakladka"></div></div></div></div>
+          <div class="dol" id="dol"></div>
+        </section>
+        <aside class="kolumna" id="prawa"></aside>
+      </main>
+      <nav class="karty"><button data-karta="lewa">${ik("shape-outline")}Elementy</button><button data-karta="prawa">${ik("tune-variant")}Ustawienia</button></nav>
       </div>`;
     if (customElements.get("ha-menu-button")) {
       this._menu = document.createElement("ha-menu-button");
@@ -470,18 +653,39 @@ class SihPanelEditor extends HTMLElement {
     $("pokaz").addEventListener("click", () => this._pokazNaPanelu());
     $("cofnij").addEventListener("click", () => this._cofnij());
     $("ponow").addEventListener("click", () => this._ponow());
+    r.querySelectorAll(".karty button").forEach((b) => b.addEventListener("click", () => this._pokazKarte(b.dataset.karta)));
+    this._pokazKarte("prawa");
     this._podpnijScene();
-    this.shadowRoot.addEventListener("keydown", (e) => this._klawisz(e));
-    // Powiększenie „auto”: ekran wypełnia środkową kolumnę
-    new ResizeObserver(() => { if (this._zoomWybor === "auto" && this._meta) this._rysujScene(); })
-      .observe(r.querySelector(".srodek"));
+    r.addEventListener("keydown", (e) => this._klawisz(e));
+    // Lista encji zamyka się po kliknięciu obok
+    r.addEventListener("pointerdown", (e) => {
+      if (this._wybor && !e.composedPath().some((x) => x === this._wybor || x.dataset?.encja !== undefined)) this._zamknijWybor();
+    });
+    // „Dopasuj”: cały ekran mieści się w środkowej kolumnie
+    new ResizeObserver(() => { if (this._zoomWybor === "auto" && this._meta) this._rysujScene(); }).observe($("obszar"));
+    this._wysokosc();
+  }
+
+  // HA nie narzuca panelowi wysokości – bez tego edytor przewijałby się w całości
+  _wysokosc() {
+    const gora = Math.max(0, this.getBoundingClientRect().top);
+    this.style.height = gora < 200 ? `${window.innerHeight - gora}px` : "";
+  }
+
+  // Na telefonie pod ekranem jest jedna kolumna naraz
+  _pokazKarte(k) {
+    const r = this.shadowRoot;
+    r.querySelector(".uklad").dataset.karta = k;
+    r.querySelectorAll(".karty button").forEach((b) => b.classList.toggle("akt", b.dataset.karta === k));
   }
 
   _status(t, blad = false) {
     const s = this.shadowRoot.getElementById("status");
     if (!s) return;
-    s.textContent = t;
+    s.innerHTML = `<span>${esc(t)}</span>`;
+    s.title = t;
     s.classList.toggle("blad", blad);
+    s.classList.toggle("zmiany", !blad && this._dirty);
   }
 
   _ustawDirty(v) {
@@ -495,7 +699,7 @@ class SihPanelEditor extends HTMLElement {
   _rysujWyborPanelu() {
     const box = this.shadowRoot.getElementById("wyborPanelu");
     if (this._panele.length < 2) { box.innerHTML = ""; return; }
-    box.innerHTML = `<select>${this._panele.map((p) => `<option value="${esc(p.entry_id)}">${esc(p.tytul)}</option>`).join("")}</select>`;
+    box.innerHTML = `<select aria-label="Panel">${this._panele.map((p) => `<option value="${esc(p.entry_id)}">${esc(p.tytul)}</option>`).join("")}</select>`;
     box.querySelector("select").addEventListener("change", async (e) => {
       if (this._dirty && !confirm("Porzucić niezapisane zmiany?")) { e.target.value = this._entry; return; }
       await this._wczytaj(e.target.value);
@@ -504,144 +708,135 @@ class SihPanelEditor extends HTMLElement {
 
   _rysujWszystko() {
     this._rysujLewa();
-    this._rysujZakladki();
-    this._rysujNarzedzia();
+    this._rysujStrony();
+    this._rysujDol();
     this._rysujScene();
-    this._rysujUstawienia();
     this._rysujPrawa();
     this._podglad(true);
   }
 
-  // ── Lewa kolumna: elementy i encje ───────────────────────────────────────
+  // ── Lewa kolumna: elementy do dodania ────────────────────────────────────
   _rysujLewa() {
     const lewa = this.shadowRoot.getElementById("lewa");
     const wbud = this._strona?.typ === "wbudowana";
-    lewa.innerHTML = `
-      <h2>Elementy</h2>
-      ${wbud ? `<div class="info">Ta strona jest wbudowana – nie ma elementów do edycji.</div>` : ""}
-      <div class="paleta">${Object.entries(TYPY).map(([t, [n, ik]]) =>
-        `<div class="kafelek" draggable="true" data-typ="${t}" title="Przeciągnij na ekran albo kliknij"><ha-icon icon="${ik}"></ha-icon>${esc(n)}</div>`).join("")}</div>
-      <h2>Encje</h2>
-      <input type="search" id="szukaj" placeholder="Szukaj encji…" value="${esc(this._szukaj)}">
-      <select id="obszar" style="margin-top:6px">${[["", "Wszystkie obszary"], ...this._obszary()].map(([k, n]) =>
-        `<option value="${esc(k)}" ${k === this._obszar ? "selected" : ""}>${esc(n)}</option>`).join("")}</select>
-      <div id="masowo"></div>
-      <div class="encje" id="encje"></div>`;
+    lewa.innerHTML = (wbud ? `<p class="info">Ta strona jest wbudowana i nie ma elementów do edycji.</p>` : "")
+      + GRUPY.map(([grupa, typy]) => `<h2>${grupa}</h2><div class="paleta">${typy.map((t) =>
+        `<button class="kafelek" draggable="${!wbud}" ${wbud ? "disabled" : ""} data-typ="${t}" title="Przeciągnij na ekran albo kliknij">${ik(TYPY[t][1])}${esc(TYPY[t][0])}</button>`).join("")}</div>`).join("");
     lewa.querySelectorAll(".kafelek").forEach((k) => {
       k.addEventListener("dragstart", (e) => e.dataTransfer.setData("text/plain", JSON.stringify({ typ: k.dataset.typ })));
       k.addEventListener("click", () => this._dodaj({ typ: k.dataset.typ }));
     });
-    lewa.querySelector("#szukaj").addEventListener("input", (e) => { this._szukaj = e.target.value; this._rysujEncje(); });
-    lewa.querySelector("#obszar").addEventListener("change", (e) => { this._obszar = e.target.value; this._rysujEncje(); });
-    this._rysujEncje();
   }
 
-  _obszary() {
-    return Object.values(this._hass.areas || {})
-      .map((a) => [a.area_id, a.name]).sort((a, b) => a[1].localeCompare(b[1], "pl"));
-  }
-
+  // ── Encje: lista z nazwą, pokojem i stanem ───────────────────────────────
   _obszarEncji(id) {
     const wpis = this._hass.entities?.[id];
-    if (!wpis) return null;
-    return wpis.area_id || this._hass.devices?.[wpis.device_id]?.area_id || null;
+    const obszar = wpis && (wpis.area_id || this._hass.devices?.[wpis.device_id]?.area_id);
+    return this._hass.areas?.[obszar]?.name || "";
   }
 
-  _rysujMasowo() {
-    const box = this.shadowRoot.getElementById("masowo");
-    if (!box) return;
-    const n = this._wybrane.size, m = this._masowo;
-    if (!n) { box.innerHTML = `<div class="pomoc">Zaznacz kilka encji, żeby dodać je naraz jako kafelki.</div>`; return; }
-    const opc = (lista, v) => lista.map(([k, t]) => `<option value="${k}" ${String(k) === String(v) ? "selected" : ""}>${t}</option>`).join("");
-    box.innerHTML = `<div class="masowo">
-      <b>Zaznaczone: ${n}</b>
-      <label>Styl <select data-m="styl">${opc([["kafel", "kafel"], ["wiersz", "wiersz"], ["wykres", "wykres"], ["wartosc", "sama wartość"]], m.styl)}</select></label>
-      <label>Kolumny <select data-m="kolumny">${opc([[1, "1"], [2, "2"], [3, "3"], [4, "4"]], m.kolumny)}</select></label>
-      <label>Tło <select data-m="tlo">${opc([["ramka", "ramka"], ["czarne", "czarne"], ["brak", "brak"]], m.tlo)}</select></label>
-      <div class="przyciski"><button id="dodajMasowo" class="glowny">Dodaj jako kafelki</button><button id="odznacz">Odznacz</button></div></div>`;
-    box.querySelectorAll("select[data-m]").forEach((s) => s.addEventListener("change", () => {
-      m[s.dataset.m] = s.dataset.m === "kolumny" ? Number(s.value) : s.value;
-    }));
-    box.querySelector("#dodajMasowo").addEventListener("click", () => this._dodajKafelki());
-    box.querySelector("#odznacz").addEventListener("click", () => { this._wybrane.clear(); this._rysujEncje(); });
+  _stanEncji(st) {
+    try {
+      if (this._hass.formatEntityState) return this._hass.formatEntityState(st);
+    } catch (_e) { /* starszy HA – stan surowy */ }
+    return `${st.state} ${st.attributes.unit_of_measurement || ""}`.trim();
   }
 
-  // Zaznaczone encje jako siatka kafelków pod istniejącymi elementami (jak karta w dashboardzie)
-  _dodajKafelki() {
-    const s = this._strona;
-    if (!s || s.typ === "wbudowana" || !this._wybrane.size) return;
-    const [W, H] = this._meta.rozmiar;
-    const m = this._masowo, kol = m.kolumny, odst = 6, marg = 6;
-    // Dolna stopka (linia i kropki stron) zostaje na dole
-    const stopka = s.elementy.filter((e) => (e.typ === "kropki" || (e.typ === "linia" && e.w > e.h)) && e.y > H * 0.75);
-    const dol = stopka.length ? Math.min(...stopka.map((e) => e.y)) - odst : H - marg;
-    const reszta = s.elementy.filter((e) => !stopka.includes(e));
-    const gora = reszta.length ? Math.max(...reszta.map((e) => e.y + e.h)) + odst : marg;
-    const encje = [...this._wybrane];
-    const wierszy = Math.ceil(encje.length / kol);
-    const wysMin = { kafel: 44, wiersz: 22, wykres: 70, wartosc: 24 }[m.styl];
-    const wysMax = { kafel: 70, wiersz: 30, wykres: 120, wartosc: 40 }[m.styl];
-    let h = Math.floor((dol - gora - odst * (wierszy - 1)) / wierszy);
-    h = Math.max(wysMin, Math.min(wysMax, h));
-    const w = Math.floor((W - 2 * marg - odst * (kol - 1)) / kol);
-    const nowe = encje.map((id, i) => {
-      const dom = id.split(".")[0];
-      const typ = dom === "weather" ? "pogoda" : dom === "todo" ? "zadania" : dom === "calendar" ? "kalendarz" : "encja";
-      const el = { id: losoweId("e"), typ, ...klon(this._meta.domyslne[typ]), encja: id,
-        x: marg + (i % kol) * (w + odst), y: gora + Math.floor(i / kol) * (h + odst), w, h };
-      if (typ !== "encja") el.tlo = m.tlo;
-      if (typ === "encja") {
-        Object.assign(el, { styl: m.styl, tlo: m.tlo, promien: 8 });
-        if (m.styl === "kafel") el.rozmiar = h >= 60 ? 28 : 21;
-        if (m.styl === "wykres") el.rozmiar = 16;
-      }
-      return el;
-    });
-    this._zmiana(() => { s.elementy.push(...nowe); this._sel = nowe[0].id; });
-    this._wybrane.clear();
-    this._rysujEncje();
-    if (gora + wierszy * (h + odst) > dol + odst) this._status("Kafelki nie mieszczą się w całości – zmniejsz je albo przenieś na nową stronę", true);
+  _ikonaEncji(id) {
+    return this._hass.states[id]?.attributes.icon || "mdi:" + (IKONY_DOMEN[id.split(".")[0]] || "eye-outline");
   }
 
-  _listaEncji(domena) {
-    return Object.values(this._hass.states)
-      .filter((s) => !domena || s.entity_id.startsWith(domena + "."))
-      .map((s) => ({ id: s.entity_id, nazwa: s.attributes.friendly_name || s.entity_id }))
+  _przyciskEncji(id, dom, puste, atrybuty) {
+    const st = this._hass.states[id];
+    return `<button type="button" class="encja" data-encja data-dom="${esc(dom || "")}" data-puste="${esc(puste)}" ${atrybuty}>
+      ${id ? ik(this._ikonaEncji(id)) : ik("magnify")}
+      <div>${id ? `${esc(st?.attributes.friendly_name || id)}<small class="${st ? "" : "blad"}">${st ? esc(`${this._stanEncji(st)} · ${id}`) : "nie ma takiej encji"}</small>` : `<span class="pusta">${esc(puste)}</span>`}</div>
+      ${ik("chevron-down")}</button>`;
+  }
+
+  _zamknijWybor() {
+    this._wybor?.remove();
+    this._wybor = null;
+  }
+
+  // Lista encji przy przycisku; wybrana trafia do gotowe(id), "" = bez encji
+  _wybierzEncje(przycisk, wybrana, gotowe) {
+    this._zamknijWybor();
+    const { dom, puste } = przycisk.dataset;
+    const wszystkie = Object.values(this._hass.states).filter((s) => !dom || s.entity_id.startsWith(dom + "."))
+      .map((s) => ({ id: s.entity_id, nazwa: String(s.attributes.friendly_name || s.entity_id), obszar: this._obszarEncji(s.entity_id) }))
       .sort((a, b) => a.nazwa.localeCompare(b.nazwa, "pl"));
-  }
-
-  _rysujEncje() {
-    const box = this.shadowRoot.getElementById("encje");
-    if (!box) return;
-    const f = this._szukaj.trim().toLowerCase();
-    const lista = this._listaEncji().filter((e) => (!f || e.id.toLowerCase().includes(f) || e.nazwa.toLowerCase().includes(f))
-      && (!this._obszar || this._obszarEncji(e.id) === this._obszar));
-    box.innerHTML = lista.slice(0, 150).map((e) =>
-      `<div class="poz" draggable="true" data-encja="${esc(e.id)}" title="Przeciągnij na ekran albo kliknij"><input type="checkbox" class="wyb" data-encja="${esc(e.id)}" ${this._wybrane.has(e.id) ? "checked" : ""}><span>${esc(e.nazwa)}<small>${esc(e.id)}</small></span></div>`).join("")
-      + (lista.length > 150 ? `<div class="info">… i ${lista.length - 150} więcej – zawęź wyszukiwanie</div>` : "");
-    box.querySelectorAll(".poz").forEach((p) => {
-      p.addEventListener("dragstart", (e) => e.dataTransfer.setData("text/plain", JSON.stringify({ encja: p.dataset.encja })));
-      p.addEventListener("click", (e) => { if (!e.target.classList.contains("wyb")) this._dodaj({ encja: p.dataset.encja }); });
+    const okno = document.createElement("div");
+    okno.className = "wybor";
+    okno.innerHTML = `<label class="szukaj">${ik("magnify")}<input type="text" placeholder="Szukaj po nazwie, pokoju lub ID" autocomplete="off" spellcheck="false"></label><div class="lista"></div>`;
+    this.shadowRoot.appendChild(okno);
+    this._wybor = okno;
+    const lista = okno.querySelector(".lista"), inp = okno.querySelector("input");
+    let kursor = 0;
+    const przesun = (i) => {
+      const poz = lista.querySelectorAll("button");
+      if (!poz.length) return;
+      kursor = Math.min(Math.max(i, 0), poz.length - 1);
+      poz.forEach((b, n) => b.classList.toggle("kursor", n === kursor));
+      poz[kursor].scrollIntoView({ block: "nearest" });
+    };
+    const rysuj = () => {
+      const slowa = inp.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+      const pasuje = wszystkie.filter((e) => { const t = `${e.nazwa} ${e.obszar} ${e.id}`.toLowerCase(); return slowa.every((s) => t.includes(s)); });
+      const poz = (id, ikona, nazwa, opis, stan) => `<button type="button" data-id="${esc(id)}" class="${id === wybrana ? "wybrana" : ""}">${ik(ikona)}<div><span class="n">${esc(nazwa)}</span>${opis ? `<small title="${esc(opis)}">${esc(opis)}</small>` : ""}</div><span class="st">${esc(stan)}</span></button>`;
+      lista.innerHTML = (slowa.length ? "" : poz("", "close", puste, "", ""))
+        + pasuje.slice(0, 100).map((e) => poz(e.id, this._ikonaEncji(e.id), e.nazwa, [e.obszar, e.id].filter(Boolean).join(" · "), this._stanEncji(this._hass.states[e.id]))).join("")
+        + (pasuje.length > 100 ? `<p>Jest jeszcze ${pasuje.length - 100}. Wpisz więcej, żeby zawęzić listę.</p>` : "")
+        + (pasuje.length ? "" : `<p>Nie ma takiej encji. Sprawdź pisownię albo szukaj po pokoju.</p>`);
+      const i = slowa.length ? 0 : Math.max(0, [...lista.querySelectorAll("button")].findIndex((b) => b.dataset.id === wybrana));
+      przesun(i);
+    };
+    const wybierz = (b) => { this._zamknijWybor(); if (b.dataset.id !== wybrana) gotowe(b.dataset.id); };
+    lista.addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) wybierz(b); });
+    lista.addEventListener("pointermove", (e) => {
+      const b = e.target.closest("button");
+      if (b && !b.classList.contains("kursor")) { lista.querySelector(".kursor")?.classList.remove("kursor"); b.classList.add("kursor"); kursor = [...lista.querySelectorAll("button")].indexOf(b); }
     });
-    box.querySelectorAll("input.wyb").forEach((c) => c.addEventListener("change", () => {
-      if (c.checked) this._wybrane.add(c.dataset.encja); else this._wybrane.delete(c.dataset.encja);
-      this._rysujMasowo();
-    }));
-    this._rysujMasowo();
+    inp.addEventListener("input", rysuj);
+    okno.addEventListener("keydown", (e) => {
+      e.stopPropagation();   // strzałki i Delete nie ruszają elementu na ekranie
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); przesun(kursor + (e.key === "ArrowDown" ? 1 : -1)); }
+      else if (e.key === "Enter") { e.preventDefault(); const b = lista.querySelector(".kursor"); if (b) wybierz(b); }
+      else if (e.key === "Escape" || e.key === "Tab") { this._zamknijWybor(); przycisk.focus(); }
+    });
+    rysuj();
+    // Pod przyciskiem, a gdy brak miejsca – nad nim albo przy dolnej krawędzi
+    const h = this.getBoundingClientRect(), p = przycisk.getBoundingClientRect(), wys = okno.offsetHeight, szer = okno.offsetWidth;
+    const pod = p.bottom - h.top + 6, nad = p.top - h.top - wys - 6;
+    okno.style.left = `${Math.max(12, Math.min(h.width - szer - 12, p.right - h.left - szer))}px`;
+    okno.style.top = `${pod + wys <= h.height - 12 ? pod : nad >= 12 ? nad : Math.max(12, h.height - wys - 12)}px`;
+    inp.focus();
   }
 
-  // ── Zakładki stron i narzędzia strony ────────────────────────────────────
-  _rysujZakladki() {
-    const box = this.shadowRoot.getElementById("zakladki");
+  // ── Strony: miniatury nad ekranem ────────────────────────────────────────
+  _rysujStrony() {
+    const box = this.shadowRoot.getElementById("strony");
+    const przewin = box.scrollLeft;
     const opcje = [["pusta", "Pusta strona"], ["pulpit", "Szablon: pulpit"],
       ...this._meta.wbudowane.map((w) => [w.klucz, "Wbudowana: " + w.nazwa])];
-    box.innerHTML = this._strony.map((s, i) =>
-      `<button data-i="${i}" class="${i === this._i ? "akt" : ""} ${s.aktywna === false ? "wyl" : ""} ${s.id === this._naPanelu ? "naPanelu" : ""}"
-        title="${s.aktywna === false ? "Wyłączona – przycisk ją pomija" : ""}${s.id === this._naPanelu ? " Teraz na panelu" : ""}${s.domyslna ? " Strona domyślna" : ""}">${s.domyslna ? "⌂ " : ""}${esc(s.nazwa)}</button>`).join("")
-      + `<select id="nowa" title="Dodaj stronę"><option value="">+ Dodaj stronę…</option>${opcje.map(([v, n]) => `<option value="${v}">${esc(n)}</option>`).join("")}</select>`;
-    box.querySelectorAll("button[data-i]").forEach((b) => b.addEventListener("click", () => {
-      this._i = Number(b.dataset.i); this._sel = null; this._rysujWszystko();
-    }));
+    box.innerHTML = this._strony.map((s, i) => {
+      const opis = [s.nazwa, s.id === this._naPanelu && "teraz na panelu", s.domyslna && "strona domyślna", s.aktywna === false && "wyłączona, przycisk ją pomija"].filter(Boolean).join(", ");
+      return `<button class="str ${i === this._i ? "akt" : ""} ${s.aktywna === false ? "wyl" : ""}" data-i="${i}" draggable="true" title="${esc(opis)}" ${i === this._i ? 'aria-current="page"' : ""}>
+        <div class="min"><img data-min="${esc(s.id)}" alt="" draggable="false" src="${this._min.get(s.id)?.src || PUSTY_OBRAZ}"></div>
+        <div class="nz">${s.id === this._naPanelu ? '<span class="teraz"></span>' : ""}${s.domyslna ? ik("home") : ""}${s.aktywna === false ? ik("eye-off-outline") : ""}<span class="n">${esc(s.nazwa)}</span></div></button>`;
+    }).join("") + `<div class="str nowa"><div class="min">${ik("plus")}</div><div class="nz">Dodaj stronę</div>
+      <select id="nowa" aria-label="Dodaj stronę" title="Dodaj stronę"><option value="">Dodaj stronę…</option>${opcje.map(([v, n]) => `<option value="${esc(v)}">${esc(n)}</option>`).join("")}</select></div>`;
+    box.scrollLeft = przewin;
+    box.querySelector(".akt")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    box.querySelectorAll("[data-i]").forEach((b) => {
+      const i = Number(b.dataset.i);
+      b.addEventListener("click", () => { this._i = i; this._sel = null; this._rysujWszystko(); });
+      b.addEventListener("dragstart", (e) => { this._ciagStr = i; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData(TYP_STRONY, String(i)); });
+      b.addEventListener("dragend", () => { this._ciagStr = null; });
+      b.addEventListener("dragover", (e) => { if (this._ciagStr != null && this._ciagStr !== i) { e.preventDefault(); b.classList.add("cel"); } });
+      b.addEventListener("dragleave", () => b.classList.remove("cel"));
+      b.addEventListener("drop", (e) => { e.preventDefault(); if (this._ciagStr != null) this._przesunStrone(this._ciagStr, i); });
+    });
     box.querySelector("#nowa").addEventListener("change", async (e) => {
       const szablon = e.target.value;
       e.target.value = "";
@@ -651,87 +846,112 @@ class SihPanelEditor extends HTMLElement {
         this._zmiana(() => { this._strony.push(strona); this._i = this._strony.length - 1; this._sel = null; }, true);
       } catch (err) { this._status(this._blad(err), true); }
     });
+    this._odswiezMiniatury();
   }
 
-  _rysujNarzedzia() {
-    const box = this.shadowRoot.getElementById("narzedzia");
+  _ustawMiniature(id, klucz, png) {
+    const src = "data:image/png;base64," + png;
+    this._min.set(id, { klucz, src });
+    this.shadowRoot.querySelectorAll("[data-min]").forEach((m) => { if (m.dataset.min === id) m.src = src; });
+  }
+
+  // Miniatury pozostałych stron, po kolei; bieżącą daje główny podgląd
+  async _odswiezMiniatury() {
+    const nr = this._nrMin = (this._nrMin || 0) + 1;
+    for (const s of [...this._strony]) {
+      const klucz = JSON.stringify(s);
+      if (s === this._strona || this._min.get(s.id)?.klucz === klucz) continue;
+      try {
+        const { png } = await this._ws({ type: "sih_panel/podglad", entry_id: this._entry, strona: s, pozycja: this._pozycja(s) });
+        if (nr !== this._nrMin) return;
+        this._ustawMiniature(s.id, klucz, png);
+      } catch (_e) {
+        if (nr !== this._nrMin) return;   // bez miniatury strona dalej działa
+      }
+    }
+  }
+
+  _duplikujStrone() {
     const s = this._strona;
-    if (!s) { box.innerHTML = ""; return; }
-    box.innerHTML = `
-      <input type="text" id="nazwa" value="${esc(s.nazwa)}" maxlength="60" title="Nazwa strony">
-      <label title="Wyłączona strona nie pojawia się przy przełączaniu przyciskiem"><input type="checkbox" id="aktywna" ${s.aktywna !== false ? "checked" : ""}>przełączana przyciskiem</label>
-      <label title="Przytrzymanie przycisku wraca na tę stronę (bez zaznaczenia – na pierwszą)"><input type="checkbox" id="domyslna" ${s.domyslna ? "checked" : ""}>strona domyślna</label>
-      ${s.domyslna ? `<label title="Bez dotknięcia przycisku przez ten czas panel sam wraca na stronę domyślną">wracaj na nią
-        <select id="powrot">${POWROT.map(([k, n]) => `<option value="${k}" ${k === (s.powrot_min || 0) ? "selected" : ""}>${n}</option>`).join("")}</select></label>` : ""}
-      <button id="wlewo" title="Przesuń wcześniej" ${this._i === 0 ? "disabled" : ""}>◀</button>
-      <button id="wprawo" title="Przesuń dalej" ${this._i === this._strony.length - 1 ? "disabled" : ""}>▶</button>
-      <button id="duplikuj">Duplikuj stronę</button>
-      <button id="usun" ${this._strony.length < 2 ? "disabled" : ""}>Usuń stronę</button>`;
-    const $ = (id) => box.querySelector("#" + id);
-    $("nazwa").addEventListener("change", (e) => this._zmiana(() => { s.nazwa = e.target.value.trim() || "Strona"; }, true));
-    $("aktywna").addEventListener("change", (e) => this._zmiana(() => { s.aktywna = e.target.checked; }, true));
-    $("domyslna").addEventListener("change", (e) => this._zmiana(() => {
-      this._strony.forEach((x) => { x.domyslna = false; });
-      s.domyslna = e.target.checked;
-    }, true));
-    $("powrot")?.addEventListener("change", (e) => this._zmiana(() => { s.powrot_min = Number(e.target.value); }, true));
-    $("wlewo").addEventListener("click", () => this._przesunStrone(-1));
-    $("wprawo").addEventListener("click", () => this._przesunStrone(1));
-    $("duplikuj").addEventListener("click", () => this._zmiana(() => {
+    this._zmiana(() => {
       const kopia = klon(s);
       kopia.id = losoweId("s");
       kopia.nazwa = (s.nazwa + " (kopia)").slice(0, 60);
-      kopia.elementy.forEach((el) => { el.id = losoweId("e"); });
+      (kopia.elementy || []).forEach((el) => { el.id = losoweId("e"); });
+      delete kopia.domyslna;   // domyślna może być tylko jedna
       this._strony.splice(this._i + 1, 0, kopia);
       this._i += 1; this._sel = null;
-    }, true));
-    $("usun").addEventListener("click", () => {
-      if (!confirm(`Usunąć stronę „${s.nazwa}”?`)) return;
-      this._zmiana(() => { this._strony.splice(this._i, 1); this._i = Math.max(0, this._i - 1); this._sel = null; }, true);
-    });
-  }
-
-  _przesunStrone(o) {
-    const j = this._i + o;
-    if (j < 0 || j >= this._strony.length) return;
-    this._zmiana(() => {
-      const [s] = this._strony.splice(this._i, 1);
-      this._strony.splice(j, 0, s);
-      this._i = j;
     }, true);
   }
 
-  _rysujUstawienia() {
-    const box = this.shadowRoot.getElementById("ustawienia");
+  _usunStrone() {
+    if (this._strony.length < 2 || !confirm(`Usunąć stronę „${this._strona.nazwa}”?`)) return;
+    this._zmiana(() => { this._strony.splice(this._i, 1); this._i = Math.max(0, this._i - 1); this._sel = null; }, true);
+  }
+
+  _przesunStrone(z, na) {
+    if (z === na || na < 0 || na >= this._strony.length) return;
+    this._zmiana(() => {
+      const biezaca = this._strona;
+      const [s] = this._strony.splice(z, 1);
+      this._strony.splice(na, 0, s);
+      this._i = this._strony.indexOf(biezaca);
+    }, true);
+  }
+
+  // ── Pasek pod ekranem: ramki, siatka, powiększenie ───────────────────────
+  _rysujDol() {
+    const box = this.shadowRoot.getElementById("dol");
     box.innerHTML = `
-      <label>Siatka <select id="krok">${[1, 2, 4, 8].map((k) => `<option value="${k}" ${k === this._krok ? "selected" : ""}>${k} px</option>`).join("")}</select></label>
-      <label>Powiększenie <select id="zoom">${["auto", 1, 1.5, 2, 3].map((z) => `<option value="${z}" ${String(z) === String(this._zoomWybor) ? "selected" : ""}>${z === "auto" ? "dopasuj" : z + "×"}</option>`).join("")}</select></label>
-      <label><input type="checkbox" id="ramki" ${this._ramki ? "checked" : ""}> ramki elementów</label>
-      <span>Ekran ${this._meta.rozmiar[0]}×${this._meta.rozmiar[1]} px, <span id="tryb">1 bit</span></span>`;
-    box.querySelector("#krok").addEventListener("change", (e) => { this._krok = Number(e.target.value); });
-    box.querySelector("#zoom").addEventListener("change", (e) => { this._zoomWybor = e.target.value; this._rysujScene(); });
-    box.querySelector("#ramki").addEventListener("change", (e) => { this._ramki = e.target.checked; this._rysujScene(); });
+      <button class="prz" id="ramki" title="Ramki elementów">${ik("vector-square")}<span>Ramki</span></button>
+      <button class="prz" id="siatka" title="Pokaż siatkę">${ik("grid")}<span>Siatka</span></button>
+      <select id="krok" title="Co ile pikseli przeskakuje przeciągany element" aria-label="Krok siatki">${[1, 2, 4, 8].map((k) => `<option value="${k}" ${k === this._krok ? "selected" : ""}>${k} px</option>`).join("")}</select>
+      <span class="odstep"></span>
+      <span class="ekran">${this._meta.rozmiar[0]} × ${this._meta.rozmiar[1]}, <span id="tryb"></span></span>
+      <button class="ib" id="mniej" title="Pomniejsz" aria-label="Pomniejsz">${ik("magnify-minus-outline")}</button>
+      <span id="skala"></span>
+      <button class="ib" id="wiecej" title="Powiększ" aria-label="Powiększ">${ik("magnify-plus-outline")}</button>
+      <button class="prz" id="dopasuj" title="Cały ekran bez przewijania">${ik("fit-to-screen-outline")}<span>Dopasuj</span></button>`;
+    const $ = (id) => box.querySelector("#" + id);
+    const skala = (o) => { this._zoomWybor = Math.min(4, Math.max(0.5, Math.round((this._zoom + o) * 4) / 4)); this._rysujScene(); };
+    $("ramki").addEventListener("click", () => { this._ramki = !this._ramki; this._rysujScene(); });
+    $("siatka").addEventListener("click", () => { this._siatka = !this._siatka; this._rysujScene(); });
+    $("krok").addEventListener("change", (e) => { this._krok = Number(e.target.value); this._rysujScene(); });
+    $("mniej").addEventListener("click", () => skala(-0.25));
+    $("wiecej").addEventListener("click", () => skala(0.25));
+    $("dopasuj").addEventListener("click", () => { this._zoomWybor = "auto"; this._rysujScene(); });
   }
 
   // ── Scena: ramki elementów nad podglądem ─────────────────────────────────
   _rysujScene() {
-    const tryb = this.shadowRoot.getElementById("tryb");
-    if (tryb) tryb.textContent = this._strona?.elementy?.some((e) => e.typ === "zdjecie") ? "4 odcienie (strona ze zdjęciem)" : "1 bit";
+    const r = this.shadowRoot, $ = (id) => r.getElementById(id);
     const [W, H] = this._meta.rozmiar;
+    const waski = this.clientWidth <= 860;
     if (this._zoomWybor === "auto") {
-      const dostepne = this.shadowRoot.querySelector(".srodek").clientWidth - 34;
-      this._zoom = Math.min(3, Math.max(1, Math.floor((dostepne / W) * 4) / 4));
+      const o = $("obszar"), margines = waski ? 30 : 54;
+      const pasuje = waski ? (o.clientWidth - margines) / W : Math.min((o.clientWidth - margines) / W, (o.clientHeight - margines) / H);
+      // Na komputerze skok co 0,25 – piksele e-papieru zostają równe
+      this._zoom = Math.min(4, Math.max(0.5, waski ? pasuje : Math.floor(pasuje * 4) / 4));
     } else {
-      this._zoom = Number(this._zoomWybor);
+      this._zoom = this._zoomWybor;
     }
-    const scena = this.shadowRoot.getElementById("scena");
+    $("tryb").textContent = this._strona?.elementy?.some((e) => e.typ === "zdjecie") ? "4 odcienie szarości" : "czarno-biały";
+    $("skala").textContent = Math.round(this._zoom * 100) + "%";
+    for (const [id, stan] of [["ramki", this._ramki], ["siatka", this._siatka], ["dopasuj", this._zoomWybor === "auto"]]) {
+      $(id).classList.toggle("akt", stan);
+      $(id).setAttribute("aria-pressed", String(stan));
+    }
+    const scena = $("scena");
     scena.style.width = W * this._zoom + "px";
     scena.style.height = H * this._zoom + "px";
-    const nak = this.shadowRoot.getElementById("nakladka");
+    scena.style.setProperty("--oczko", (this._krok < 4 ? 4 : this._krok) * this._zoom + "px");
+    scena.classList.toggle("siatka", this._siatka);
+    const nak = $("nakladka");
     const s = this._strona;
     if (!s || s.typ === "wbudowana") { nak.innerHTML = ""; return; }
     nak.innerHTML = s.elementy.map((el) => `<div class="el ${el.id === this._sel ? "zazn" : ""} ${this._ramki ? "" : "bez-ramek"}" data-id="${el.id}"
-        title="${esc(TYPY[el.typ]?.[0] || el.typ)}${el.encja ? ": " + esc(el.encja) : ""}">${el.id === this._sel ? '<div class="uchwyt"></div>' : ""}</div>`).join("");
+        title="${esc(TYPY[el.typ]?.[0] || el.typ)}${el.encja ? ": " + esc(this._hass.states[el.encja]?.attributes.friendly_name || el.encja) : ""}">${el.id === this._sel ? '<div class="uchwyt"></div>' : ""}</div>`).join("")
+      || `<div class="pusto">Pusta strona.<br>Przeciągnij tu element albo kliknij go na liście.</div>`;
     s.elementy.forEach((el) => this._ustawRamke(el));
   }
 
@@ -753,7 +973,7 @@ class SihPanelEditor extends HTMLElement {
     const nak = r.getElementById("nakladka");
 
     scena.addEventListener("dragover", (e) => {
-      if (this._strona?.typ === "wbudowana") return;
+      if (this._strona?.typ === "wbudowana" || e.dataTransfer.types.includes(TYP_STRONY)) return;
       e.preventDefault(); e.dataTransfer.dropEffect = "copy"; scena.classList.add("upuszczanie");
     });
     scena.addEventListener("dragleave", () => scena.classList.remove("upuszczanie"));
@@ -773,6 +993,7 @@ class SihPanelEditor extends HTMLElement {
       const el = this._strona.elementy.find((x) => x.id === ramka.dataset.id);
       if (!el) return;
       if (this._sel !== el.id) { this._sel = el.id; this._rysujScene(); this._rysujPrawa(); }
+      this._pokazKarte("prawa");
       this._ciag = {
         tryb: e.target.classList.contains("uchwyt") ? "rozmiar" : "ruch",
         el, sx: e.clientX, sy: e.clientY, ox: el.x, oy: el.y, ow: el.w, oh: el.h,
@@ -815,13 +1036,7 @@ class SihPanelEditor extends HTMLElement {
   _dodaj(dane, px, py) {
     const s = this._strona;
     if (!s || s.typ === "wbudowana") return;
-    let typ = dane.typ;
-    const pola = {};
-    if (dane.encja) {
-      const dom = dane.encja.split(".")[0];
-      typ = dom === "weather" ? "pogoda" : dom === "todo" ? "zadania" : dom === "calendar" ? "kalendarz" : "encja";
-      pola.encja = dane.encja;
-    }
+    const typ = dane.typ;
     const dom = this._meta.domyslne[typ];
     if (!dom) return;
     const [W, H] = this._meta.rozmiar;
@@ -829,9 +1044,11 @@ class SihPanelEditor extends HTMLElement {
     const w = dom.w, h = dom.h;
     const x = Math.min(Math.max(sn((px ?? W / 2) - w / 2), 0), Math.max(0, W - w));
     const y = Math.min(Math.max(sn((py ?? H / 2) - h / 2), 0), Math.max(0, H - h));
-    const el = { id: losoweId("e"), typ, x, y, ...klon(dom), ...pola };
+    const el = { id: losoweId("e"), typ, x, y, ...klon(dom) };
     el.x = x; el.y = y;
     this._zmiana(() => { s.elementy.push(el); this._sel = el.id; });
+    this._pokazKarte("prawa");
+    if (WYMAGA_ENCJI.includes(typ)) this.shadowRoot.querySelector('#prawa .encja[data-pole="encja"]')?.click();
   }
 
   // ── Zmiany z historią ────────────────────────────────────────────────────
@@ -866,11 +1083,12 @@ class SihPanelEditor extends HTMLElement {
 
   _klawisz(e) {
     const cel = e.composedPath()[0];
-    if (cel && ["INPUT", "SELECT", "TEXTAREA"].includes(cel.tagName)) return;
     const ctrl = e.ctrlKey || e.metaKey;
+    if (ctrl && e.key.toLowerCase() === "s") { e.preventDefault(); this._zapisz(); return; }
+    // W polach działają zwykłe klawisze; przełączniki i przyciski wyboru nie blokują skrótów z Ctrl
+    if (cel && ["INPUT", "SELECT", "TEXTAREA"].includes(cel.tagName) && !(ctrl && ["checkbox", "radio"].includes(cel.type))) return;
     if (ctrl && e.key.toLowerCase() === "z") { e.preventDefault(); e.shiftKey ? this._ponow() : this._cofnij(); return; }
     if (ctrl && e.key.toLowerCase() === "y") { e.preventDefault(); this._ponow(); return; }
-    if (ctrl && e.key.toLowerCase() === "s") { e.preventDefault(); this._zapisz(); return; }
     const el = this._el;
     if (!el) return;
     if (ctrl && e.key.toLowerCase() === "d") { e.preventDefault(); this._duplikuj(); return; }
@@ -902,42 +1120,48 @@ class SihPanelEditor extends HTMLElement {
     });
   }
 
-  // ── Prawa kolumna: właściwości ───────────────────────────────────────────
+  // ── Prawa kolumna: ustawienia strony albo elementu ───────────────────────
+  _sekcja(klucz, tytul, tresc, skrot = "", wymus = false) {
+    if (!tresc) return "";
+    return `<details data-sekcja="${klucz}" ${wymus || this._otwarte[klucz] ? "open" : ""}><summary>${ik("chevron-right")}${tytul}${skrot ? `<em>${esc(skrot)}</em>` : ""}</summary><div class="wnetrze">${tresc}</div></details>`;
+  }
+
   _rysujPrawa() {
     const prawa = this.shadowRoot.getElementById("prawa");
     const s = this._strona, el = this._el;
+    this._zamknijWybor();
     if (!s) { prawa.innerHTML = ""; return; }
-    if (s.typ === "wbudowana") {
-      prawa.innerHTML = this._polaStrony(s) + `<h2>Strona wbudowana</h2><div class="info">„${esc(s.nazwa)}” jest rysowana kodem integracji.
-        Możesz zmienić jej nazwę, kolejność albo ją wyłączyć.</div>`;
-      this._podepnijPolaStrony(prawa, s);
-      return;
-    }
-    if (!el) {
-      prawa.innerHTML = this._polaStrony(s) + `<h2>Jak edytować</h2><div class="info">
-        Przeciągnij element albo encję z lewej kolumny na ekran (albo kliknij, żeby dodać na środku).<br><br>
-        Kliknij element, żeby go zaznaczyć: przesuwasz myszą, rozmiar zmienia niebieski uchwyt w rogu.<br><br>
-        <b>Strzałki</b> – przesunięcie o 1 px (z Shift o 10 px)<br>
-        <b>Delete</b> – usuń · <b>Ctrl+D</b> – duplikuj<br>
-        <b>Ctrl+Z / Ctrl+Y</b> – cofnij / ponów · <b>Ctrl+S</b> – zapisz<br><br>
-        Napisy 12, 16 i 21 px używają ostrej czcionki pikselowej; większe – Nunito.
-        Zmiany trafiają na panel po zapisaniu.</div>`;
-      this._podepnijPolaStrony(prawa, s);
-      return;
-    }
-    const pola = [...(POLA[el.typ] || []), ...POLA_WIDOCZNOSC];
+    // Nowo zaznaczony element zaczyna od góry, ten sam zostaje przewinięty tam, gdzie był
+    const co = el ? el.id : s.id, przewin = this._prawaCo === co ? prawa.scrollTop : 0;
+    this._prawaCo = co;
+    if (el) this._ustawieniaElementu(prawa, el); else this._ustawieniaStrony(prawa, s);
+    prawa.querySelectorAll("details").forEach((d) => d.querySelector("summary").addEventListener("click", () => { this._otwarte[d.dataset.sekcja] = !d.open; }));
+    prawa.scrollTop = przewin;
+  }
+
+  _ustawieniaElementu(prawa, el) {
+    const w = this._wart.bind(this);
+    const widoczne = (lista) => lista.filter(([, , , war]) => !war || war(el, w));
+    const pola = widoczne(POLA[el.typ] || []);
+    const grupa = (nazwa) => this._polaHtml(el, pola.filter(([p]) => sekcjaPola(p) === nazwa));
+    const [nazwa, ikona] = TYPY[el.typ] || [el.typ, "mdi:help"];
+    const encja = el.encja && (this._hass.states[el.encja]?.attributes.friendly_name || el.encja);
+    const war = w(el, "pokaz_gdy") || "zawsze";
     prawa.innerHTML = `
-      <h2>${esc(TYPY[el.typ]?.[0] || el.typ)}</h2>
-      <div class="przyciski">
-        <button data-a="dup">Duplikuj</button><button data-a="gora">Na wierzch</button>
-        <button data-a="dol">Pod spód</button><button data-a="usun">Usuń</button>
-      </div>
-      <div class="siatka4">${["x", "y", "w", "h"].map((p) =>
-        `<label><span>${{ x: "X", y: "Y", w: "Szer.", h: "Wys." }[p]}</span><input type="number" data-poz="${p}" value="${el[p]}"></label>`).join("")}</div>
-      ${pola.filter(([, , , war]) => !war || war(el, this._wart.bind(this)))
-        .map(([pole, rodzaj, etyk]) => this._pole(el, pole, rodzaj, etyk)).join("")}`;
+      <div class="nag"><span class="znak">${ik(ikona)}</span><div><b>${esc(nazwa)}</b><small>${esc(encja || "Ustawienia elementu")}</small></div>
+        <button class="ib" data-a="wroc" title="Wróć do ustawień strony (Esc)" aria-label="Wróć do ustawień strony">${ik("close")}</button></div>
+      <div class="akcje">${[["dup", "Duplikuj (Ctrl+D)", "content-copy"], ["gora", "Na wierzch", "arrange-bring-to-front"], ["dol", "Pod spód", "arrange-send-to-back"], ["usun", "Usuń (Delete)", "delete-outline"]]
+        .map(([a, t, i]) => `<button data-a="${a}" class="${a}" title="${t}" aria-label="${t}">${ik(i)}</button>`).join("")}</div>`
+      + this._sekcja("dane", "Co pokazuje", grupa("dane"))
+      + this._sekcja("wyglad", "Wygląd", grupa("wyglad"))
+      + this._sekcja("wykres", "Wykres", grupa("wykres"))
+      + this._sekcja("widocznosc", "Widoczność", this._polaHtml(el, widoczne(POLA_WIDOCZNOSC)), war === "zawsze" ? "zawsze" : "z warunkiem")
+      + this._sekcja("polozenie", "Położenie i rozmiar", `<div class="siatka4">${["x", "y", "w", "h"].map((p) =>
+        `<label class="pole"><span>${{ x: "X", y: "Y", w: "Szer.", h: "Wys." }[p]}</span><input type="number" data-poz="${p}" value="${el[p]}"></label>`).join("")}</div>`,
+      this._opisPolozenia(el), !pola.length);
     prawa.querySelectorAll("button[data-a]").forEach((b) => b.addEventListener("click", () => {
-      ({ dup: () => this._duplikuj(), gora: () => this._kolejnosc(true), dol: () => this._kolejnosc(false), usun: () => this._usunElement() })[b.dataset.a]();
+      ({ dup: () => this._duplikuj(), gora: () => this._kolejnosc(true), dol: () => this._kolejnosc(false), usun: () => this._usunElement(),
+        wroc: () => { this._sel = null; this._rysujScene(); this._rysujPrawa(); } })[b.dataset.a]();
     }));
     prawa.querySelectorAll("input[data-poz]").forEach((inp) => inp.addEventListener("change", () => {
       const v = Math.round(Number(inp.value));
@@ -959,36 +1183,59 @@ class SihPanelEditor extends HTMLElement {
     if (min && el.zrodlo) this._miniatura(el.zrodlo).then((u) => { if (u) { min.src = u; min.hidden = false; } });
   }
 
-  // ── Ustawienia strony: czas w rotacji i warunek pokazania ───────────────
-  _polaStrony(s) {
+  _ustawieniaStrony(prawa, s) {
     const opc = (lista, v) => lista.map(([k, n]) => `<option value="${esc(k)}" ${String(k) === String(v) ? "selected" : ""}>${esc(n)}</option>`).join("");
-    const domyslny = this._meta.zmiana_co ? `co ${this._meta.zmiana_co} min` : "wyłączona";
-    const war = s.warunek || "zawsze";
-    const kal = war === "kalendarz";
-    const encje = kal ? this._listaEncji("calendar") : this._listaEncji();
-    const st = this._hass.states[s.warunek_encja || ""];
-    return `<h2>Strona „${esc(s.nazwa)}”</h2>
-      <label class="pole"><span>Czas wyświetlania w rotacji</span><select data-sp="czas_min" data-num="1">${opc(CZAS_STRONY.map(([k, n]) =>
-        [k, k ? n : `${n} (encja „Zmiana strony co”: ${domyslny})`]), s.czas_min || 0)}</select></label>
-      <div class="pole"><span>Pokazuj w godzinach (puste = całą dobę)</span>
-        <div class="siatka4" style="grid-template-columns:1fr auto 1fr;align-items:center;margin:0">
-        <input type="time" data-sp="godz_od" value="${esc(s.godz_od || "")}"><span>–</span><input type="time" data-sp="godz_do" value="${esc(s.godz_do || "")}"></div></div>
-      <label class="pole"><span>Pokazuj stronę</span><select data-sp="warunek">${opc(WARUNKI_STRONY, war)}</select></label>
-      ${war === "zawsze" ? "" : `
-      <label class="pole"><span>${kal ? "Kalendarz" : "Encja"}</span><input type="text" list="sp_encje" data-sp="warunek_encja"
-        value="${esc(s.warunek_encja || "")}" placeholder="${kal ? "calendar.…" : "sensor.…"}">
-        <datalist id="sp_encje">${encje.map((e) => `<option value="${esc(e.id)}">${esc(e.nazwa)}</option>`).join("")}</datalist>
-        <div class="pomoc">${st ? esc(st.attributes.friendly_name || "") + (kal ? "" : " · stan: " + esc(st.state)) : s.warunek_encja ? '<span class="blad">nie ma takiej encji</span>' : ""}</div></label>
-      ${kal ? `<label class="pole"><span>Kiedy</span><select data-sp="warunek_dzien">${opc(DZIEN_WARUNKU, s.warunek_dzien || "jutro")}</select></label>` : ""}
-      <label class="pole"><span>${kal ? "Tytuł zawiera (opcjonalnie, np. plastik, papier)" : "Stan albo liczba (kilka stanów po przecinku)"}</span>
-        <input type="text" data-sp="warunek_wartosc" value="${esc(s.warunek_wartosc || "")}"></label>`}
-      <label class="pole bool"><input type="checkbox" data-sp="pomin_puste" ${s.pomin_puste ? "checked" : ""}><span>Pomiń stronę, gdy wszystkie elementy z warunkiem widoczności są ukryte</span></label>
-      <label class="pole bool"><input type="checkbox" data-sp="od_razu" ${s.od_razu ? "checked" : ""}><span>Gdy strona się pojawi, pokaż ją od razu (raz)</span></label>
-      <div class="pomoc" style="margin-bottom:12px">Strona bez spełnionego warunku jest pomijana w rotacji i przy dotknięciu przycisku.</div>`;
-  }
-
-  _podepnijPolaStrony(box, s) {
-    box.querySelectorAll("[data-sp]").forEach((inp) => inp.addEventListener("change", () => {
+    const domyslny = this._meta.zmiana_co ? `co ${this._meta.zmiana_co} min` : "bez rotacji";
+    const war = s.warunek || "zawsze", kal = war === "kalendarz", wbud = s.typ === "wbudowana";
+    const przelacznik = (atr, wl, nazwa, opis) => `<label class="pole bool"><input type="checkbox" ${atr} ${wl ? "checked" : ""}><span>${nazwa}${opis ? `<small>${opis}</small>` : ""}</span></label>`;
+    const kiedy = [war !== "zawsze" && "z warunkiem", (s.godz_od || s.godz_do) && `${s.godz_od || "0:00"}–${s.godz_do || "24:00"}`, s.czas_min && `${s.czas_min} min`].filter(Boolean).join(", ") || "zawsze";
+    prawa.innerHTML = `
+      <div class="nag"><span class="znak">${ik("dock-window")}</span><div><b>${esc(s.nazwa)}</b><small>${wbud ? "Strona wbudowana, rysuje ją integracja" : "Ustawienia strony"}</small></div></div>`
+      + this._sekcja("strona", "Strona", `
+        <label class="pole"><span>Nazwa</span><input type="text" id="nazwa" value="${esc(s.nazwa)}" maxlength="60"></label>
+        ${przelacznik('id="aktywna"', s.aktywna !== false, "Przełączana przyciskiem", "wyłączona strona jest pomijana")}
+        ${przelacznik('id="domyslna"', s.domyslna, "Strona domyślna", "wraca na nią przytrzymanie przycisku")}
+        ${s.domyslna ? `<label class="pole"><span>Wracaj na nią bez dotykania przycisku</span><select id="powrot">${opc(POWROT, s.powrot_min || 0)}</select></label>` : ""}`)
+      + this._sekcja("kiedy", "Kiedy pokazywać", `
+        <label class="pole"><span>Czas w rotacji</span><select data-sp="czas_min" data-num="1">${opc(CZAS_STRONY.map(([k, n]) =>
+          [k, k ? n : `${n}: ${domyslny}`]), s.czas_min || 0)}</select>
+          <div class="pomoc">Domyślny czas ustawia encja „Zmiana strony co”.</div></label>
+        <div class="pole"><span>Godziny (puste = całą dobę)</span><div class="siatka4" style="grid-template-columns:1fr 1fr">
+          <input type="time" data-sp="godz_od" value="${esc(s.godz_od || "")}" aria-label="Od"><input type="time" data-sp="godz_do" value="${esc(s.godz_do || "")}" aria-label="Do"></div></div>
+        <label class="pole"><span>Warunek</span><select data-sp="warunek">${opc(WARUNKI_STRONY, war)}</select></label>
+        ${war === "zawsze" ? "" : `
+        <div class="pole"><span>${kal ? "Kalendarz" : "Encja"}</span>${this._przyciskEncji(s.warunek_encja || "", kal ? "calendar" : "", kal ? "Wybierz kalendarz" : "Wybierz encję", 'id="warunek_encja"')}</div>
+        ${kal ? `<label class="pole"><span>Kiedy</span><select data-sp="warunek_dzien">${opc(DZIEN_WARUNKU, s.warunek_dzien || "jutro")}</select></label>` : ""}
+        <label class="pole"><span>${kal ? "Tytuł zawiera" : "Stan albo liczba"}</span><input type="text" data-sp="warunek_wartosc" value="${esc(s.warunek_wartosc || "")}"
+          placeholder="${kal ? "opcjonalnie, np. plastik, papier" : "kilka stanów po przecinku"}"></label>`}
+        ${przelacznik('data-sp="pomin_puste"', s.pomin_puste, "Pomiń, gdy nie ma co pokazać", "wszystkie elementy z warunkiem widoczności są ukryte")}
+        ${przelacznik('data-sp="od_razu"', s.od_razu, "Pokaż od razu, gdy się pojawi", "raz, bez czekania na rotację")}
+        <div class="pomoc">Strona bez spełnionego warunku jest pomijana w rotacji i przy dotknięciu przycisku.</div>`, kiedy)
+      + this._sekcja("pomoc", "Skróty i wskazówki", `<div class="pomoc" style="margin:0">
+        <b>Strzałki</b>: przesuń element o 1 px (z Shift o 10 px)<br><b>Delete</b>: usuń<br><b>Ctrl+D</b>: duplikuj<br>
+        <b>Ctrl+Z, Ctrl+Y</b>: cofnij, ponów<br><b>Ctrl+S</b>: zapisz<br><b>Esc</b>: wróć do ustawień strony<br><br>
+        Kolejność stron zmienisz też, przeciągając miniatury. Napisy 12, 16 i 21 px używają ostrej czcionki pikselowej, większe czcionki Nunito.
+        Zmiany trafiają na panel po zapisaniu.</div>`)
+      + `<div class="akcje dolne" style="padding-bottom:0">
+        <button id="wlewo" title="Przesuń stronę wcześniej" ${this._i === 0 ? "disabled" : ""}>${ik("arrow-left")}Wcześniej</button>
+        <button id="wprawo" title="Przesuń stronę dalej" ${this._i === this._strony.length - 1 ? "disabled" : ""}>Dalej${ik("arrow-right")}</button></div>
+      <div class="akcje dolne"><button id="duplikuj">${ik("content-copy")}Duplikuj</button>
+        <button id="usun" class="usun" ${this._strony.length < 2 ? "disabled" : ""}>${ik("delete-outline")}Usuń stronę</button></div>`;
+    const $ = (id) => prawa.querySelector("#" + id);
+    $("nazwa").addEventListener("change", (e) => this._zmiana(() => { s.nazwa = e.target.value.trim() || "Strona"; }, true));
+    $("aktywna").addEventListener("change", (e) => this._zmiana(() => { s.aktywna = e.target.checked; }, true));
+    $("domyslna").addEventListener("change", (e) => this._zmiana(() => {
+      this._strony.forEach((x) => { x.domyslna = false; });
+      s.domyslna = e.target.checked;
+    }, true));
+    $("powrot")?.addEventListener("change", (e) => this._zmiana(() => { s.powrot_min = Number(e.target.value); }, true));
+    $("wlewo").addEventListener("click", () => this._przesunStrone(this._i, this._i - 1));
+    $("wprawo").addEventListener("click", () => this._przesunStrone(this._i, this._i + 1));
+    $("duplikuj").addEventListener("click", () => this._duplikujStrone());
+    $("usun").addEventListener("click", () => this._usunStrone());
+    $("warunek_encja")?.addEventListener("click", (e) => this._wybierzEncje(e.currentTarget, s.warunek_encja || "", (id) =>
+      this._zmiana(() => { if (id) s.warunek_encja = id; else delete s.warunek_encja; })));
+    prawa.querySelectorAll("[data-sp]").forEach((inp) => inp.addEventListener("change", () => {
       const pole = inp.dataset.sp;
       const v = inp.type === "checkbox" ? inp.checked : inp.dataset.num ? Number(inp.value) : inp.value.trim();
       this._zmiana(() => {
@@ -1047,10 +1294,10 @@ class SihPanelEditor extends HTMLElement {
   async _wybierzZdjecie(el) {
     const okno = document.createElement("div");
     okno.className = "okno";
-    okno.innerHTML = `<div class="okno-w"><div class="okno-g"><button data-o="gora" title="Folder wyżej">◀</button>
+    okno.innerHTML = `<div class="okno-w"><div class="okno-g"><button class="ib" data-o="gora" title="Folder wyżej" aria-label="Folder wyżej">${ik("arrow-left")}</button>
       <b>Multimedia</b><span class="sciezka"></span><span class="odstep"></span>
-      <button data-o="folder" title="Element pokazuje kolejno wszystkie zdjęcia z tego folderu">Pokaz slajdów z folderu</button>
-      <button data-o="wgraj">Wgraj tutaj…</button><input type="file" accept="image/*" hidden><button data-o="x">Zamknij</button></div>
+      <button class="btn" data-o="folder" title="Element pokazuje kolejno wszystkie zdjęcia z tego folderu">Pokaz slajdów z folderu</button>
+      <button class="btn" data-o="wgraj">Wgraj tutaj…</button><input type="file" accept="image/*" hidden><button class="ib" data-o="x" title="Zamknij" aria-label="Zamknij">${ik("close")}</button></div>
       <div class="media"></div></div>`;
     this.shadowRoot.appendChild(okno);
     const siatka = okno.querySelector(".media"), sciezka = okno.querySelector(".sciezka");
@@ -1111,147 +1358,113 @@ class SihPanelEditor extends HTMLElement {
     otworz(FOLDER_ZDJEC, "sihnote");
   }
 
+  _opisPolozenia(el) { return `${el.x}, ${el.y} · ${el.w} × ${el.h}`; }
+
   _odswiezPolaPolozenia() {
-    const el = this._el;
+    const el = this._el, r = this.shadowRoot;
     if (!el) return;
-    this.shadowRoot.querySelectorAll("input[data-poz]").forEach((inp) => { inp.value = el[inp.dataset.poz]; });
+    r.querySelectorAll("input[data-poz]").forEach((inp) => { inp.value = el[inp.dataset.poz]; });
+    const opis = r.querySelector('[data-sekcja="polozenie"] em');
+    if (opis) opis.textContent = this._opisPolozenia(el);
   }
 
-  _pole(el, pole, rodzaj, etyk) {
+  // Pola po kolei; „Pogrubienie” zaraz po rozmiarze staje się przyciskiem B w tym samym wierszu
+  _polaHtml(el, pola) {
+    const wynik = [];
+    for (let i = 0; i < pola.length; i++) {
+      const [pole, rodzaj, etyk] = pola[i], nast = pola[i + 1];
+      const gruby = rodzaj.startsWith("rozmiar") && nast?.[0] === "gruby" ? nast : null;
+      wynik.push(this._pole(el, pole, rodzaj, etyk, gruby));
+      if (gruby) i++;
+    }
+    return wynik.join("");
+  }
+
+  // Etykieta „nazwa|dopisek”: dopisek to podpowiedź w pustym polu albo drobny tekst pod nazwą przełącznika
+  _pole(el, pole, rodzaj, etykieta, gruby = null) {
     const v = this._wart(el, pole);
     const id = `p_${pole}`;
-    const sel = (opcje) => `<select data-pole="${pole}" data-rodzaj="${rodzaj}">${opcje.map(([k, n]) =>
-      `<option value="${esc(k)}" ${String(k) === String(v) ? "selected" : ""}>${esc(n)}</option>`).join("")}</select>`;
-    let wej;
-    if (rodzaj === "bool") {
-      return `<label class="pole bool"><input type="checkbox" data-pole="${pole}" data-rodzaj="bool" ${v ? "checked" : ""}><span>${esc(etyk)}</span></label>`;
-    } else if (rodzaj === "rozmiar") {
-      wej = sel(this._meta.rozmiary.map((r) => [r, [12, 16, 21].includes(r) ? `${r} px – pikselowa` : `${r} px`]));
-    } else if (rodzaj === "rozmiar_maly") {
-      wej = sel([[12, "12 px"], [16, "16 px"]]);
-    } else if (rodzaj === "tekst") {
-      wej = `<input type="text" data-pole="${pole}" data-rodzaj="text" value="${esc(v)}">
-        <div class="pomoc">{podpis} – podpis z ustawień, {imieniny} – dzisiejsze imieniny, {swieto} – co dziś wypada. Szablony jak w Home Assistant, np.
-        <code>{{ states('sensor.temperatura') }} °C</code> albo
-        <code>{{ state_attr('sun.sun', 'next_rising') | as_timestamp | timestamp_custom('%H:%M') }}</code>
-        – liczone co minutę.</div>`;
-    } else if (rodzaj === "rozmiar_kal") {
-      wej = sel([[12, "12 px"], [16, "16 px"], [21, "21 px"]]);
-    } else if (rodzaj === "tlo") {
-      wej = sel([["brak", "brak"], ["ramka", "ramka (obrys)"], ["czarne", "czarne – białe napisy"]]);
-    } else if (rodzaj === "kierunek") {
-      wej = sel([["poziomo", "pozioma —"], ["pionowo", "pionowa |"]]);
-    } else if (rodzaj === "godziny") {
-      wej = sel(GODZINY);
-    } else if (rodzaj === "widok") {
-      wej = sel(WIDOKI);
-    } else if (rodzaj === "wyglad") {
-      wej = sel(WYGLADY);
-    } else if (rodzaj === "kiedy") {
-      wej = sel(KIEDY);
-    } else if (rodzaj === "co_ile") {
-      wej = sel(CO_ILE);
-    } else if (rodzaj === "okres") {
-      wej = sel(OKRESY) + `<div class="pomoc">Słupki ze statystyk długoterminowych – encja musi je mieć (jak w panelu Energia).</div>`;
-    } else if (rodzaj === "agregacja") {
-      wej = sel(AGREGACJE);
-    } else if (rodzaj === "liczba_slupki") {
-      wej = sel(LICZBA_SLUPKI);
-    } else if (rodzaj === "data_z") {
-      wej = sel(DATA_ZRODLA);
-    } else if (rodzaj === "wyglad_odl") {
-      wej = sel(WYGLAD_ODL);
-    } else if (rodzaj === "po_terminie") {
-      wej = sel([["ukryj", "ukryj element"], ["pokaz", "pokaż „3 dni temu”"]]);
-    } else if (rodzaj === "jutro_od") {
-      wej = sel(JUTRO_OD);
-    } else if (rodzaj === "wyr") {
-      wej = sel(WYROWNANIE);
-    } else if (rodzaj === "styl") {
-      wej = sel(STYLE);
-    } else if (rodzaj === "precyzja") {
-      wej = sel(PRECYZJA);
-    } else if (rodzaj === "pokaz_co") {
-      wej = sel(POKAZ_CO);
-    } else if (rodzaj === "wyglad_paska") {
-      wej = sel([["pasek", "pasek"], ["bateria", "bateria (z biegunem)"]]);
-    } else if (rodzaj === "napis") {
-      wej = sel([["procent", "procent (65%)"], ["wartosc", "wartość z jednostką (7,8 m³)"], ["brak", "bez napisu"]]);
-    } else if (rodzaj === "wypelnienie_paska") {
-      wej = sel([["czarne", "czarne"], ["szare", "jasnoszare (kropki)"]]);
-    } else if (rodzaj === "alarm") {
-      wej = sel([["brak", "nie"], ["ponizej", "gdy wartość poniżej progu (np. słaba bateria)"], ["powyzej", "gdy wartość powyżej progu (np. pełne szambo)"]]);
-    } else if (rodzaj === "sortuj") {
-      wej = sel([["poziom", "od najsłabszej"], ["nazwa", "po nazwie"]]);
-    } else if (rodzaj === "kolumny") {
-      wej = sel([[1, "1"], [2, "2"]]);
-    } else if (rodzaj === "liczba") {
-      wej = `<input type="number" step="any" data-pole="${pole}" data-rodzaj="liczba" value="${v === null || v === undefined ? "" : esc(v)}">`;
-    } else if (rodzaj === "pokaz_gdy") {
-      wej = sel(WARUNKI) + `<div class="pomoc">Ukryty element nie rysuje się na panelu (ramka zostaje w edytorze).
-        Np. alert tylko przy ostrzeżeniu, pogoda na jutro gdy lista zadań ma stan 0.</div>`;
-    } else if (rodzaj === "dopasowanie") {
-      wej = sel(DOPASOWANIE);
-    } else if (rodzaj === "dithering") {
-      wej = sel(DITHERING);
-    } else if (rodzaj === "zdjecie") {
-      // <div>, nie <label> – w środku są przyciski
-      return `<div class="pole"><span>${esc(etyk)}</span>
-        <div class="przyciski zdj"><button type="button" data-zdj="wybierz">Wybierz z multimediów…</button>
-        <button type="button" data-zdj="wgraj">Wgraj z komputera…</button><input type="file" accept="image/*" hidden></div>
-        <input type="text" data-pole="${pole}" data-rodzaj="text" value="${esc(v)}" placeholder="media-source://… albo https://…">
-        <img class="zdjMin" hidden>
+    const [etyk, dopisek = ""] = etykieta.split("|");
+    const atr = `data-pole="${pole}" data-rodzaj="${rodzaj}"`;
+    const [typ, ...arg] = rodzaj.split(":");
+    let wej, podEtykieta = dopisek ? ` (${esc(dopisek)})` : "", tag = "label";
+    if (typ === "bool") {
+      return `<label class="pole bool"><input type="checkbox" ${atr} ${v ? "checked" : ""}><span>${esc(etyk)}${dopisek ? `<small>${esc(dopisek)}</small>` : ""}</span></label>`;
+    } else if (SEGMENTY[typ]) {
+      tag = "div";
+      wej = `<div class="seg" role="radiogroup" aria-label="${esc(etyk)}">${SEGMENTY[typ].map(([k, n, ikona]) =>
+        `<label ${ikona ? `title="${esc(n)}"` : ""}><input type="radio" name="${id}" ${atr} value="${esc(k)}" ${String(k) === String(v) ? "checked" : ""} aria-label="${esc(n)}"><span>${ikona ? ik(ikona) : esc(n)}</span></label>`).join("")}</div>`;
+    } else if (LISTY[typ] || typ === "rozmiar" || typ === "atrybut") {
+      let opcje = LISTY[typ];
+      if (typ === "rozmiar") opcje = this._meta.rozmiary.map((r) => [r, [12, 16, 21].includes(r) ? `${r} px, pikselowa` : `${r} px`]);
+      if (typ === "atrybut") {
+        const st = this._hass.states[el.encja];
+        const nazwy = st ? Object.keys(st.attributes).filter((a) => !["friendly_name", "icon", "entity_picture"].includes(a)) : [];
+        opcje = [["", "stan encji"], ...nazwy.map((a) => [a, `${a}: ${String(st.attributes[a]).slice(0, 30)}`])];
+        if (v && !nazwy.includes(v)) opcje.push([v, `${v} (brak)`]);
+      }
+      wej = `<select ${atr}>${opcje.map(([k, n]) => `<option value="${esc(k)}" ${String(k) === String(v) ? "selected" : ""}>${esc(n)}</option>`).join("")}</select>`;
+      if (typ === "okres") wej += `<div class="pomoc">Encja musi mieć statystyki długoterminowe, jak w panelu Energia.</div>`;
+      if (typ === "pokaz_gdy" && v && v !== "zawsze") wej += `<div class="pomoc">Ukryty element nie rysuje się na panelu, a jego ramka zostaje w edytorze.</div>`;
+    } else if (typ === "encja") {
+      tag = "div"; podEtykieta = "";
+      wej = this._przyciskEncji(v || "", arg[0], dopisek || "Wybierz encję", atr);
+    } else if (typ === "int" || typ === "liczba") {
+      wej = `<input type="number" ${typ === "int" ? `min="${arg[0]}" max="${arg[1]}"` : 'step="any"'} ${atr} value="${v === null || v === undefined ? "" : esc(v)}">`;
+    } else if (typ === "zdjecie") {
+      tag = "div";
+      wej = `<div class="przyciski zdj"><button type="button" class="btn" data-zdj="wybierz">${ik("image-outline")}Z multimediów</button>
+        <button type="button" class="btn" data-zdj="wgraj">${ik("upload")}Z komputera</button><input type="file" accept="image/*" hidden></div>
+        <input type="text" data-pole="${pole}" data-rodzaj="text" value="${esc(v)}" placeholder="media-source://… albo https://…" aria-label="Adres zdjęcia">
+        <img class="zdjMin" alt="" hidden>
         <div class="pomoc">Strona ze zdjęciem wyświetla się w 4 odcieniach szarości (pełne odświeżenie, ok. 5 s).
-        Wgrane zdjęcia są w Multimediach HA (folder sihnote). Zdjęcie na cały ekran pokażesz też akcją
-        <code>sih_panel.pokaz_zdjecie</code> albo z przeglądarki na stronie modułu.</div></div>`;
-    } else if (rodzaj.startsWith("int:")) {
-      const [, mn, mx] = rodzaj.split(":");
-      wej = `<input type="number" min="${mn}" max="${mx}" data-pole="${pole}" data-rodzaj="int" value="${esc(v)}">`;
-    } else if (rodzaj === "format") {
-      wej = `<input type="text" list="${id}_l" data-pole="${pole}" data-rodzaj="text" value="${esc(v)}">
+        Wgrane zdjęcia są w Multimediach HA, w folderze sihnote. Zdjęcie na cały ekran pokażesz też akcją
+        <code>sih_panel.pokaz_zdjecie</code> albo z przeglądarki na stronie modułu.</div>`;
+    } else if (typ === "format") {
+      wej = `<input type="text" list="${id}_l" ${atr} value="${esc(v)}">
         <datalist id="${id}_l">${this._meta.formaty_czasu.map((f) => `<option value="${esc(f)}">`).join("")}</datalist>
         <div class="pomoc">${esc(POMOC_CZASU)}</div>`;
-    } else if (rodzaj.startsWith("encja")) {
-      const dom = rodzaj.split(":")[1];
-      const st = this._hass.states[v];
-      wej = `<input type="text" list="${id}_l" data-pole="${pole}" data-rodzaj="encja" value="${esc(v)}" placeholder="${dom ? "domyślna" : "sensor.…"}">
-        <datalist id="${id}_l">${this._listaEncji(dom).map((e) => `<option value="${esc(e.id)}">${esc(e.nazwa)}</option>`).join("")}</datalist>
-        <div class="pomoc">${st ? esc(st.attributes.friendly_name || "") + " · stan: " + esc(st.state) + " " + esc(st.attributes.unit_of_measurement || "") : v ? '<span class="blad">nie ma takiej encji</span>' : ""}</div>`;
-    } else if (rodzaj === "atrybut") {
-      const st = this._hass.states[el.encja];
-      const atr = st ? Object.keys(st.attributes).filter((a) => !["friendly_name", "icon", "entity_picture"].includes(a)) : [];
-      wej = sel([["", "— stan encji —"], ...atr.map((a) => [a, `${a}: ${String(st.attributes[a]).slice(0, 30)}`])]);
-    } else if (rodzaj === "ikona") {
-      wej = `<div class="ikonaPodglad"><input type="text" list="${id}_l" data-pole="${pole}" data-rodzaj="ikona" value="${esc(v)}" placeholder="mdi:…">
+    } else if (typ === "ikona") {
+      podEtykieta = "";
+      wej = `<div class="ikonaPodglad"><input type="text" list="${id}_l" ${atr} value="${esc(v)}" placeholder="${esc(dopisek || "mdi:…")}">
         <ha-icon icon="${esc(v && v !== "brak" ? v : "")}"></ha-icon></div><datalist id="${id}_l"></datalist>`;
     } else {
-      wej = `<input type="text" data-pole="${pole}" data-rodzaj="text" value="${esc(v)}">`;
+      podEtykieta = "";
+      wej = `<input type="text" ${atr} value="${esc(v)}" placeholder="${esc(dopisek)}">`;
+      if (typ === "tekst") wej += `<div class="pomoc">{podpis}: podpis z ustawień, {imieniny}: dzisiejsze imieniny, {swieto}: co dziś wypada. Szablony jak w Home Assistant, np.
+        <code>{{ states('sensor.temperatura') }} °C</code> albo
+        <code>{{ state_attr('sun.sun', 'next_rising') | as_timestamp | timestamp_custom('%H:%M') }}</code>, liczone co minutę.</div>`;
     }
-    return `<label class="pole"><span>${esc(etyk)}</span>${wej}</label>`;
+    if (gruby) {
+      tag = "div";
+      wej = `<div class="rzad">${wej}<label class="gruby" title="${esc(gruby[2])}"><input type="checkbox" data-pole="gruby" data-rodzaj="bool" ${this._wart(el, "gruby") ? "checked" : ""} aria-label="${esc(gruby[2])}"><span>${ik("format-bold")}</span></label></div>`;
+    }
+    return `<${tag} class="pole"><span>${esc(etyk)}${podEtykieta}</span>${wej}</${tag}>`;
   }
 
   _podepnijPole(el, inp) {
     const pole = inp.dataset.pole, rodzaj = inp.dataset.rodzaj;
+    if (inp.classList.contains("encja")) {
+      inp.addEventListener("click", () => this._wybierzEncje(inp, this._wart(el, pole) || "", (id) => this._zmiana(() => { el[pole] = id; })));
+      return;
+    }
+    const wybor = inp.tagName === "SELECT" || inp.type === "radio" || inp.type === "checkbox";
     const odczyt = () => {
       if (rodzaj === "bool") return inp.checked;
-      if (rodzaj === "int") return Math.round(Number(inp.value) || 0);
+      if (rodzaj.startsWith("int")) return Math.round(Number(inp.value) || 0);
       if (rodzaj === "liczba") return inp.value.trim() === "" ? null : Number(inp.value.replace(",", "."));
-      if (inp.tagName === "SELECT") {
-        const v = inp.value;
-        return ["rozmiar", "rozmiar_maly", "rozmiar_kal", "precyzja", "godziny", "co_ile", "pokaz_co", "kolumny", "jutro_od"].includes(rodzaj) ? Number(v) : v;
-      }
-      return inp.value;
+      return LICZBOWE.includes(rodzaj) ? Number(inp.value) : inp.value;
     };
     let przed = null;
     inp.addEventListener("focus", () => { przed = JSON.stringify(this._strony); });
     // Na żywo: model + podgląd (bez wpisu w historii przy każdym znaku)
     inp.addEventListener("input", () => {
-      if (rodzaj === "bool" || inp.tagName === "SELECT") return;
+      if (wybor) return;
       if (przed === null) przed = JSON.stringify(this._strony);
       el[pole] = odczyt();
       if (rodzaj === "ikona") {
-        const ik = inp.parentElement.querySelector("ha-icon");
-        if (ik) ik.icon = el[pole] && el[pole] !== "brak" ? el[pole] : "";
+        const ikona = inp.parentElement.querySelector("ha-icon");
+        if (ikona) ikona.icon = el[pole] && el[pole] !== "brak" ? el[pole] : "";
         this._podpowiedzIkon(inp);
       }
       this._ustawDirty(true);
@@ -1260,7 +1473,7 @@ class SihPanelEditor extends HTMLElement {
     });
     inp.addEventListener("change", () => {
       const nowa = odczyt();
-      if (przed === null) przed = JSON.stringify(this._strony);
+      if (wybor || przed === null) przed = JSON.stringify(this._strony);
       if (rodzaj === "kierunek" && nowa !== this._wart(el, "kierunek")) {
         const [w, h] = [el.w, el.h];
         el.w = h; el.h = w;
@@ -1270,7 +1483,10 @@ class SihPanelEditor extends HTMLElement {
       przed = JSON.stringify(this._strony);
       this._ustawDirty(true);
       this._rysujScene();
-      if (["encja", "styl", "kierunek", "tlo", "widok", "wyglad", "pokaz_gdy", "wyglad_paska", "napis", "alarm", "data_z", "wyglad_odl"].includes(rodzaj) || pole === "nazwa") this._rysujPrawa();
+      if (ZMIENIA_POLA.includes(pole)) {
+        this._rysujPrawa();
+        this.shadowRoot.querySelector(`#prawa [data-pole="${pole}"]${inp.type === "radio" ? ":checked" : ""}`)?.focus({ preventScroll: true });
+      }
       this._podglad();
     });
   }
@@ -1296,16 +1512,21 @@ class SihPanelEditor extends HTMLElement {
     this._tPodglad = setTimeout(() => this._pobierzPodglad(), natychmiast ? 0 : 250);
   }
 
+  _pozycja(s) {
+    const akt = this._strony.filter((x) => x.aktywna !== false);
+    const lista = akt.length ? akt : this._strony.slice(0, 1);
+    return [Math.max(0, lista.indexOf(s)), lista.length];
+  }
+
   async _pobierzPodglad() {
     const s = this._strona;
     if (!s) return;
     const nr = ++this._seq;
     try {
-      const akt = this._strony.filter((x) => x.aktywna !== false);
-      const lista = akt.length ? akt : this._strony.slice(0, 1);
-      const pozycja = [Math.max(0, lista.indexOf(s)), lista.length];
-      const { png } = await this._ws({ type: "sih_panel/podglad", entry_id: this._entry, strona: s, pozycja });
+      const klucz = JSON.stringify(s);
+      const { png } = await this._ws({ type: "sih_panel/podglad", entry_id: this._entry, strona: s, pozycja: this._pozycja(s) });
       if (nr !== this._seq) return;
+      this._ustawMiniature(s.id, klucz, png);
       this.shadowRoot.getElementById("podglad").src = "data:image/png;base64," + png;
       if (this._dirty) this._status("Niezapisane zmiany");
     } catch (e) {
@@ -1323,7 +1544,7 @@ class SihPanelEditor extends HTMLElement {
       this._i = Math.max(0, this._strony.findIndex((s) => s.id === id));
       if (!this._el) this._sel = null;
       this._ustawDirty(false);
-      this._rysujZakladki();
+      this._rysujStrony();
       return true;
     } catch (e) {
       this._status("Nie zapisano: " + this._blad(e), true);
@@ -1334,11 +1555,11 @@ class SihPanelEditor extends HTMLElement {
   async _pokazNaPanelu() {
     if (this._dirty && !(await this._zapisz())) return;
     const s = this._strona;
-    if (s.aktywna === false) { this._status("Strona jest wyłączona – włącz „przełączana przyciskiem”", true); return; }
+    if (s.aktywna === false) { this._status("Strona jest wyłączona – włącz „Przełączana przyciskiem”", true); return; }
     try {
       const r = await this._ws({ type: "sih_panel/pokaz", entry_id: this._entry, strona: s.id });
       this._naPanelu = r.biezaca;
-      this._rysujZakladki();
+      this._rysujStrony();
       this._status("Wysłano na panel");
     } catch (e) { this._status(this._blad(e), true); }
   }

@@ -217,14 +217,28 @@ def stany_js() -> dict:
     return wynik
 
 
-STRONA = """<!DOCTYPE html><html lang="pl"><head><meta charset="utf-8"><title>SIH Panel – edytor (lokalnie)</title>
+STRONA = """<!DOCTYPE html><html lang="pl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>SIH Panel – edytor (lokalnie)</title>
 <style>html,body{margin:0;height:100%%;background:#fafafa}
 :root{--primary-color:#03a9f4;--primary-text-color:#212121;--secondary-text-color:#727272;--divider-color:#e0e0e0;
---card-background-color:#fff;--primary-background-color:#fafafa;--secondary-background-color:#eee;--error-color:#db4437}</style>
+--card-background-color:#fff;--primary-background-color:#fafafa;--secondary-background-color:#eee;--error-color:#db4437}
+:root.ciemny{color-scheme:dark;--primary-text-color:#e1e1e1;--secondary-text-color:#9b9b9b;--divider-color:rgba(225,225,225,.12);
+--card-background-color:#1c1c1c;--primary-background-color:#111;--secondary-background-color:#282828}
+@font-face{font-family:MDI;src:url(/mdi.ttf)}</style>
 <script>
+// ?ciemny – ciemny motyw HA; ikony z tej samej czcionki MDI, której używa integracja
+document.documentElement.classList.toggle("ciemny", location.search.includes("ciemny"));
+const MDI = %s;
 customElements.define("ha-icon", class extends HTMLElement {
+  static observedAttributes = ["icon"];
   set icon(v) { this.setAttribute("icon", v || ""); }
-  connectedCallback() { this.style.cssText = "display:inline-block;width:18px;font-size:10px;color:#999"; this.textContent = "◆"; }
+  attributeChangedCallback() { this._rysuj(); }
+  connectedCallback() { this._rysuj(); }
+  _rysuj() {
+    if (!this._s) { this._s = document.createElement("span"); this._s.style.cssText = "font:var(--mdc-icon-size,24px)/1 MDI;width:1em;height:1em"; this.attachShadow({ mode: "open" }).append(this._s); }
+    const n = (this.getAttribute("icon") || "").replace("mdi:", "");
+    if (n && !MDI[n]) console.error("nie ma ikony", n);
+    this._s.textContent = MDI[n] || "";
+  }
 });
 </script>
 <script type="module" src="/sih-panel-editor.js"></script></head>
@@ -234,6 +248,8 @@ const el = document.querySelector("sih-panel-editor");
 await customElements.whenDefined("sih-panel-editor");
 el.hass = {
   states: %s,
+  areas: { salon: { name: "Salon" }, kuchnia: { name: "Kuchnia" } },
+  entities: { "sensor.salon_temperatura": { area_id: "salon" }, "sensor.salon_wilgotnosc": { area_id: "salon" }, "light.kuchnia": { area_id: "kuchnia" } },
   fetchWithAuth: (u, o) => fetch(u, o),
   async callWS(msg) {
     const r = await fetch("/ws", { method: "POST", body: JSON.stringify(msg) });
@@ -255,8 +271,10 @@ class Obsluga(BaseHTTPRequestHandler):
         self.wfile.write(tresc)
 
     def do_GET(self) -> None:  # noqa: N802
-        if self.path in ("/", "/index.html"):
-            self._wyslij(200, "text/html; charset=utf-8", (STRONA % json.dumps(stany_js(), ensure_ascii=False)).encode())
+        if self.path.split("?")[0] in ("/", "/index.html"):
+            self._wyslij(200, "text/html; charset=utf-8", (STRONA % (json.dumps(ikony.mapa()), json.dumps(stany_js(), ensure_ascii=False))).encode())
+        elif self.path == "/mdi.ttf":
+            self._wyslij(200, "font/ttf", (render.FONTS / "materialdesignicons-webfont.ttf").read_bytes())
         elif self.path.startswith("/media/"):
             from urllib.parse import unquote
             p = _sciezka_mediow(LOKALNE + "/" + unquote(self.path.split("?")[0][7:]))
