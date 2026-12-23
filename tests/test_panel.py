@@ -1367,3 +1367,26 @@ async def test_podpowiedzi_z_ha(hass: HomeAssistant, modul) -> None:
     await hass.async_block_till_done()
     assert manager._zmiana_cancel is not None
     await _zakoncz(hass, entry)
+
+
+def test_brakujace_znaki() -> None:
+    """Jednostki i symbole spoza czcionki pikselowej mają zastępstwo – żaden tekst nie zostawia prostokąta."""
+    from custom_components.sih_panel import render as R
+
+    if not (R.FONTS / "TRMNL16-Bold.ttf").is_file():
+        pytest.skip("czcionki pobiera dopiero uruchomiona integracja")
+    teksty = ["0,04 m³", "12 m²", "415 ppm CO₂", "8 μg/m³", "8 µg/m³", "21 ℃", "Ω ± ½ °", "→ ↑ ↓ ✓ ★", "Київ", "m⁻³", "Żółć – „ok”…"]
+    for rozmiar in (12, 16, 21, 36):
+        for gruby in (False, True):
+            f = R.font_dla(rozmiar, gruby)
+            for tekst in teksty:
+                czesci = R.segmenty(tekst, f)
+                assert all(R._ma_znak(fc, z) for t, fc in czesci for z in t), (rozmiar, tekst, czesci)
+                c = R.Plotno()
+                x0, _, x1, _ = c.ramka((0, 0), tekst, f)
+                assert abs((x1 - x0) - c.szer(tekst, f)) <= 4
+                c.tekst((200, 150), tekst, f, anchor="mm")
+    f = R.font_dla(16)
+    assert "".join(t for t, _ in R.segmenty("m³", f)) == "m³"               # znak zostaje, zmienia się czcionka
+    assert R.segmenty("🎂 Urodziny 🎉", f) == (("Urodziny ", f),)            # emoji pominięte
+    assert R.segmenty("Zwykły tekst", f) == (("Zwykły tekst", f),)

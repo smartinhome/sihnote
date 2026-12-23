@@ -69,7 +69,8 @@ async def async_ensure_fonts(hass: HomeAssistant) -> None:
         _LOGGER.info("Pobrano czcionkę %s (%d B)", name, len(data))
     # nowe pliki – wyczyść cache czcionek renderera
     from .ikony import mapa
-    from .render import _font
+    from .render import _font, segmenty
 
     _font.cache_clear()
+    segmenty.cache_clear()
     mapa.cache_clear()

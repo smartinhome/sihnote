@@ -36,7 +36,9 @@ from .render import (
     font_zegar,
     opis_pogody,
     poziom_wifi,
+    rysuj_tekst,
     stopnie,
+    szer_tekstu,
 )
 from .uklad import KLASY_OTWARCIA, OKRESY, klucz_slupkow, klucz_wykresu, wartosc, widoczny
 
@@ -302,7 +304,7 @@ def _encja_wykres(c: Plotno, el: dict, d: DanePanelu, st: StanEncji | None, teks
         xx += rz_et + 10
     c.tekst((xx, y_et), c.przytnij(etykieta, f_et, x0 + w - xx), f_et, anchor="lm")
     yv = y0 + rz_et + 4
-    box = c.d.textbbox((xx, yv), tekst_w, font=f, anchor="la")
+    box = c.ramka((xx, yv), tekst_w, f)
     c.tekst((xx, yv), c.przytnij(tekst_w, f, x0 + w - xx), f, anchor="la")
     _wykres(c, el, d, st, x0, box[3] + 5, x0 + w - 1, y0 + h - 1)
 
@@ -420,11 +422,11 @@ def _napis_na_wypelnieniu(c: Plotno, xy: tuple[int, int], czesci: list[tuple[str
     maska = Image.new("1", c.img.size, 0)
     md = ImageDraw.Draw(maska)
     md.fontmode = "1"
-    szer = sum(int(md.textlength(t, font=f)) for t, f in czesci) + 2 * (len(czesci) - 1)
+    szer = sum(szer_tekstu(md, t, f) for t, f in czesci) + 2 * (len(czesci) - 1)
     x = xy[0] - szer // 2
     for t, f in czesci:
-        md.text((x, xy[1]), t, font=f, anchor="lm", fill=1)
-        x += int(md.textlength(t, font=f)) + 2
+        rysuj_tekst(md, (x, xy[1]), t, f, "lm", 1)
+        x += szer_tekstu(md, t, f) + 2
     na_wyp = Image.new("1", c.img.size, 0)
     if wyp:
         ImageDraw.Draw(na_wyp).rectangle(wyp, fill=1)
@@ -823,7 +825,7 @@ def _pogoda_duza(c: Plotno, el: dict, p: Pogoda) -> None:
     szer = x0 + w - tx
     f_t = font_dla(wartosc(el, "rozmiar"), True)
     temp = stopnie(p.temp)
-    bb = c.d.textbbox((0, 0), temp, font=f_t, anchor="lt")
+    bb = c.ramka((0, 0), temp, f_t, "lt")
     wys_t = bb[3] - bb[1]
     fs = 16 if gora - wys_t >= 40 else 12
     f = font_tekst(fs)
@@ -1309,7 +1311,7 @@ def rysuj_slupki(c: Plotno, x0: int, y0: int, x1: int, y1: int, slupki: list[tup
                 fp = fb if ostatni else f
                 pol = c.szer(teksty[i], fp) // 2
                 xs = min(max((xa + xb) // 2, x0 + pol), x1 - pol)   # podpis nie wychodzi poza element
-                c.tekst((xs, ya - 13), teksty[i], fp, anchor="ma")
+                c.tekst((xs, ya - 15), teksty[i], fp, anchor="ma")
         if (n - 1 - i) % co_ile == 0:
             c.tekst(((xa + xb) // 2, dol + 3), podpis, fb if ostatni else f, anchor="ma")
     c.linia(x0, y_zero, x1, y_zero)
@@ -1351,7 +1353,7 @@ def _encja_slupki(c: Plotno, el: dict, d: DanePanelu, st: StanEncji | None, znak
         if znak:
             c.tekst((x0, y0 + 13), znak, font_ikony(28), anchor="lm")
             xx += 34
-        box = c.d.textbbox((0, 0), tekst_l, font=fl, anchor="la")
+        box = c.ramka((0, 0), tekst_l, fl)
         szer_l = box[2] - box[0]
         c.tekst((x0 + w, y0 - box[1]), tekst_l, fl, anchor="ra")
         miejsce = x0 + w - szer_l - 8 - xx
@@ -1487,7 +1489,7 @@ def _duza_liczba(c: Plotno, tekst: str, rozm: int, max_w: int, max_h: int):
         if px > rozm:
             continue
         f = font_zegar(px, 800)
-        box = c.d.textbbox((0, 0), tekst, font=f, anchor="la")
+        box = c.ramka((0, 0), tekst, f)
         if box[2] - box[0] <= max_w and box[3] - box[1] <= max_h:
             return f
     return font_zegar(20, 800)

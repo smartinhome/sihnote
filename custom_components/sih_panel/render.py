@@ -16,6 +16,7 @@ from datetime import date, datetime
 from functools import lru_cache
 import io
 from pathlib import Path
+from typing import Any
 
 from PIL import Image, ImageDraw, ImageFont
 
@@ -202,6 +203,87 @@ def font_dla(rozmiar: int, gruby: bool = False) -> ImageFont.FreeTypeFont:
     return font_zegar(rozmiar, 800 if gruby else 600)
 
 
+# ── Znaki, których nie ma w czcionce ─────────────────────────────────────────
+# Pikselowa TRMNL nie ma m.in. ² ³ ₂, greckiego μ ani cyrylicy, a Nunito strzałek. Bez zastępstwa
+# zamiast znaku byłby prostokąt, dlatego brakujące bierzemy z drugiej czcionki albo z ikon MDI.
+_ZAMIENNIKI = {
+    "μ": "µ", "⋅": "·", "∙": "·", "℃": "°C", "℉": "°F", "′": "'", "″": '"', "`": "'", "⁻": "−",
+    "\u2010": "-", "\u2011": "-", "\u202f": "\u00a0", "\u2009": " ", "✔": "✓",
+}
+_ZNAKI_MDI = {
+    "←": "\U000F004D", "↑": "\U000F005D", "→": "\U000F0054", "↓": "\U000F0045", "↗": "\U000F005C", "↘": "\U000F0043",
+    "✓": "\U000F012C", "★": "\U000F04CE", "☆": "\U000F04D2",
+}
+
+
+@lru_cache(maxsize=4096)
+def _ma_znak(font, znak: str) -> bool:
+    """Czy czcionka ma ten znak (brakujący rysuje się tak samo jak znak na pewno nieistniejący)."""
+    def rysunek(z: str) -> tuple:
+        m = font.getmask(z, mode="1")
+        return m.size, bytes(m)
+
+    return rysunek(znak) != rysunek("\U000FFFFE")
+
+
+@lru_cache(maxsize=1024)
+def segmenty(tekst: str, font) -> tuple[tuple[str, Any], ...]:
+    """Tekst podzielony na kawałki (tekst, czcionka), z których każdy da się narysować.
+
+    Znak, którego nie ma żadna czcionka (np. emoji w tytule wydarzenia), jest pomijany.
+    """
+    if tekst.isascii() and "`" not in tekst or any(z >= "\U000F0000" for z in tekst):
+        return ((tekst, font),)   # zwykły tekst albo ikona MDI
+    rozmiar = int(font.size)
+    gruby = "Bold" in str(getattr(font, "path", ""))
+    wynik: list[list] = []
+    pominiety = False
+    for znak in tekst:
+        if pominiety and znak == " " and (not wynik or wynik[-1][0].endswith(" ")):
+            continue   # „🎂 Urodziny” – bez pustego miejsca po pominiętym znaku
+        pominiety = False
+        if znak in _ZAMIENNIKI and not _ma_znak(font, znak):
+            znak = _ZAMIENNIKI[znak]
+        for z in znak:
+            if _ma_znak(font, z):
+                f = font
+            elif _ma_znak(zapas := font_zegar(rozmiar, 800 if gruby else 600), z):
+                f = zapas
+            elif z in _ZNAKI_MDI:
+                z, f = _ZNAKI_MDI[z], font_ikony(rozmiar)
+            else:
+                pominiety = True
+                continue
+            if wynik and wynik[-1][1] is f:
+                wynik[-1][0] += z
+            else:
+                wynik.append([z, f])
+    return tuple((t, f) for t, f in wynik) or (("", font),)
+
+
+def szer_tekstu(d, tekst: str, font) -> int:
+    return int(sum(d.textlength(t, font=f) for t, f in segmenty(tekst, font)))
+
+
+def rysuj_tekst(d, xy, tekst: str, font, anchor: str = "la", fill: int = BLACK) -> None:
+    """Jak ImageDraw.text, ale z zastępstwem brakujących znaków."""
+    czesci = segmenty(tekst, font)
+    if len(czesci) == 1 and czesci[0][1] is font:
+        d.text(xy, czesci[0][0], font=font, fill=fill, anchor=anchor)
+        return
+    # Kawałki w różnych czcionkach stoją na wspólnej linii pisma
+    x, y = xy
+    if anchor[0] != "l":
+        x -= szer_tekstu(d, tekst, font) // (2 if anchor[0] == "m" else 1)
+    y += d.textbbox((0, 0), "0", font=font, anchor="l" + anchor[1])[1] - d.textbbox((0, 0), "0", font=font, anchor="ls")[1]
+    for t, f in czesci:
+        if f is not font and t >= "\U000F0000":
+            d.text((round(x), y + max(1, int(f.size) // 8)), t, font=f, fill=fill, anchor="ld")
+        else:
+            d.text((round(x), y), t, font=f, fill=fill, anchor="ls")
+        x += d.textlength(t, font=f)
+
+
 @dataclass
 class Obraz:
     urzadzenie: bytes  # dla modułu: 15000 B (1 bit) albo 2 × 15000 B (plany szarości)
@@ -251,13 +333,19 @@ class Plotno:
         self.d.fontmode = "1"  # bez wygładzania – ostre krawędzie na e-papierze
 
     def szer(self, tekst: str, font) -> int:
-        return int(self.d.textlength(tekst, font=font))
+        return szer_tekstu(self.d, tekst, font)
+
+    def ramka(self, xy, tekst: str, font, anchor: str = "la") -> tuple[int, int, int, int]:
+        """Prostokąt zajmowany przez tekst (anchor od lewej), też z zastąpionymi znakami."""
+        wlasne = "".join(t for t, f in segmenty(tekst, font) if f is font) or "0"
+        x0, y0, x1, y1 = self.d.textbbox(xy, wlasne, font=font, anchor=anchor)
+        return x0, y0, max(x1, xy[0] + self.szer(tekst, font)) if wlasne != tekst else x1, y1
 
     def tekst(self, xy, tekst: str, font, anchor: str = "la", fill: int = BLACK, wygladzony: bool = False) -> None:
         # Wygładzanie ma sens tylko w trybie szarym (krawędzie liter w odcieniach)
         if wygladzony and self.szary:
             self.d.fontmode = "L"
-        self.d.text(xy, tekst, font=font, fill=fill, anchor=anchor)
+        rysuj_tekst(self.d, xy, tekst, font, anchor, fill)
         self.d.fontmode = "1"
 
     def przytnij(self, tekst: str, font, max_szer: int) -> str:
