@@ -20,6 +20,8 @@ from typing import Any
 
 from PIL import Image, ImageDraw, ImageFont
 
+from .odjazdy import Rozklad
+
 WIDTH = 400
 HEIGHT = 300
 FONTS = Path(__file__).parent / "fonts"
@@ -111,6 +113,7 @@ class DanePanelu:
     domyslne_zadania: str | None = None
     miejsce: tuple[float, float] | None = None    # szerokość i długość geograficzna domu
     kalendarze: dict[str, list[Wydarzenie]] = field(default_factory=dict)
+    odjazdy: dict[str, Rozklad] = field(default_factory=dict)     # przystanki (Polish Transport) po entity_id
     # Historia do wykresów: „encja|godziny” → [(czas unix, wartość)] rosnąco
     historie: dict[str, list[tuple[float, float]]] = field(default_factory=dict)
     # Słupki ze statystyk: „encja|okres|agregacja” → [(początek okresu unix, wartość)] rosnąco

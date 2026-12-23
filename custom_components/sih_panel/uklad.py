@@ -27,10 +27,11 @@ from .render import HEIGHT, WIDTH
 POKAZ_CO_MIN = (1, 5, 10, 15, 30, 60, 120, 180, 360, 720, 1440)
 WARUNKI = ("zawsze", "rowny", "rozny", "powyzej", "ponizej")
 
-TYPY = ("tekst", "encja", "pasek", "baterie", "czas", "pogoda", "zadania", "kalendarz", "odliczanie", "imieniny",
+TYPY = ("tekst", "encja", "pasek", "baterie", "czas", "pogoda", "zadania", "kalendarz", "odjazdy", "odliczanie", "imieniny",
         "podpowiedzi", "slonce", "zdjecie", "ikona", "linia", "prostokat", "wifi", "kropki")
 WIDOKI_KALENDARZA = ("dni", "lista", "najblizsze", "tydzien", "miesiac", "miesiac_wyd")
 KALENDARZE_DODATKOWE = ("encja2", "encja3", "encja4")
+PRZYSTANKI_DODATKOWE = KALENDARZE_DODATKOWE     # te same pola: kilka przystanków na jednej tablicy
 WYGLADY_POGODY = ("opis", "duzy", "kompakt", "dni", "godziny", "strona")
 TLO = {"tlo": "brak", "promien": 8, "grubosc": 1}
 STYLE_ENCJI = ("wartosc", "wiersz", "kafel", "przycisk", "wykres", "slupki")
@@ -95,6 +96,15 @@ DOMYSLNE: dict[str, dict[str, Any]] = {
         "w": 184, "h": 84, "gruby": False, "encja": "", "widok": "dni", "filtr": "", "rozmiar": 16, "etykieta": "",
         "kiedy": "auto", "ile": 0, "zakres_dni": 0, "ikony": False, "wyroznij": False, "pokaz_godziny": True, **TLO,
         "encja2": "", "encja3": "", "encja4": "", "ktory_miesiac": 0, "ile_tygodni": 0, "calodniowe": "szare", "sasiednie": True,
+    },
+    # Odjazdy z integracji „Polish Transport” (atrybut departures) – odczyt i filtry w odjazdy.py
+    "odjazdy": {
+        "w": 372, "h": 160, "gruby": False, "encja": "", "encja2": "", "encja3": "", "encja4": "", "wyglad_odj": "tablica",
+        "naglowek": True, "etykieta": "", "zegar": False, "czas_odj": "oba", "numer": "czarny", "czarne_min": 0,
+        "kreski": True, "kolumny": 1, "ile": 0, "rozmiar": 16, "opoznienia": True, "komunikaty": True, "odswiezono": False,
+        "pojazd": False, "stanowisko": False, "przystanek": False, "udogodnienia": False,
+        "linie": "", "bez_linii": "", "kierunki": "", "bez_kierunkow": "", "dojscie": 0, "zakres_min": 0,
+        "na_zywo": False, "odwolane": True, **TLO,
     },
     "zdjecie": {
         "w": 200, "h": 150, "zrodlo": "", "dopasowanie": "wypelnij", "dithering": "atkinson",
@@ -195,6 +205,16 @@ ELEMENT = vol.Schema(
         vol.Optional("ile_tygodni"): vol.All(_INT, vol.Range(min=0, max=6)),
         vol.Optional("calodniowe"): vol.In(["szare", "czarne", "ramka"]),
         vol.Optional("sasiednie"): bool,
+        # Odjazdy
+        vol.Optional("wyglad_odj"): vol.In(["tablica", "duzy", "linie"]),
+        vol.Optional("czas_odj"): vol.In(["oba", "godzina", "za_ile"]),
+        vol.Optional("numer"): vol.In(["czarny", "ramka", "tekst"]),
+        **{vol.Optional(k): bool for k in ("naglowek", "zegar", "kreski", "opoznienia", "komunikaty", "odswiezono", "pojazd",
+                                           "stanowisko", "przystanek", "udogodnienia", "na_zywo", "odwolane")},
+        **{vol.Optional(k): _txt(200) for k in ("linie", "bez_linii", "kierunki", "bez_kierunkow")},
+        vol.Optional("czarne_min"): vol.All(_INT, vol.Range(min=0, max=60)),
+        vol.Optional("dojscie"): vol.All(_INT, vol.Range(min=0, max=60)),
+        vol.Optional("zakres_min"): vol.All(_INT, vol.Range(min=0, max=1440)),
         vol.Optional("zrodlo"): _txt(500),
         vol.Optional("dopasowanie"): vol.In(["wypelnij", "zmiesc"]),
         vol.Optional("dithering"): vol.In(["atkinson", "fs", "brak"]),
@@ -391,6 +411,8 @@ def _szablon_calosc(nazwa: str, typ: str, pole: str, wybor: str) -> dict:
 SZABLONY: dict[str, Callable[[], dict]] = {
     "pogoda": lambda: _szablon_calosc("Pogoda", "pogoda", "wyglad", "strona"),
     "kalendarz": lambda: _szablon_calosc("Kalendarz", "kalendarz", "widok", "miesiac_wyd"),
+    "odjazdy": lambda: {**szablon_pusty("Odjazdy"), "elementy": [
+        element("odjazdy", 8, 6, w=384, h=288, zegar=True, czarne_min=5)]},
 }
 
 
@@ -410,6 +432,19 @@ def poczatkowe(stare: list[str] | None, podpis: str) -> list[dict]:
     return wynik or [szablon_pulpit(podpis)]
 
 
+def przystanki(el: dict) -> set[str]:
+    """Encje z odjazdami, które pokazuje element."""
+    return {el[k] for k in ("encja", *PRZYSTANKI_DODATKOWE) if el.get(k)}
+
+
+def odjazdy(strona: dict) -> set[str]:
+    wynik: set[str] = set()
+    for el in strona.get("elementy", []):
+        if el.get("typ") == "odjazdy":
+            wynik |= przystanki(el)
+    return wynik
+
+
 def zrodla(strona: dict) -> tuple[set[str], set[str], set[str]]:
     """Encje, prognozy i listy zadań, których strona potrzebuje ('' = domyślna z opcji)."""
     encje: set[str] = set()
@@ -423,6 +458,8 @@ def zrodla(strona: dict) -> tuple[set[str], set[str], set[str]]:
             encje.add(el["encja"])
         if typ == "pasek" and el.get("ladowanie"):
             encje.add(el["ladowanie"])
+        if typ == "odjazdy":
+            encje |= przystanki(el)
         if typ == "odliczanie" and wartosc(el, "data_z") == "encja" and el.get("encja"):
             encje.add(el["encja"])
         elif typ == "pogoda":

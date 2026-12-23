@@ -1641,3 +1641,101 @@ async def test_gotowe_strony_z_ha(hass: HomeAssistant, modul) -> None:
     od = dt_util.parse_datetime(str(zapytania[0].data["start_date_time"]))
     assert dt_util.as_local(od).date() == dt_util.now().date().replace(day=1) - timedelta(days=6)
     await _zakoncz(hass, entry)
+
+
+def _kursy(teraz, *kursy) -> dict:
+    """Atrybuty encji jak z integracji Polish Transport: (linia, kierunek, za ile minut, opóźnienie albo None, dodatki)."""
+    lista = [{
+        "route": linia, "headsign": cel, "estimated_time": (teraz + timedelta(minutes=za)).isoformat(),
+        "theoretical_time": (teraz + timedelta(minutes=za - (op or 0))).isoformat(), "realtime": op is not None, "vehicle_type": "bus",
+        "vehicle_code": "3:232" if op is not None else None, **(dodatki[0] if dodatki else {}),
+    } for linia, cel, za, op, *dodatki in kursy]
+    return {"stop_name": "Rondo", "provider": "gtfs_mielec", "last_update": teraz.isoformat(), "departures": lista}
+
+
+def test_odjazdy() -> None:
+    """Odjazdy: odczyt atrybutów, filtry, wyglądy i rozmiary."""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    from custom_components.sih_panel import elementy as E, odjazdy as O, uklad
+    from custom_components.sih_panel.render import DanePanelu
+
+    teraz = datetime(2026, 12, 23, 13, 26, 37, tzinfo=ZoneInfo("Europe/Warsaw"))
+    atr = _kursy(
+        teraz, ("2", "Stacja Paliw", 28, 0), ("3", "Stacja Paliw", 40, 3, {"wheelchair_accessible": True, "platform": "1"}), ("21", "Wiadukt", 55, None),
+        ("4", "Stacja Paliw", 3, -2), ("13S", "Szkoła", 130, None, {"cancelled": True}), ("2", "Rondo", 10, 0), ("21", "Wiadukt", -4, 0),
+        ("3", "Stacja Paliw Orlen", 37, None),    # ten sam kurs co „3 za 40 min (+3)”, tylko z rozkładu
+    )
+    atr["alerts"] = [{"title": "Objazd", "lines": ["21"]}, {"title": "", "content": "Remont", "lines": ["mielec_7"]}, "zły wpis"]
+    r = O.z_atrybutow(atr, teraz)
+    assert r.przystanek == "Rondo" and r.komunikaty == ["21: Objazd", "Remont"] and len(r.odjazdy) == 7
+
+    def linie(**filtry) -> list[str]:
+        return [o.linia for o in O.wybierz([r], teraz, **filtry)]
+
+    # Bez kursu, który już odjechał, i bez kończącego się na tym przystanku
+    assert linie() == ["4", "2", "3", "21", "13S"]
+    assert linie(linie="2, 21") == ["2", "21"] and linie(bez_linii="13s,4") == ["2", "3", "21"]
+    assert linie(kierunki="paliw") == ["4", "2", "3"] and linie(bez_kierunkow="paliw") == ["21", "13S"]
+    assert linie(dojscie=5, zakres=60) == ["2", "3", "21"] and linie(tylko_na_zywo=True) == ["4", "2", "3"]
+    assert "13S" not in linie(odwolane=False)
+    trojka = next(o for o in r.odjazdy if o.linia == "3")
+    assert (trojka.na_zywo, trojka.opoznienie, trojka.za_ile(teraz)) == (True, 3, 40)
+    # Inne zapisy czasu: sama godzina (też po północy), bez strefy, bzdura; encja bez listy odjazdów
+    assert O.czytaj_czas("13:54", teraz).hour == 13 and O.czytaj_czas("0:10", teraz).day == 24
+    assert O.czytaj_czas("2026-12-23T14:00:00", teraz).tzinfo and O.czytaj_czas("brak", teraz) is None and O.czytaj_czas("25:00", teraz) is None
+    assert not O.z_atrybutow({}, teraz).poprawny and O.z_atrybutow({"departures": [{"route": "1"}, None]}, teraz).odjazdy == []
+    stary = O.ostatni_znany(r)
+    assert stary.nieaktualny and not any(o.na_zywo for o in stary.odjazdy) and any(o.na_zywo for o in r.odjazdy)
+
+    baza = {**uklad.SZABLONY["odjazdy"]()["elementy"][0], "encja": "sensor.a"}
+    assert uklad.zrodla({"elementy": [{**baza, "encja3": "sensor.c"}]})[0] == {"sensor.a", "sensor.c"}
+    druga = O.z_atrybutow({**_kursy(teraz, ("IC", "Kraków", 5, None, {"vehicle_type": "train", "platform": "2"})), "stop_name": "Dworzec"}, teraz)
+
+    def rysuj(rozklad=r, szary: bool = False, **pola) -> E.Plotno:
+        c = E.Plotno(szary)
+        E.RYSUJ["odjazdy"](c, {**baza, **pola}, DanePanelu(teraz=teraz, odjazdy={"sensor.a": rozklad, "sensor.b": druga}))
+        return c
+
+    zwykla = rysuj().img.tobytes()
+    for pola in ({"encja2": "sensor.b"}, {"encja": ""}, {"wyglad_odj": "duzy"}, {"wyglad_odj": "linie"}, {"naglowek": False}, {"zegar": False},
+                 {"etykieta": "Dom"}, {"czas_odj": "godzina"}, {"czas_odj": "za_ile"}, {"opoznienia": False}, {"ile": 2}, {"komunikaty": False},
+                 {"stanowisko": True}, {"przystanek": True}, {"pojazd": True}, {"udogodnienia": True}, {"odswiezono": True}, {"numer": "ramka"},
+                 {"numer": "tekst"}, {"czarne_min": 0}, {"kreski": False}, {"kolumny": 2}, {"rozmiar": 21}, {"gruby": True}, {"tlo": "czarne"},
+                 {"linie": "2"}, {"dojscie": 5}, {"zakres_min": 1}):
+        assert rysuj(**pola).img.tobytes() != zwykla, pola
+    assert rysuj(stary).img.tobytes() != zwykla
+    # Każdy rozmiar i wygląd bez błędu i bez wychodzenia pod ramkę
+    for rozklad in (r, stary, druga, O.Rozklad(), O.Rozklad(poprawny=False)):
+        for w, h in ((384, 288), (184, 120), (184, 60), (90, 40), (30, 16)):
+            for wyglad in ("tablica", "duzy", "linie"):
+                for rozmiar in (12, 21):
+                    c = rysuj(rozklad, x=0, y=0, w=w, h=h, wyglad_odj=wyglad, rozmiar=rozmiar, kolumny=2, pojazd=True, przystanek=True)
+                    if h >= 60:
+                        assert c.img.crop((0, h + 2, 400, 300)).getextrema()[0] > 0, (w, h, wyglad, rozmiar)
+    rysuj(szary=True)
+
+
+async def test_odjazdy_z_ha(hass: HomeAssistant, modul) -> None:
+    """Lista odjazdów trafia z atrybutów encji na stronę i zostaje, gdy encja chwilowo zniknie."""
+    from custom_components.sih_panel import uklad
+
+    await _dane_ha(hass)
+    encja = "sensor.rondo_odjazdy"
+    teraz = dt_util.now()
+    hass.states.async_set(encja, teraz.isoformat(), _kursy(teraz, ("2", "Stacja", 28, 0), ("21", "Wiadukt", 55, None)))
+    entry = _wpis()
+    manager = await _uruchom(hass, entry)
+    strona = uklad.SZABLONY["odjazdy"]()
+    strona["elementy"][0].update(encja=encja, linie="2, 21", wyglad_odj="duzy", dojscie=5)
+    zapis = await manager.async_save_pages([strona])
+    assert {k: zapis[0]["elementy"][0][k] for k in ("encja", "linie", "wyglad_odj", "dojscie")} == {
+        "encja": encja, "linie": "2, 21", "wyglad_odj": "duzy", "dojscie": 5}
+    r = manager._snapshot().odjazdy[encja]
+    assert [o.linia for o in r.odjazdy] == ["2", "21"] and r.przystanek == "Rondo" and not r.nieaktualny
+    hass.states.async_set(encja, "unavailable", {})
+    r = manager._snapshot().odjazdy[encja]
+    assert r.nieaktualny and len(r.odjazdy) == 2
+    assert await manager.async_preview(strona)
+    await _zakoncz(hass, entry)

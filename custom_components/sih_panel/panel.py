@@ -47,7 +47,7 @@ from .const import (
     EVENT_BUTTON,
     NAZWA,
 )
-from . import uklad, zdjecia
+from . import odjazdy, uklad, zdjecia
 from .klient import BladModulu, KlientNote, ZlyKlucz
 from .pages import renderuj
 from .powiadomienia import MAKS_KOLEJKA, Powiadomienie
@@ -112,6 +112,7 @@ class PanelManager:
         self._kal_unsub: CALLBACK_TYPE | None = None
         self._historie: dict[str, list[tuple[float, float]]] = {}       # „encja|godziny” → punkty
         self._slupki: dict[str, list[tuple[float, float]]] = {}         # „encja|okres|agregacja” → statystyki
+        self._rozklady: dict[str, odjazdy.Rozklad] = {}      # przystanek → ostatnie znane odjazdy
         # Powiadomienia na ekranie: kolejka (pierwsze jest pokazywane) i odliczanie do zniknięcia
         self._powiadomienia: list[Powiadomienie] = []
         self._pow_cancel: CALLBACK_TYPE | None = None
@@ -851,6 +852,18 @@ class PanelManager:
         )
 
     @callback
+    def _rozklad(self, encja: str, teraz: datetime) -> odjazdy.Rozklad | None:
+        """Odjazdy z encji; przy przerwie w danych przewoźnika – ostatnie znane."""
+        st = self.hass.states.get(encja)
+        if st is not None and odjazdy.ATRYBUT in st.attributes:
+            r = odjazdy.z_atrybutow(st.attributes, teraz, st.name)
+            self._rozklady[encja] = r
+            return r
+        if (stary := self._rozklady.get(encja)) is not None:
+            return odjazdy.ostatni_znany(stary)
+        return None if st is None or st.state in ("unavailable", "unknown") else odjazdy.Rozklad(st.name, poprawny=False)
+
+    @callback
     def _szablony(self, strona: dict) -> dict[str, str]:
         """Szablony HA w elementach Tekst – liczone przy każdym rysowaniu (co minutę i po zmianach)."""
         wynik: dict[str, str] = {}
@@ -888,6 +901,7 @@ class PanelManager:
             domyslne_zadania=self.todo,
             miejsce=(self.hass.config.latitude, self.hass.config.longitude),
             kalendarze={k: list(self._kalendarze.get(k, [])) for k in uklad.kalendarze(strona)},
+            odjazdy={e: r for e in uklad.odjazdy(strona) if (r := self._rozklad(e, teraz)) is not None},
             teksty=self._szablony(strona),
             zdjecia={z: self._zdjecia[z][0] for z in uklad.zdjecia(strona) if z in self._zdjecia},
             historie={

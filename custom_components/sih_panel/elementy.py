@@ -8,14 +8,16 @@ from __future__ import annotations
 
 from calendar import monthrange
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 import math
 import re
 
 from PIL import Image, ImageChops, ImageDraw
 
-from . import ikony, niebo, podpowiedzi, swieta, zdjecia
+from . import ikony, niebo, odjazdy, podpowiedzi, swieta, zdjecia
 from .ikony import ikona_wydarzenia
+from .odjazdy import Odjazd
 from .render import (
     BLACK,
     DNI,
@@ -40,7 +42,16 @@ from .render import (
     stopnie,
     szer_tekstu,
 )
-from .uklad import KALENDARZE_DODATKOWE, KLASY_OTWARCIA, OKRESY, klucz_slupkow, klucz_wykresu, wartosc, widoczny
+from .uklad import (
+    KALENDARZE_DODATKOWE,
+    KLASY_OTWARCIA,
+    OKRESY,
+    PRZYSTANKI_DODATKOWE,
+    klucz_slupkow,
+    klucz_wykresu,
+    wartosc,
+    widoczny,
+)
 
 # ── Wartości encji po polsku ─────────────────────────────────────────────────
 STANY_PL = {
@@ -1199,6 +1210,284 @@ def _zadania(c: Plotno, el: dict, d: DanePanelu) -> None:
         c.tekst((el["x"], el["y"] + 4 + i * krok), c.przytnij(f"· {z}", f, el["w"]), f)
 
 
+# ── Odjazdy ──────────────────────────────────────────────────────────────────
+IKONY_POJAZDOW = {"tram": "tram", "train": "train", "trolleybus": "bus-electric", "ferry": "ferry", "metro": "subway-variant"}
+
+
+@dataclass
+class _WierszOdjazdu:
+    odjazd: Odjazd
+    glowny: str             # duża kolumna po prawej: godzina albo „28 min”
+    obok: str               # drobniej, przed nią: „za 28 min”, „jutro”, „odwołany” albo kolejne godziny
+    spoznienie: str
+    drugi: str              # drugi wiersz pod kierunkiem
+    ikony: str
+    czarny: bool
+
+
+def _hm(t: datetime) -> str:
+    return f"{t.hour}:{t.minute:02d}"
+
+
+def _minut(n: int, przedrostek: str = "") -> str:
+    return "teraz" if n <= 0 else f"{przedrostek}{n} min"
+
+
+def _wiersz_odjazdu(el: dict, o: Odjazd, t: datetime, kolejne: list[Odjazd] | None = None) -> _WierszOdjazdu:
+    tryb, za = wartosc(el, "czas_odj"), o.za_ile(t)
+    glowny = _minut(za) if tryb == "za_ile" and za <= 60 and not o.odwolany else _hm(o.planowy if o.odwolany else o.czas)
+    if kolejne is not None:
+        obok = "  ".join(_hm(x.czas) for x in kolejne)
+    elif o.odwolany:
+        obok = "odwołany"
+    elif za > 60 and o.czas.date() != t.date():
+        obok = "jutro"
+    else:
+        # Dalekie odjazdy bez odliczania: ekran nie odświeża się co minutę bez potrzeby
+        obok = _minut(za, "za ") if tryb == "oba" and za <= 60 else ""
+    spoznienie = f"{o.opoznienie:+d}".replace("-", "−") if wartosc(el, "opoznienia") and o.opoznienie and not o.odwolany else ""
+    drugi = [
+        ("peron " if o.rodzaj == "train" else "stan. ") + o.stanowisko if wartosc(el, "stanowisko") and o.stanowisko else "",
+        f"nr {o.pojazd}" if wartosc(el, "pojazd") and o.pojazd else "",
+        o.przystanek if wartosc(el, "przystanek") else "",
+    ]
+    znaki = ""
+    if wartosc(el, "udogodnienia"):
+        znaki = "".join(ikony.znak(n) or "" for n, jest in (
+            ("wheelchair-accessibility", o.niskopodlogowy), ("bike", o.rower), ("snowflake", o.klimatyzacja)) if jest)
+    prog = wartosc(el, "czarne_min")
+    return _WierszOdjazdu(o, glowny, obok, spoznienie, " · ".join(x for x in drugi if x), znaki,
+                          bool(prog) and za <= prog and not o.odwolany)
+
+
+def _numer_linii(c: Plotno, box: tuple[int, int, int, int], linia: str, f, wyglad: str) -> None:
+    xa, ya, xb, yb = box
+    if wyglad == "czarny":
+        c.d.rounded_rectangle(box, radius=4, fill=BLACK)
+    elif wyglad == "ramka":
+        c.d.rounded_rectangle(box, radius=4, outline=BLACK)
+    c.tekst(((xa + xb + 1) // 2, (ya + yb + 1) // 2), c.przytnij(linia, f, xb - xa - 2), f, anchor="mm",
+            fill=WHITE if wyglad == "czarny" else BLACK)
+
+
+def _rysuj_odjazdy(c: Plotno, el: dict, wiersze: list[_WierszOdjazdu], box: tuple[int, int, int, int], rozm: int, krok: int) -> None:
+    """Kolumna wierszy: numer linii, kierunek, „za 28 min”, opóźnienie i godzina – wyrównane między wierszami."""
+    x0, y0, w, _ = box
+    if not wiersze:
+        return
+    f, fg, fm = font_tekst(rozm), font_tekst(rozm, True), font_tekst(16 if rozm == 21 else 12)
+    numer = wartosc(el, "numer")
+    wciecie = 4 if wartosc(el, "czarne_min") else 0
+    xa, xb = x0 + wciecie, x0 + w - wciecie
+    if numer == "tekst":
+        sz_nr = min(max(c.szer(q.odjazd.linia, fg) for q in wiersze) + 4, w // 3)
+    else:
+        sz_nr = min(max(rozm + 12, *(c.szer(q.odjazd.linia, fg) + 9 for q in wiersze)), w // 3)
+    xt = xa + sz_nr + 7
+    sz_gl = max(c.szer(q.glowny, fg) for q in wiersze)
+    sz_sp = max(c.szer(q.spoznienie, font_tekst(12, True)) for q in wiersze)
+    zywo = 9 if any(q.odjazd.na_zywo for q in wiersze) else 0
+    obok = [q.obok for q in wiersze]
+    # Na wąskim elemencie kierunek jest ważniejszy niż dodatki
+    na_cel = xb - sz_gl - zywo - 6 - xt
+    if sz_sp and na_cel - sz_sp - 4 < 60:
+        sz_sp = 0
+    na_cel -= sz_sp + 4 if sz_sp else 0
+    if any(o and c.szer(q.odjazd.kierunek, f) > na_cel - c.szer(o, fm) - 6 for q, o in zip(wiersze, obok)):
+        obok = [o.removeprefix("za ") for o in obok]      # krócej, żeby zmieścił się kierunek
+    if na_cel - max(c.szer(o, fm) for o in obok) - 6 < 4 * rozm + 10:
+        obok = [""] * len(wiersze)
+    dwa = any(q.drugi or q.ikony for q in wiersze)
+    for i, q in enumerate(wiersze):
+        y = y0 + i * krok
+        ym = y + krok // 2
+        yk = ym - 6 if dwa and (q.drugi or q.ikony) else ym
+        wys_nr = rozm + 6
+        _numer_linii(c, (xa, ym - wys_nr // 2, xa + sz_nr - 1, ym - wys_nr // 2 + wys_nr - 1), q.odjazd.linia, fg, numer)
+        na_cel = (xb - sz_gl - zywo - (sz_sp + 4 if sz_sp else 0) - 6 - c.szer(obok[i], fm) - (6 if obok[i] else 0) if obok[i]
+                  else xb - sz_gl - zywo - (sz_sp + 4 if sz_sp and q.spoznienie else 0) - 6) - xt
+        c.tekst((xt, yk), c.przytnij(q.odjazd.kierunek or "—", f, na_cel), f, anchor="lm")
+        if q.drugi or q.ikony:
+            yd, xd = yk + rozm // 2 + 7, xt
+            for znak in q.ikony:
+                c.tekst((xd, yd), znak, font_ikony(12), anchor="lm")
+                xd += 14
+            c.tekst((xd + (2 if q.ikony else 0), yd), c.przytnij(q.drugi, font_tekst(12), max(0, xt + na_cel - xd - 2)), font_tekst(12), anchor="lm")
+        c.tekst((xb, ym), q.glowny, fg, anchor="rm")
+        if q.odjazd.odwolany:
+            c.linia(xb - c.szer(q.glowny, fg) - 1, ym, xb, ym, 2)
+        x = xb - sz_gl
+        if zywo:
+            if q.odjazd.na_zywo:
+                c.d.ellipse((x - 8, ym - 2, x - 4, ym + 2), fill=BLACK)     # kropka: dane na żywo, nie z rozkładu
+            x -= zywo
+        if sz_sp:
+            c.tekst((x - 4, ym), q.spoznienie, font_tekst(12, True), anchor="rm")
+            x -= sz_sp + 4
+        if obok[i]:
+            c.tekst((x - 6, ym), obok[i], fm, anchor="rm")
+        if q.czarny:
+            _odwroc(c, {"x": x0, "y": y + 1, "w": w, "h": krok - 1}, 5)
+        elif wartosc(el, "kreski") and i + 1 < len(wiersze) and not wiersze[i + 1].czarny:
+            for xk in range(x0, x0 + w, 3):
+                c.d.point((xk, y + krok), fill=BLACK)
+
+
+def _najblizszy_odjazd(c: Plotno, el: dict, o: Odjazd, t: datetime, box: tuple[int, int, int, int]) -> None:
+    """Najbliższy odjazd duży: numer linii i kierunek, pod nimi minuty do odjazdu i godzina."""
+    x0, y0, w, h = box
+    za = o.za_ile(t)
+    maly = h < 78 or w < 200
+    rn = 21 if maly else 28
+    fn, wn = font_dla(rn, True), rn + 8
+    sz = min(max(wn + 10, c.szer(o.linia, fn) + 14), w // 2)
+    _numer_linii(c, (x0, y0, x0 + sz - 1, y0 + wn - 1), o.linia, fn, wartosc(el, "numer"))
+    fk = font_tekst(16 if maly else 21, True)
+    xk = x0 + sz + 10
+    if c.szer(o.kierunek, fk) > x0 + w - xk:
+        fk = font_tekst(16, True)
+    c.tekst((xk, y0 + wn // 2), c.przytnij(o.kierunek or "—", fk, x0 + w - xk), fk, anchor="lm")
+    yd, hd = y0 + wn + 4, h - wn - 4
+    minuty = wartosc(el, "czas_odj") != "godzina" and za <= 60 and not o.odwolany
+    duzy, dopisek = (_hm(o.planowy if o.odwolany else o.czas), "") if not minuty else ("teraz", "") if za <= 0 else (str(za), "min")
+    fd = font_zegar(max(21, min(64, int(hd * 1.05))), 800)
+    fj = font_tekst(21 if hd >= 36 else 16)
+    ym = yd + hd // 2
+    c.tekst((x0, ym), duzy, fd, anchor="lm")
+    x = x0 + c.szer(duzy, fd)
+    if o.odwolany:
+        c.linia(x0, ym, x, ym, 3)
+    if dopisek:
+        dol = c.ramka((x0, ym), duzy, fd, anchor="lm")[3]
+        c.tekst((x + 6, dol), dopisek, fj, anchor="ls")
+        x += 6 + c.szer(dopisek, fj)
+    # Po prawej godzina i skąd ją znamy
+    opis = "odwołany" if o.odwolany else ""
+    if not opis and o.na_zywo:
+        sp = o.opoznienie if wartosc(el, "opoznienia") else 0
+        opis = f"{sp} min opóźnienia" if sp > 0 else f"{-sp} min przed czasem" if sp < 0 else "na żywo"
+    elif not opis:
+        opis = "jutro" if za > 60 and o.czas.date() != t.date() else "według rozkładu"
+    godz = _hm(o.czas) if minuty and wartosc(el, "czas_odj") == "oba" else ""
+    fg, fm = font_tekst(21, True), font_tekst(12)
+    miejsce = x0 + w - x - 12
+    if godz and miejsce >= c.szer(godz, fg):
+        dwa = hd >= 34 and miejsce >= c.szer(opis, fm)
+        c.tekst((x0 + w, ym - (8 if dwa else 0)), godz, fg, anchor="rm")
+        if dwa:
+            c.tekst((x0 + w, ym + 12), opis, fm, anchor="rm")
+    elif miejsce >= c.szer(opis, fm):
+        c.tekst((x0 + w, ym), opis, fm, anchor="rm")
+
+
+def _odjazdy(c: Plotno, el: dict, d: DanePanelu) -> None:
+    x0, y0, w, h = el["x"], el["y"], el["w"], el["h"]
+    t = d.teraz if d.teraz.tzinfo else d.teraz.astimezone()
+    rozm = wartosc(el, "rozmiar")
+    rozm = 12 if rozm <= 12 else 16 if rozm <= 16 else 21
+    wybrane = [e for k in ("encja", *PRZYSTANKI_DODATKOWE) if (e := wartosc(el, k))]
+    rozklady = [d.odjazdy[e] for e in dict.fromkeys(wybrane) if e in d.odjazdy]
+    filtry = dict(linie=wartosc(el, "linie"), bez_linii=wartosc(el, "bez_linii"), kierunki=wartosc(el, "kierunki"),
+                  bez_kierunkow=wartosc(el, "bez_kierunkow"), dojscie=wartosc(el, "dojscie"),
+                  tylko_na_zywo=wartosc(el, "na_zywo"), odwolane=wartosc(el, "odwolane"))
+    lista = odjazdy.wybierz(rozklady, t, zakres=wartosc(el, "zakres_min"), **filtry)
+    y, dol = y0, y0 + h
+
+    if wartosc(el, "naglowek"):
+        rn = 21 if h >= 180 and w >= 240 else 16 if h >= 70 else 12
+        nazwa = (wartosc(el, "etykieta") or "").strip() or " · ".join(dict.fromkeys(r.przystanek for r in rozklady if r.przystanek)) or "Odjazdy"
+        zegar = _hm(t) if wartosc(el, "zegar") else ""
+        # Długa nazwa przystanku mniejszą czcionką, żeby nie zgubić numeru na końcu
+        if rn == 21 and c.szer(nazwa, font_tekst(21, True)) > w - 30 - (c.szer(zegar, font_tekst(21, True)) + 10 if zegar else 0):
+            rn = 16
+        fn, xp = font_tekst(rn, True), x0 + w
+        if zegar:
+            c.tekst((xp, y + rn // 2 + 1), zegar, fn, anchor="rm")
+            xp -= c.szer(zegar, fn) + 10
+        rodzaje = {o.rodzaj for r in rozklady for o in r.odjazdy}
+        znak = ikony.znak(IKONY_POJAZDOW.get(rodzaje.pop(), "bus") if len(rodzaje) == 1 else "bus-stop") or ""
+        c.tekst((x0, y + rn // 2 + 1), znak, font_ikony(rn + 3), anchor="lm")
+        c.tekst((x0 + rn + 9, y + rn // 2 + 1), c.przytnij(nazwa, fn, xp - x0 - rn - 9), fn, anchor="lm")
+        y += rn + 5
+        c.linia(x0, y, x0 + w - 1, y)
+        y += 3
+
+    # Dół: komunikat przewoźnika i świeżość danych
+    f12 = font_tekst(12)
+    stare = [r for r in rozklady if r.nieaktualny]
+    czasy = [r.odswiezono for r in stare or rozklady if r.odswiezono]
+    if h >= 60 and czasy and (stare or wartosc(el, "odswiezono")):
+        napis = f"brak nowych danych, stan z {_hm(min(czasy))}" if stare else f"odświeżono {_hm(min(czasy))}"
+        if c.szer(napis, f12) > w:
+            napis = f"stan z {_hm(min(czasy))}"
+        c.tekst((x0 + w, dol), c.przytnij(napis, f12, w), f12, anchor="rd")
+        dol -= 15
+    komunikaty = list(dict.fromkeys(k for r in rozklady for k in r.komunikaty)) if wartosc(el, "komunikaty") else []
+    if komunikaty and h >= 110:
+        reszta = f"  (+{len(komunikaty) - 1})" if len(komunikaty) > 1 else ""
+        linie = c.zawin(komunikaty[0], f12, w - 20 - c.szer(reszta, f12), 2 if h >= 180 else 1)
+        dol -= 14 * len(linie) + 4
+        c.linia(x0, dol, x0 + w - 1, dol)
+        c.tekst((x0, dol + 4 + 7 * len(linie)), ikony.znak("alert-outline") or "", font_ikony(16), anchor="lm")
+        for i, l in enumerate(linie):
+            c.tekst((x0 + 20, dol + 4 + 14 * i), l + (reszta if i == len(linie) - 1 else ""), f12)
+        dol -= 1
+
+    if not lista:
+        if not wybrane:
+            napis = "wybierz encję z odjazdami"
+        elif not rozklady:
+            napis = "brak danych o odjazdach"
+        elif not any(r.poprawny for r in rozklady):
+            napis = "ta encja nie ma listy odjazdów"
+        else:
+            napis = "brak odjazdów"
+        f = font_tekst(rozm)
+        linie = c.zawin(napis, f, w, max(1, min(2, (dol - y) // (rozm + 4))))
+        # Poza wybranym zakresem minut coś jeszcze jedzie – warto wiedzieć, kiedy
+        if wartosc(el, "zakres_min") and (dalej := odjazdy.wybierz(rozklady, t, **filtry)) and dol - y >= 2 * (rozm + 4):
+            o = dalej[0]
+            linie = [linie[0], c.przytnij(f"następny {'jutro ' if o.czas.date() != t.date() else ''}o {_hm(o.czas)}, linia {o.linia}", f, w)]
+        for i, l in enumerate(linie):
+            c.tekst((x0 + w // 2, (y + dol) // 2 + int((i - (len(linie) - 1) / 2) * (rozm + 4))), l, f, anchor="mm")
+        return
+
+    widok = wartosc(el, "wyglad_odj")
+    ile = wartosc(el, "ile")
+    if widok == "duzy" and dol - y >= 56:       # w niższej ramce zostaje zwykły wiersz
+        hb = dol - y if dol - y < 100 or ile == 1 else min(112, max(64, int((dol - y) * 0.42)))
+        _najblizszy_odjazd(c, el, lista[0], t, (x0, y + 2, w, min(hb, 120) - 4))
+        y += hb
+        lista = lista[1:]
+        if ile == 1 or dol - y < rozm + 7 or not lista:
+            return
+        c.linia(x0, y, x0 + w - 1, y)
+        y += 2
+        ile = max(0, ile - 1)
+    if widok == "linie":
+        grupy: dict[tuple[str, str], list[Odjazd]] = {}
+        for o in lista:
+            grupy.setdefault((o.linia, o.kierunek), []).append(o)
+        wszystkie = [_wiersz_odjazdu(el, g[0], t, [o for o in g[1:] if not o.odwolany][:2]) for g in grupy.values()]
+    else:
+        wszystkie = [_wiersz_odjazdu(el, o, t) for o in lista[:40]]
+
+    kolumny = 2 if wartosc(el, "kolumny") == 2 and w >= 260 else 1
+    krok = rozm + 9 + (11 if any(wartosc(el, k) for k in ("pojazd", "stanowisko", "przystanek", "udogodnienia"))
+                       and any(q.drugi or q.ikony for q in wszystkie) else 0)
+    miejsc = max(1, (dol - y) // krok)
+    if ile:
+        miejsc = min(miejsc, -(-ile // kolumny))
+        wszystkie = wszystkie[:ile]
+    krok = min((dol - y) // miejsc, int(krok * 1.6)) if dol - y >= krok else krok
+    odstep = 14
+    szer = (w - odstep * (kolumny - 1)) // kolumny
+    for k in range(kolumny):
+        _rysuj_odjazdy(c, el, wszystkie[k * miejsc:(k + 1) * miejsc], (x0 + k * (szer + odstep), y, szer, dol - y), rozm, krok)
+    if kolumny == 2:
+        c.linia(x0 + szer + odstep // 2, y + 3, x0 + szer + odstep // 2, dol - 3)
+
+
 # ── Kalendarz ────────────────────────────────────────────────────────────────
 DNI_KR = ["pn", "wt", "śr", "cz", "pt", "sb", "nd"]
 DNI_SIATKA = ["Pn", "Wt", "Śr", "Cz", "Pt", "So", "Nd"]
@@ -2205,6 +2494,7 @@ RYSUJ: dict[str, Callable[[Plotno, dict, DanePanelu], None]] = {
     "czas": _czas, "pogoda": lambda c, el, d: _z_tlem(c, el, d, _pogoda),
     "zadania": lambda c, el, d: _z_tlem(c, el, d, _zadania),
     "kalendarz": lambda c, el, d: _z_tlem(c, el, d, _kalendarz),
+    "odjazdy": lambda c, el, d: _z_tlem(c, el, d, _odjazdy),
     "odliczanie": _odliczanie, "imieniny": lambda c, el, d: _z_tlem(c, el, d, _imieniny),
     "podpowiedzi": lambda c, el, d: _z_tlem(c, el, d, _podpowiedzi),
     "slonce": lambda c, el, d: _z_tlem(c, el, d, _niebo),
@@ -2224,7 +2514,8 @@ def _z_pogrubieniem(rysuj: Callable[[Plotno, dict, DanePanelu], None]) -> Callab
 
 
 # Tekst i zegar same wybierają grubość; encja ma osobno grubość wartości i nazwy
-for _typ in ("encja", "pasek", "baterie", "pogoda", "zadania", "kalendarz", "odliczanie", "imieniny", "podpowiedzi", "slonce"):
+for _typ in ("encja", "pasek", "baterie", "pogoda", "zadania", "kalendarz", "odjazdy", "odliczanie", "imieniny",
+             "podpowiedzi", "slonce"):
     RYSUJ[_typ] = _z_pogrubieniem(RYSUJ[_typ])
 
 

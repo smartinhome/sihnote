@@ -15,6 +15,7 @@ const TYPY = {
   pogoda: ["Pogoda", "mdi:weather-partly-cloudy"],
   zadania: ["Lista zadań", "mdi:format-list-bulleted"],
   kalendarz: ["Kalendarz", "mdi:calendar-month-outline"],
+  odjazdy: ["Odjazdy", "mdi:bus-clock"],
   odliczanie: ["Odliczanie", "mdi:timer-sand"],
   imieniny: ["Imieniny i święta", "mdi:calendar-heart"],
   podpowiedzi: ["Podpowiedzi", "mdi:lightbulb-on-outline"],
@@ -29,7 +30,7 @@ const TYPY = {
 
 // Lewa kolumna: elementy w grupach
 const GRUPY = [
-  ["Dane z domu", ["encja", "przycisk", "pasek", "pogoda", "podpowiedzi", "kalendarz", "zadania", "baterie"]],
+  ["Dane z domu", ["encja", "przycisk", "pasek", "pogoda", "podpowiedzi", "kalendarz", "odjazdy", "zadania", "baterie"]],
   ["Czas i kalendarium", ["czas", "odliczanie", "imieniny", "slonce"]],
   ["Tekst i grafika", ["tekst", "ikona", "zdjecie", "linia", "prostokat"]],
   ["Stan panelu", ["wifi", "kropki"]],
@@ -41,16 +42,19 @@ const PRZYCISK_MIN_H = 44;
 // Prawa kolumna: pola spoza tych list trafiają do sekcji „Co pokazuje”
 const SEKCJE = {
   wyglad: ["styl", "rozmiar", "gruby", "gruba_nazwa", "wyrownanie", "odwrocony", "tlo", "promien", "grubosc", "wyglad_paska", "kierunek", "segmenty",
-    "wypelnienie_paska", "napis", "wyglad", "widok", "calodniowe", "sasiednie", "ikony", "wyroznij", "wyglad_odl", "czarne_od", "kolumny", "dopasowanie", "dithering",
+    "wypelnienie_paska", "napis", "wyglad", "widok", "wyglad_odj", "numer", "kreski", "czarne_min", "calodniowe", "sasiednie", "ikony", "wyroznij", "wyglad_odl", "czarne_od", "kolumny", "dopasowanie", "dithering",
     "autokontrast", "jasnosc", "kontrast", "wypelniony"],
   wykres: ["godziny", "wypelnienie", "okres", "agregacja", "liczba", "podpisy", "dzis_czarny"],
+  filtry: ["linie", "bez_linii", "kierunki", "bez_kierunkow", "dojscie", "zakres_min", "na_zywo", "odwolane"],
   stan: ["czarne_gdy", "czarne_wartosc", "ikona_wl", "tekst_wl", "tekst_wyl", "zmiana", "negacja_alert"],
 };
 const sekcjaPola = (pole) => Object.keys(SEKCJE).find((k) => SEKCJE[k].includes(pole)) || "dane";
 // Zmiana tych pól pokazuje albo ukrywa inne pola
-const ZMIENIA_POLA = ["styl", "kierunek", "tlo", "widok", "wyglad", "pokaz_gdy", "wyglad_paska", "napis", "alarm", "data_z", "wyglad_odl", "nazwa", "pod_baterie", "zrodlo", "czarne_gdy", "sek_teraz", "sek_godziny", "sek_dni", "ile_tygodni"];
+const ZMIENIA_POLA = ["styl", "kierunek", "tlo", "widok", "wyglad", "pokaz_gdy", "wyglad_paska", "napis", "alarm", "data_z", "wyglad_odl", "nazwa", "pod_baterie", "zrodlo", "czarne_gdy", "sek_teraz", "sek_godziny", "sek_dni", "ile_tygodni", "wyglad_odj", "naglowek"];
 // Po dodaniu tych elementów od razu otwiera się wybór encji
-const WYMAGA_ENCJI = ["encja", "pasek", "kalendarz"];
+const WYMAGA_ENCJI = ["encja", "pasek", "kalendarz", "odjazdy"];
+// Rozkłady z integracji Polish Transport: poznajemy je po liście odjazdów w atrybucie
+const MA_ODJAZDY = (s) => Array.isArray(s?.attributes.departures);
 const IKONY_DOMEN = { binary_sensor: "checkbox-blank-circle-outline", sensor: "gauge", light: "lightbulb-outline", switch: "toggle-switch-outline", input_boolean: "toggle-switch-outline",
   person: "account-outline", device_tracker: "map-marker-outline", weather: "weather-partly-cloudy", todo: "clipboard-list-outline", calendar: "calendar-outline", climate: "thermostat",
   cover: "window-shutter", media_player: "speaker", input_datetime: "calendar-clock", sun: "white-balance-sunny", automation: "robot-outline", script: "script-text-outline",
@@ -215,6 +219,40 @@ const POLA = {
     ["gruby", "bool", "Pogrubienie"],
     ...POLA_TLA,
   ],
+  odjazdy: [
+    ["encja", "encja:odjazdy", "Przystanek|Wybierz encję z odjazdami"],
+    ["encja2", "encja:odjazdy", "Drugi przystanek|bez", (el, w) => w(el, "encja")],
+    ["encja3", "encja:odjazdy", "Trzeci przystanek|bez", (el, w) => w(el, "encja2") || w(el, "encja3")],
+    ["encja4", "encja:odjazdy", "Czwarty przystanek|bez", (el, w) => w(el, "encja3") || w(el, "encja4")],
+    ["naglowek", "bool", "Nagłówek"],
+    ["etykieta", "text", "Tekst nagłówka|nazwa przystanku", (el, w) => w(el, "naglowek")],
+    ["zegar", "bool", "Godzina w nagłówku", (el, w) => w(el, "naglowek")],
+    ["czas_odj", "czas_odj", "Czas odjazdu"],
+    ["opoznienia", "bool", "Opóźnienia|np. +3 minuty"],
+    ["ile", "int:0:20", "Ile odjazdów|0 = ile się zmieści"],
+    ["komunikaty", "bool", "Komunikaty przewoźnika|objazdy, utrudnienia"],
+    ["stanowisko", "bool", "Stanowisko albo peron"],
+    ["przystanek", "bool", "Nazwa przystanku przy odjeździe|gdy przystanków jest kilka"],
+    ["pojazd", "bool", "Numer pojazdu albo pociągu"],
+    ["udogodnienia", "bool", "Udogodnienia|niska podłoga, rower, klimatyzacja"],
+    ["odswiezono", "bool", "Godzina odświeżenia danych"],
+    ["linie", "text", "Tylko linie|np. 2, 3, 21"],
+    ["bez_linii", "text", "Ukryj linie|np. 13S"],
+    ["kierunki", "text", "Tylko kierunki zawierające|np. Sienkiewicza"],
+    ["bez_kierunkow", "text", "Ukryj kierunki zawierające|np. zajezdnia"],
+    ["dojscie", "int:0:60", "Dojście na przystanek (min)|ukrywa kursy, na które już nie zdążysz"],
+    ["zakres_min", "int:0:1440", "Tylko najbliższe minuty|0 = bez limitu"],
+    ["na_zywo", "bool", "Tylko z danymi na żywo"],
+    ["odwolane", "bool", "Odwołane kursy|przekreślona godzina"],
+    ["wyglad_odj", "wyglad_odj", "Wygląd"],
+    ["numer", "numer", "Numer linii"],
+    ["czarne_min", "int:0:60", "Biel na czerni tyle minut przed odjazdem|0 = nigdy"],
+    ["kreski", "bool", "Kreski między odjazdami"],
+    ["kolumny", "kolumny", "Kolumny"],
+    ["rozmiar", "rozmiar_kal", "Rozmiar"],
+    ["gruby", "bool", "Pogrubienie"],
+    ...POLA_TLA,
+  ],
   odliczanie: [
     ["etykieta", "text", "Nazwa|tytuł wydarzenia z kalendarza"],
     ["data_z", "data_z", "Data z"],
@@ -336,6 +374,7 @@ const SEGMENTY = {
   wypelnienie_paska: [["czarne", "Czarne"], ["szare", "Szare"]],
   sortuj: [["poziom", "Od najsłabszej"], ["nazwa", "Po nazwie"]],
   kolumny: [[1, "1"], [2, "2"]],
+  numer: [["czarny", "Czarny"], ["ramka", "Ramka"], ["tekst", "Sam tekst"]],
   ktory_miesiac: [[0, "Bieżący"], [1, "Następny"]],
   calodniowe: [["szare", "Szare"], ["czarne", "Czarne"], ["ramka", "Ramka"]],
   po_terminie: [["ukryj", "Ukryj"], ["pokaz", "„3 dni temu”"]],
@@ -348,6 +387,8 @@ const LISTY = {
   czarne_gdy: [["nigdy", "nie zmieniaj"], ["wlaczone", "gdy włączone (wł., otwarte, w domu…)"], ["wylaczone", "gdy wyłączone"],
     ["rowny", "gdy stan to…"], ["powyzej", "gdy wartość większa niż…"], ["ponizej", "gdy wartość mniejsza niż…"]],
   zmiana: [["brak", "nie pokazuj"], ["godzina", "od kiedy (od 14:20, od 12.12)"], ["ile", "ile temu (15 min temu, 2 h temu)"]],
+  wyglad_odj: [["tablica", "Tablica: odjazd pod odjazdem"], ["duzy", "Najbliższy odjazd duży, pod nim kolejne"], ["linie", "Linie: kilka najbliższych godzin w wierszu"]],
+  czas_odj: [["oba", "godzina i za ile minut"], ["godzina", "tylko godzina"], ["za_ile", "za ile minut (dalej niż godzina: godzina odjazdu)"]],
   ile_tygodni: [[0, "cały miesiąc"], [1, "ten tydzień"], [2, "2 tygodnie od bieżącego"], [3, "3 tygodnie od bieżącego"], [4, "4 tygodnie od bieżącego"], [5, "5 tygodni od bieżącego"], [6, "6 tygodni od bieżącego"]],
   alarm: [["brak", "nie"], ["ponizej", "gdy wartość poniżej progu (np. słaba bateria)"], ["powyzej", "gdy wartość powyżej progu (np. pełne szambo)"]],
 };
@@ -776,10 +817,17 @@ class SihPanelEditor extends HTMLElement {
   }
 
   _stanEncji(st) {
+    if (MA_ODJAZDY(st)) return `odjazdy: ${st.attributes.departures.length}`;   // zamiast daty w zapisie technicznym
     try {
       if (this._hass.formatEntityState) return this._hass.formatEntityState(st);
     } catch (_e) { /* starszy HA – stan surowy */ }
     return `${st.state} ${st.attributes.unit_of_measurement || ""}`.trim();
+  }
+
+  // Jest tylko jeden przystanek w HA – od razu trafia do nowego elementu
+  _jedynyPrzystanek(el) {
+    const jest = Object.values(this._hass.states).filter(MA_ODJAZDY);
+    if (el.typ === "odjazdy" && !el.encja && jest.length === 1) el.encja = jest[0].entity_id;
   }
 
   _ikonaEncji(id) {
@@ -803,7 +851,7 @@ class SihPanelEditor extends HTMLElement {
   _wybierzEncje(przycisk, wybrana, gotowe) {
     this._zamknijWybor();
     const { dom, puste } = przycisk.dataset;
-    const wszystkie = Object.values(this._hass.states).filter((s) => !dom || s.entity_id.startsWith(dom + "."))
+    const wszystkie = Object.values(this._hass.states).filter((s) => !dom || (dom === "odjazdy" ? MA_ODJAZDY(s) : s.entity_id.startsWith(dom + ".")))
       .map((s) => ({ id: s.entity_id, nazwa: String(s.attributes.friendly_name || s.entity_id), obszar: this._obszarEncji(s.entity_id) }))
       .sort((a, b) => a.nazwa.localeCompare(b.nazwa, "pl"));
     const okno = document.createElement("div");
@@ -827,7 +875,7 @@ class SihPanelEditor extends HTMLElement {
       lista.innerHTML = (slowa.length ? "" : poz("", "close", puste, "", ""))
         + pasuje.slice(0, 100).map((e) => poz(e.id, this._ikonaEncji(e.id), e.nazwa, [e.obszar, e.id].filter(Boolean).join(" · "), this._stanEncji(this._hass.states[e.id]))).join("")
         + (pasuje.length > 100 ? `<p>Jest jeszcze ${pasuje.length - 100}. Wpisz więcej, żeby zawęzić listę.</p>` : "")
-        + (pasuje.length ? "" : `<p>Nie ma takiej encji. Sprawdź pisownię albo szukaj po pokoju.</p>`);
+        + (pasuje.length ? "" : `<p>${dom === "odjazdy" && !wszystkie.length ? "Nie ma encji z odjazdami. Dodaj w HA integrację Polish Transport i przystanek." : "Nie ma takiej encji. Sprawdź pisownię albo szukaj po pokoju."}</p>`);
       const i = slowa.length ? 0 : Math.max(0, [...lista.querySelectorAll("button")].findIndex((b) => b.dataset.id === wybrana));
       przesun(i);
     };
@@ -857,7 +905,7 @@ class SihPanelEditor extends HTMLElement {
   _rysujStrony() {
     const box = this.shadowRoot.getElementById("strony");
     const przewin = box.scrollLeft;
-    const opcje = [["pusta", "Pusta strona"], ["pulpit", "Szablon: pulpit"], ["pogoda", "Szablon: pogoda na całą stronę"], ["kalendarz", "Szablon: miesiąc z wydarzeniami"],
+    const opcje = [["pusta", "Pusta strona"], ["pulpit", "Szablon: pulpit"], ["pogoda", "Szablon: pogoda na całą stronę"], ["kalendarz", "Szablon: miesiąc z wydarzeniami"], ["odjazdy", "Szablon: odjazdy z przystanku"],
       ...this._meta.wbudowane.map((w) => [w.klucz, "Wbudowana: " + w.nazwa])];
     box.innerHTML = this._strony.map((s, i) => {
       const opis = [s.nazwa, s.id === this._naPanelu && "teraz na panelu", s.domyslna && "strona domyślna", s.aktywna === false && "wyłączona, przycisk ją pomija"].filter(Boolean).join(", ");
@@ -883,13 +931,14 @@ class SihPanelEditor extends HTMLElement {
       if (!szablon) return;
       try {
         const { strona } = await this._ws({ type: "sih_panel/szablon", entry_id: this._entry, szablon });
+        strona.elementy.forEach((x) => this._jedynyPrzystanek(x));
         this._zmiana(() => { this._strony.push(strona); this._i = this._strony.length - 1; this._sel = null; }, true);
         // Strona z jednego elementu: od razu jego ustawienia, a dla kalendarza wybór encji
         if (strona.elementy.length === 1) {
           this._sel = strona.elementy[0].id;
           this._rysujScene(); this._rysujPrawa();
           this._pokazKarte("prawa");
-          if (strona.elementy[0].typ === "kalendarz") this.shadowRoot.querySelector('#prawa .encja[data-pole="encja"]')?.click();
+          if (["kalendarz", "odjazdy"].includes(strona.elementy[0].typ) && !strona.elementy[0].encja) this.shadowRoot.querySelector('#prawa .encja[data-pole="encja"]')?.click();
         }
       } catch (err) { this._status(this._blad(err), true); }
     });
@@ -1093,9 +1142,10 @@ class SihPanelEditor extends HTMLElement {
     const y = Math.min(Math.max(sn((py ?? H / 2) - h / 2), 0), Math.max(0, H - h));
     const el = { ...klon(dom), id: losoweId("e"), typ };
     el.x = x; el.y = y;
+    this._jedynyPrzystanek(el);
     this._zmiana(() => { s.elementy.push(el); this._sel = el.id; });
     this._pokazKarte("prawa");
-    if (WYMAGA_ENCJI.includes(typ)) this.shadowRoot.querySelector('#prawa .encja[data-pole="encja"]')?.click();
+    if (WYMAGA_ENCJI.includes(typ) && !el.encja) this.shadowRoot.querySelector('#prawa .encja[data-pole="encja"]')?.click();
   }
 
   // ── Zmiany z historią ────────────────────────────────────────────────────
@@ -1200,6 +1250,7 @@ class SihPanelEditor extends HTMLElement {
       <div class="akcje">${[["dup", "Duplikuj (Ctrl+D)", "content-copy"], ["gora", "Na wierzch", "arrange-bring-to-front"], ["dol", "Pod spód", "arrange-send-to-back"], ["usun", "Usuń (Delete)", "delete-outline"]]
         .map(([a, t, i]) => `<button data-a="${a}" class="${a}" title="${t}" aria-label="${t}">${ik(i)}</button>`).join("")}</div>`
       + this._sekcja("dane", "Co pokazuje", grupa("dane"))
+      + this._sekcja("filtry", "Które odjazdy", grupa("filtry"))
       + this._sekcja("wyglad", "Wygląd", grupa("wyglad"))
       + this._sekcja("stan", "Zależnie od stanu", grupa("stan"))
       + this._sekcja("wykres", "Wykres", grupa("wykres"))

@@ -33,6 +33,7 @@ pages = importlib.import_module("sp.pages")
 uklad = importlib.import_module("sp.uklad")
 ikony = importlib.import_module("sp.ikony")
 zdjecia = importlib.import_module("sp.zdjecia")
+odjazdy = importlib.import_module("sp.odjazdy")
 import voluptuous as vol  # noqa: E402
 
 S = render.StanEncji
@@ -64,6 +65,25 @@ STANY: dict[str, S] = {
 }
 for _i, _s in enumerate(STANY.values()):
     _s.zmieniono = datetime.now().astimezone() - timedelta(minutes=7 + 170 * _i)
+
+
+def _odjazdy(przystanek: str, kursy: tuple) -> S:
+    """Encja jak z integracji Polish Transport: (linia, kierunek, za ile minut, opóźnienie albo None = z rozkładu)."""
+    t = datetime.now().astimezone().replace(second=0, microsecond=0)
+    lista = [{"route": l, "headsign": k, "estimated_time": (t + timedelta(minutes=za)).isoformat(),
+              "theoretical_time": (t + timedelta(minutes=za - (op or 0))).isoformat(), "delay_seconds": (op or 0) * 60,
+              "realtime": op is not None, "vehicle_type": "bus", "vehicle_code": f"3:{230 + za}" if op is not None else None,
+              "wheelchair_accessible": za % 2 == 0, "cancelled": za == 95} for l, k, za, op in kursy]
+    return S(lista[0]["estimated_time"], f"{przystanek} Odjazdy", domena="sensor", ikona="mdi:bus-multiple", atrybuty={
+        "stop_name": przystanek, "last_update": t.isoformat(), "departures": lista,
+        "alerts": [{"title": "Linia 21 od 2 stycznia jeździ objazdem przez ul. Sienkiewicza", "lines": ["21"]}]})
+
+
+STANY["sensor.wolnosci_rondo_odjazdy"] = _odjazdy("Wolności Rondo Dąbrówki 09", (
+    ("2", "Sienkiewicza Stacja Paliw", 4, 0), ("3", "Sienkiewicza Stacja Paliw", 17, 3), ("21", "Niepodległości Wiadukt", 31, None),
+    ("4", "Sienkiewicza Stacja Paliw", 38, -2), ("23", "Strefa Diesel-Gaz", 46, None), ("2", "Sienkiewicza Stacja Paliw", 64, None),
+    ("13S", "Obrońców Pokoju", 95, None), ("21", "Niepodległości Wiadukt", 110, None), ("3", "Sienkiewicza Stacja Paliw", 125, None)))
+STANY["sensor.dworzec_odjazdy"] = _odjazdy("Dworzec PKP", (("7", "Szpital", 9, None), ("2", "Cyranka", 22, 1), ("7", "Szpital", 69, None)))
 ZADANIA = ["Mleko", "Chleb", "Wynieść śmieci"]
 
 
@@ -173,6 +193,7 @@ def dane(strona: dict) -> render.DanePanelu:
         stany=STANY, pogody={"weather.forecast_dom": POGODA}, listy={"todo.lista_zakupow": ZADANIA},
         domyslna_pogoda="weather.forecast_dom", domyslne_zadania="todo.lista_zakupow",
         miejsce=(50.29, 21.42),
+        odjazdy={e: odjazdy.z_atrybutow(STANY[e].atrybuty, datetime.now().astimezone()) for e in uklad.odjazdy(strona) if e in STANY},
         kalendarze=KALENDARZE, historie=historie(strona),
         zdjecia={z: zdjecia.wczytaj_plik(p) for z in uklad.zdjecia(strona)
                  if z.startswith(LOKALNE) and (p := _plik_zdjecia(z)) is not None},
@@ -222,6 +243,8 @@ def stany_js() -> dict:
     wynik = {}
     for eid, s in STANY.items():
         atr = {"friendly_name": s.nazwa, **s.atrybuty}
+        if s.ikona:
+            atr["icon"] = s.ikona
         if s.jednostka:
             atr["unit_of_measurement"] = s.jednostka
         if s.klasa:

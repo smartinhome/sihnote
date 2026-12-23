@@ -17,6 +17,9 @@ myszą, a panel je wyświetla. Ekran zmienia się sam, gdy zmieniają się dane 
   odliczanie dni, imieniny i święta, słońce i księżyc, ikony, zdjęcia w 4 odcieniach szarości.
 - **Gotowe strony**: pogoda na cały ekran (teraz, najbliższe godziny, kolejne dni) i miesiąc z wydarzeniami
   nawet z czterech kalendarzy naraz.
+- **Odjazdy z przystanku**: tablica z numerem linii, kierunkiem, godziną, opóźnieniem i czasem do odjazdu,
+  z filtrami linii i kierunków. Dane daje integracja
+  [Polish Transport](https://github.com/toczke/polish-public-transport-card).
 - **Przyciski stanu**: kafelek z ikoną, nazwą i stanem, który robi się czarny, gdy światło jest włączone,
   drzwi otwarte itp., i pokazuje, od kiedy tak jest.
 - **Podpowiedzi**: jeden element, który sam wybiera, co dziś ważne: deszcz, otwarte okna, wywóz śmieci,
